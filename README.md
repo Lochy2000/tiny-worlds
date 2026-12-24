@@ -1,7 +1,8 @@
 # Tiny Worlds
 
 Small interactive Three.js, WebGL and canvas projects that run in the
-browser. A marbling tray, a pokeable 3D room, a tiny planet and more.
+browser. A marbling tray, a pokeable 3D room, a tiny planet,
+endless hills and more.
 Each one is built one at a time, with notes on how it works.
 
 Every project is one idea taken as far as it goes. There is a lot to do
@@ -16,7 +17,7 @@ project folder has a write-up.
 | [Ink Tray](projects/ink-tray/) | A paper-marbling tray. Drop ink, comb it, save the print. The drops push earlier colours into thin rings instead of covering them. | Canvas, inverse mapping | Ready |
 | [The Room](projects/the-room/) | An isometric 3D room you can orbit and poke. TV, PCs, fish tanks, sofa, a glass wall onto a balcony, day and night. Built from plain shapes with a baked-light look. | Three.js, WebGL | Ready |
 | [Small Planet](projects/small-planet/) | Walk right round a tiny spherical planet. Gravity pulls to the centre, the far side is night. Plant trees, raise hills, call rain, wade in and sail a boat, find five stones. Later this becomes the hub world for the whole collection. | Three.js, procedural generation | Ready |
-| Endless Hills | Procedural terrain that generates as you walk, with day and night and weather. | Three.js, noise, instancing | Planned |
+| [Endless Hills](projects/endless-hills/) | Procedural hills that generate as you walk. Ponds, trees, weather that rolls in, day turning to night. Plant trees, drop flags, call the rain, save a postcard. | Three.js, noise, instancing | Ready |
 | Black Hole Toy | Throw planets into orbit around a black hole with gravitational lensing. | WebGL shaders, physics | Planned |
 | Collapse Village | A wave-function-collapse town builder. Click tiles and a village resolves around your choices. | Canvas, WFC algorithm | Planned |
 | Parcel Island | Drive a delivery trike around a small island with arcade physics. | Three.js, physics | Planned |
@@ -27,8 +28,9 @@ Live demos run on GitHub Pages at
 https://lochy2000.github.io/tiny-worlds/ The root page is Small
 Planet itself, with plain links to the other projects until they have
 places on the planet. Each project also has its own path: [Ink Tray](https://lochy2000.github.io/tiny-worlds/projects/ink-tray/),
-[The Room](https://lochy2000.github.io/tiny-worlds/projects/the-room/)
-and [Small Planet](https://lochy2000.github.io/tiny-worlds/projects/small-planet/).
+[The Room](https://lochy2000.github.io/tiny-worlds/projects/the-room/),
+[Small Planet](https://lochy2000.github.io/tiny-worlds/projects/small-planet/)
+and [Endless Hills](https://lochy2000.github.io/tiny-worlds/projects/endless-hills/).
 
 ## Design rules
 
@@ -60,8 +62,10 @@ python3 -m http.server 8000
 # then visit http://localhost:8000/projects/the-room/
 ```
 
-The Room and Small Planet load Three.js from a CDN, so they need a
-network connection.
+The Room, Small Planet and Endless Hills load Three.js from a CDN,
+so they need a network connection. Small Planet and Endless Hills
+are ES modules, so serve the repo root rather than opening their
+files directly.
 Ink Tray has no dependencies at all.
 
 ## How it works

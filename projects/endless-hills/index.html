@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="description" content="Endless Hills - procedural hills that generate as you walk. Plant trees, drop flags, weather rolls in, day turns to night. Part of Tiny Worlds.">
+<title>Endless Hills - Tiny Worlds</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css">
+<script type="importmap">
+{ "imports": { "three": "https://unpkg.com/three@0.160.0/build/three.module.js" } }
+</script>
+</head>
+<body>
+<canvas id="scene"></canvas>
+
+<div class="ui" id="topbar">
+  <div>
+    <div id="title">Endless Hills</div>
+    <div id="hint">WASD to walk. Space to jump. Drag to look. E to use a tool.</div>
+  </div>
+  <div id="topright">
+    <div id="distance">Walked 0 m</div>
+    <div><span id="finds">Finds 0</span> &middot; <span id="weather">Clear</span></div>
+    <div>Seed <span id="seedLabel"></span></div>
+    <div class="linkrow">
+      <button id="newHills" type="button">New hills</button>
+      <button id="postcardBtn" type="button">Postcard</button>
+      <button id="soundBtn" type="button">Sound on</button>
+    </div>
+  </div>
+</div>
+
+<div class="ui" id="caption"></div>
+
+<div class="ui" id="tools">
+  <button type="button" data-tool="plant" class="active"><span class="key">1</span>Plant</button>
+  <button type="button" data-tool="flag"><span class="key">2</span>Flag</button>
+  <button type="button" data-tool="rain"><span class="key">3</span>Rain</button>
+</div>
+
+<div class="ui" id="stick"><div id="stickKnob"></div></div>
+
+<div class="ui" id="actions">
+  <button class="actionbtn" id="useBtn" type="button">Use</button>
+  <button class="actionbtn" id="jumpBtn" type="button">Jump</button>
+</div>
+
+<script type="module" src="src/main.js"></script>
+</body>
+</html>
