@@ -86,7 +86,7 @@
 <div class="ui" id="topbar">
   <div>
     <div id="title">Small Planet</div>
-    <div id="hint">WASD to walk. Space to jump. E to use a tool. Drag to look.</div>
+    <div id="hint">WASD to walk. Space to jump. E to use a tool. Wade in to sail.</div>
   </div>
   <div id="topright">
     <div id="stones">Stones 0 / 5</div>
@@ -122,6 +122,11 @@ import * as THREE from 'three';
    - terrain height as a pure function of direction, so the mesh,
      the character and every placed object agree on where ground is
    - day and night from the angle between the character and the sun
+   - boat boarding as a terrain-height threshold, checked every frame
+   - collision as angular distance on the sphere, pushed out along
+     the tangent plane so the character slides along walls
+   - input signs: A is -1 and D is +1 on the camera-right axis,
+     where right = forward cross up. Stick x uses the same sign.
 */
 
 const R = 10;                 // planet radius before terrain
@@ -232,6 +237,11 @@ let placed = [];              // groups with userData.dir, re-seated after Raise
 let stones = [];              // {group, dir, taken}
 let houses = [];              // {windowMat, smoke, dir}
 let clouds = [];
+let colliders = [];           // {dir, radius} circles houses/fences block with
+let fenceSegs = [];           // {a, b} great-circle fence runs
+let lamps = [];               // {bulbMat, dir}
+let foam = null, bottle = null, dockDir = null;
+let oceanMat = null;
 let popAnims = [];            // {obj, t, target}
 let stonesFound = 0;
 
@@ -452,11 +462,23 @@ function makeHouse(dir) {
     new THREE.BoxGeometry(0.2, 0.4, 0.03),
     new THREE.MeshStandardMaterial({ color: COL.trunk, roughness: 1 }));
   door.position.set(-0.2, 0.2, 0.41);
+  const step = new THREE.Mesh(
+    new THREE.BoxGeometry(0.34, 0.07, 0.2),
+    new THREE.MeshStandardMaterial({ color: COL.stone, roughness: 1 }));
+  step.position.set(-0.2, 0.035, 0.5);
+  const flowerBox = new THREE.Mesh(
+    new THREE.BoxGeometry(0.3, 0.09, 0.1),
+    new THREE.MeshStandardMaterial({ color: COL.trunk, roughness: 1 }));
+  flowerBox.position.set(0.18, 0.24, 0.46);
+  const boxFlowers = new THREE.Mesh(
+    new THREE.IcosahedronGeometry(0.11, 0),
+    new THREE.MeshStandardMaterial({ color: '#A63A2A', flatShading: true, roughness: 1 }));
+  boxFlowers.position.set(0.18, 0.32, 0.46); boxFlowers.scale.y = 0.6;
   const chimney = new THREE.Mesh(
     new THREE.BoxGeometry(0.14, 0.35, 0.14),
     new THREE.MeshStandardMaterial({ color: COL.stone, roughness: 1 }));
   chimney.position.set(0.28, 1.05, -0.15);
-  g.add(walls, roof, win, door, chimney);
+  g.add(walls, roof, win, door, chimney, step, flowerBox, boxFlowers);
   // Smoke: a few soft spheres looping up the local Y axis.
   const smoke = [];
   const smokeMat = new THREE.MeshStandardMaterial({
@@ -469,8 +491,90 @@ function makeHouse(dir) {
   }
   g.userData = { dir, lift: -0.03, spin: rand() * Math.PI * 2 };
   houses.push({ windowMat, smoke, dir });
+  // Houses block movement. Radius is an angle: house half-width
+  // plus character radius, divided by planet radius.
+  colliders.push({ dir: dir.clone(), radius: 0.068 });
   placed.push(g);
   return g;
+}
+
+function makeBareTree() {
+  const g = new THREE.Group();
+  const mat = new THREE.MeshStandardMaterial({ color: '#5A4632', roughness: 1 });
+  const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.09, 0.8, 6), mat);
+  trunk.position.y = 0.4; trunk.castShadow = true; g.add(trunk);
+  for (let i = 0; i < 4; i++) {
+    const branch = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.035, 0.55, 5), mat);
+    branch.position.y = 0.85;
+    branch.rotation.z = 0.7 + rand() * 0.4;
+    branch.rotation.y = i * Math.PI / 2 + rand();
+    branch.translateY(0.22); branch.castShadow = true; g.add(branch);
+  }
+  return g;
+}
+
+function slerpDir(a, b, t) {
+  const angle = a.angleTo(b);
+  if (angle < 0.0001) return a.clone();
+  const s = Math.sin(angle);
+  return a.clone().multiplyScalar(Math.sin((1 - t) * angle) / s)
+    .addScaledVector(b, Math.sin(t * angle) / s).normalize();
+}
+
+// Dirt path, fence and lamps between two houses. The path is a row
+// of flat discs following the great circle; the fence runs offset
+// to one side and registers a collision segment.
+function buildPath(a, b) {
+  const dist = a.angleTo(b);
+  const steps = Math.max(6, Math.floor(dist / 0.045));
+  const pathMat = new THREE.MeshStandardMaterial({ color: '#C9B08A', roughness: 1 });
+  const fenceMat = new THREE.MeshStandardMaterial({ color: COL.trunk, roughness: 1 });
+  let fenceStart = null;
+  for (let i = 0; i <= steps; i++) {
+    const t = i / steps;
+    const dir = slerpDir(a, b, t);
+    if (heightAt(dir) < SEA + 0.04) { fenceStart = null; continue; }
+    if (i > 1 && i < steps - 1) {
+      const disc = new THREE.Mesh(new THREE.CircleGeometry(0.24, 10), pathMat);
+      disc.position.copy(groundPoint(dir, 0.025));
+      alignToNormal(disc, dir); disc.rotateX(-Math.PI / 2);
+      world.add(disc);
+    }
+    // Fence offset to the left of travel, in stretches.
+    const travel = slerpDir(a, b, Math.min(1, t + 0.02)).sub(dir).normalize();
+    const side = dir.clone().cross(travel).normalize();
+    const fenceDir = dir.clone().addScaledVector(side, 0.045).normalize();
+    if (i % 2 === 0 && heightAt(fenceDir) > SEA + 0.04) {
+      const post = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.34, 0.05), fenceMat);
+      post.position.copy(groundPoint(fenceDir, 0.17));
+      alignToNormal(post, fenceDir); post.castShadow = true;
+      world.add(post);
+      if (!fenceStart) fenceStart = fenceDir.clone();
+      if (i % 6 === 0 && i > 0) {
+        fenceSegs.push({ a: fenceStart, b: fenceDir.clone() });
+        fenceStart = fenceDir.clone();
+      }
+    }
+    if (i % 9 === 4) {
+      const lampDir = dir.clone().addScaledVector(side, -0.04).normalize();
+      if (heightAt(lampDir) > SEA + 0.04) {
+        const g = new THREE.Group();
+        const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.62, 6), fenceMat);
+        pole.position.y = 0.31; pole.castShadow = true;
+        const bulbMat = new THREE.MeshStandardMaterial({
+          color: '#E8D9B0', emissive: '#FFC46B', emissiveIntensity: 0 });
+        const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.09, 10, 8), bulbMat);
+        bulb.position.y = 0.68;
+        const cap = new THREE.Mesh(new THREE.ConeGeometry(0.14, 0.12, 8), fenceMat);
+        cap.position.y = 0.8;
+        g.add(pole, bulb, cap);
+        g.userData = { dir: lampDir, lift: 0, spin: 0 };
+        placed.push(g); world.add(g);
+        lamps.push({ bulbMat, dir: lampDir });
+      }
+    }
+  }
+  if (fenceStart) fenceSegs.push({ a: fenceStart, b: b.clone() });
 }
 
 function buildPlanet(newSeed) {
@@ -479,6 +583,7 @@ function buildPlanet(newSeed) {
   rand = mulberry32(seed ^ 0x9E3779B9);
   bumps = [];
   instanced = []; placed = []; stones = []; houses = []; clouds = [];
+  colliders = []; fenceSegs = []; lamps = []; bottle = null; dockDir = null;
   popAnims = []; stonesFound = 0;
   document.getElementById('seedLabel').textContent = seed;
   document.getElementById('stones').textContent = 'Stones 0 / 5';
@@ -496,11 +601,63 @@ function buildPlanet(newSeed) {
 
   world.add(buildTerrain());
 
+  // Ocean: custom shader, vertices bob along their normal and the
+  // fragment mixes two flat teals by a moving band pattern. No
+  // textures, just sines of position and time.
+  oceanMat = new THREE.ShaderMaterial({
+    transparent: true,
+    uniforms: {
+      uTime: { value: 0 },
+      uDeep: { value: new THREE.Color('#2E6E7E') },
+      uLight: { value: new THREE.Color('#4E97A6') },
+      uSun: { value: SUN_DIR },
+      uDay: { value: 1 }
+    },
+    vertexShader: `
+      uniform float uTime;
+      varying vec3 vDir; varying float vWave;
+      void main() {
+        vDir = normalize(position);
+        float w = sin(position.x * 2.1 + uTime * 1.4)
+                + sin(position.y * 2.7 - uTime * 1.1)
+                + sin(position.z * 1.8 + uTime * 0.9);
+        vWave = w / 3.0;
+        vec3 p = position + vDir * w * 0.022;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
+      }`,
+    fragmentShader: `
+      uniform vec3 uDeep; uniform vec3 uLight; uniform vec3 uSun;
+      uniform float uDay;
+      varying vec3 vDir; varying float vWave;
+      void main() {
+        float band = smoothstep(0.25, 0.75, vWave * 0.5 + 0.5);
+        vec3 c = mix(uDeep, uLight, band * 0.55);
+        float day = clamp(dot(vDir, uSun) * 0.5 + 0.65, 0.18, 1.0);
+        gl_FragColor = vec4(c * day * (0.35 + 0.65 * uDay), 0.94);
+      }`
+  });
   const ocean = new THREE.Mesh(
-    new THREE.SphereGeometry(R + SEA + 0.02, 64, 48),
-    new THREE.MeshStandardMaterial({
-      color: COL.ocean, roughness: 0.35, transparent: true, opacity: 0.92 }));
+    new THREE.SphereGeometry(R + SEA + 0.02, 96, 64), oceanMat);
   world.add(ocean);
+
+  // Foam ring: small white discs sampled where terrain height is
+  // near sea level. One instanced mesh, opacity pulses in the loop.
+  const foamGeo = new THREE.CircleGeometry(0.16, 8);
+  foamGeo.rotateX(-Math.PI / 2);
+  const foamMat = new THREE.MeshBasicMaterial({
+    color: '#F3EFE6', transparent: true, opacity: 0.55, depthWrite: false });
+  foam = new THREE.InstancedMesh(foamGeo, foamMat, 320);
+  let foamCount = 0, foamGuard = 0;
+  while (foamCount < 320 && foamGuard++ < 20000) {
+    const dir = randomDir();
+    if (Math.abs(heightAt(dir) - SEA) > 0.05) continue;
+    _q.setFromUnitVectors(UP_Y, dir);
+    _s.setScalar(0.7 + rand() * 1.1);
+    _m.compose(dir.clone().multiplyScalar(R + SEA + 0.045), _q, _s);
+    foam.setMatrixAt(foamCount++, _m);
+  }
+  foam.count = foamCount;
+  world.add(foam);
 
   // Scatter. Accept rules keep trees off beaches and cliffs.
   const trunkGeo = new THREE.CylinderGeometry(0.05, 0.08, 0.5, 6);
@@ -539,18 +696,99 @@ function buildPlanet(newSeed) {
     new THREE.MeshStandardMaterial({ color: '#C98A1B', flatShading: true, roughness: 1 }),
     90, (h, s) => h > 0.14 && h < 0.7 && s < 0.5, [0.8, 1.3]).mesh);
 
-  for (let i = 0; i < 3; i++) {
-    world.add(makeHouse(findLand(0.2, 0.6, 0.35)));
+  // Bushes and mossy rocks, instanced like the trees.
+  const bushGeo = new THREE.IcosahedronGeometry(0.3, 0);
+  bushGeo.translate(0, 0.2, 0); bushGeo.scale(1, 0.75, 1);
+  world.add(scatter(bushGeo,
+    new THREE.MeshStandardMaterial({ color: '#55703F', flatShading: true, roughness: 1 }),
+    80, (h, s) => h > 0.14 && h < 0.8 && s < 0.6, [0.7, 1.5]).mesh);
+  const mossGeo = new THREE.DodecahedronGeometry(0.24, 0);
+  mossGeo.translate(0, 0.1, 0);
+  world.add(scatter(mossGeo,
+    new THREE.MeshStandardMaterial({ color: '#6E7A5E', flatShading: true, roughness: 1 }),
+    45, (h, s) => h > 0.1 && h < 1.0, [0.6, 1.5]).mesh);
+  // Flower patches: clustered, not evenly spread.
+  for (let patch = 0; patch < 14; patch++) {
+    const centre = findLand(0.16, 0.65, 0.45, 120);
+    for (let i = 0; i < 7; i++) {
+      const dir = centre.clone()
+        .addScaledVector(randomTangent(centre), rand() * 0.05).normalize();
+      if (heightAt(dir) < SEA + 0.05) continue;
+      const f = makeFlower();
+      f.userData = { dir, lift: 0, spin: rand() * Math.PI * 2 };
+      placed.push(f); world.add(f);
+    }
   }
+  // Bare trees as individual groups; there are only a few.
+  for (let i = 0; i < 16; i++) {
+    const dir = findLand(0.2, 0.95, 0.65, 160);
+    const t = makeBareTree();
+    t.scale.setScalar(0.9 + rand() * 0.7);
+    t.userData = { dir, lift: 0, spin: rand() * Math.PI * 2 };
+    placed.push(t); world.add(t);
+  }
+
+  // Houses cluster into a small village so paths make sense.
+  const village = findLand(0.22, 0.55, 0.32);
+  const houseDirs = [village];
+  for (let i = 0; i < 2; i++) {
+    let dir = village, guard2 = 0;
+    while (guard2++ < 600) {
+      const cand = village.clone()
+        .addScaledVector(randomTangent(village), 0.3 + rand() * 0.35).normalize();
+      const h = heightAt(cand);
+      if (h > 0.2 && h < 0.6 && slopeAt(cand) < 0.35 &&
+          houseDirs.every(d => d.angleTo(cand) > 0.24)) { dir = cand; break; }
+    }
+    houseDirs.push(dir);
+  }
+  for (const dir of houseDirs) world.add(makeHouse(dir));
+  buildPath(houseDirs[0], houseDirs[1]);
+  buildPath(houseDirs[1], houseDirs[2]);
+  buildPath(houseDirs[2], houseDirs[0]);
 
   // Five standing stones, spread out by rejecting near neighbours.
   const stoneDirs = [];
   let guard = 0;
-  while (stoneDirs.length < 5 && guard++ < 2000) {
+  while (stoneDirs.length < 4 && guard++ < 2000) {
     const dir = findLand(0.15, 0.9, 0.7, 60);
     if (stoneDirs.every(d => d.angleTo(dir) > 0.85)) stoneDirs.push(dir);
   }
-  for (const dir of stoneDirs) {
+  // Fifth stone sits on a rock-stack islet out at sea. You sail to it.
+  let isletDir = null;
+  for (let i = 0; i < 3000 && !isletDir; i++) {
+    const dir = randomDir();
+    if (heightAt(dir) < -0.55) isletDir = dir;
+  }
+  if (!isletDir) isletDir = findLand(0.15, 0.9, 0.7, 60);
+  stoneDirs.push(isletDir);
+  const islet = new THREE.Group();
+  const rockMat = new THREE.MeshStandardMaterial({
+    color: COL.stone, flatShading: true, roughness: 1 });
+  [[0.75, -0.25], [0.52, 0.12], [0.34, 0.42]].forEach(([r, y]) => {
+    const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(r, 0), rockMat);
+    rock.position.y = y; rock.castShadow = true; islet.add(rock);
+  });
+  islet.userData = { dir: isletDir, lift: -heightAt(isletDir) - 0.55, spin: 0 };
+  placed.push(islet); world.add(islet);
+  colliders.push({ dir: isletDir.clone(), radius: 0.055 });
+  // Message bottle drifting near the islet.
+  bottle = new THREE.Group();
+  const glass = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.07, 0.07, 0.3, 8),
+    new THREE.MeshStandardMaterial({ color: '#3E7A5E', roughness: 0.3 }));
+  glass.rotation.z = Math.PI / 2.4;
+  const note = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.04, 0.04, 0.18, 6),
+    new THREE.MeshStandardMaterial({ color: '#F3EFE6', roughness: 1 }));
+  note.rotation.z = Math.PI / 2.4;
+  bottle.add(glass, note);
+  bottle.userData = {
+    dir: isletDir.clone().addScaledVector(randomTangent(isletDir), 0.16).normalize(),
+    taken: false, phase: rand() * 9
+  };
+  world.add(bottle);
+  stoneDirs.forEach((dir, stoneIndex) => {
     const g = new THREE.Group();
     const plinth = new THREE.Mesh(
       new THREE.CylinderGeometry(0.3, 0.38, 0.18, 7),
@@ -563,11 +801,12 @@ function buildPlanet(newSeed) {
         flatShading: true, roughness: 0.4 }));
     gem.position.y = 0.62; gem.castShadow = true;
     g.add(plinth, gem);
-    g.userData = { dir, lift: 0, spin: rand() * Math.PI * 2 };
+    const lift = stoneIndex === 4 ? -heightAt(dir) - 0.02 : 0;
+    g.userData = { dir, lift, spin: rand() * Math.PI * 2 };
     placed.push(g);
     stones.push({ group: g, gem, dir, taken: false });
     world.add(g);
-  }
+  });
 
   // Clouds: flattened sphere clusters drifting above the surface.
   const cloudMat = new THREE.MeshStandardMaterial({
@@ -584,6 +823,13 @@ function buildPlanet(newSeed) {
     const dir = randomDir();
     g.position.copy(dir).multiplyScalar(R + 2.4 + rand() * 0.8);
     alignToNormal(g, dir);
+    const blob = new THREE.Mesh(
+      new THREE.CircleGeometry(1.15, 18),
+      new THREE.MeshBasicMaterial({
+        color: '#1A1714', transparent: true, opacity: 0.13, depthWrite: false }));
+    blob.geometry.rotateX(-Math.PI / 2);
+    world.add(blob);
+    g.userData.blob = blob;
     g.userData.axis = randomDir();
     g.userData.speed = 0.008 + rand() * 0.012;
     clouds.push(g);
@@ -603,7 +849,8 @@ const char = {
   dir: new THREE.Vector3(0, 1, 0),
   heading: new THREE.Vector3(0, 0, -1),
   jumpH: 0, jumpV: 0, grounded: true,
-  walkPhase: 0, squash: 0, group: null, body: null, legL: null, legR: null
+  walkPhase: 0, squash: 0, idleTime: 0, group: null, body: null,
+  legL: null, legR: null, armL: null, armR: null, head: null, scarfSegs: []
 };
 let flag = null;
 
@@ -622,19 +869,72 @@ function buildCharacter() {
     new THREE.ConeGeometry(0.24, 0.34, 12),
     new THREE.MeshStandardMaterial({ color: COL.brick, flatShading: true, roughness: 1 }));
   hat.position.y = 1.2; hat.castShadow = true;
+  // Face: eyes, cheeks, smile, hair under the hat.
+  const darkMat = new THREE.MeshStandardMaterial({ color: '#1A1714', roughness: 1 });
+  for (const sx of [-0.07, 0.07]) {
+    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.022, 8, 8), darkMat);
+    eye.position.set(sx, 1.0, 0.175); body.add(eye);
+    const cheek = new THREE.Mesh(new THREE.SphereGeometry(0.035, 8, 8),
+      new THREE.MeshStandardMaterial({ color: '#D98A6B', roughness: 1 }));
+    cheek.position.set(sx * 1.7, 0.93, 0.15); cheek.scale.z = 0.4; body.add(cheek);
+  }
+  const smile = new THREE.Mesh(new THREE.TorusGeometry(0.055, 0.012, 6, 12, Math.PI), darkMat);
+  smile.position.set(0, 0.945, 0.18); smile.rotation.z = Math.PI; body.add(smile);
+  const hair = new THREE.Mesh(new THREE.SphereGeometry(0.195, 14, 10),
+    new THREE.MeshStandardMaterial({ color: '#4A3421', roughness: 1 }));
+  hair.position.set(0, 1.03, -0.035); hair.scale.set(1, 0.82, 1); body.add(hair);
+  const belt = new THREE.Mesh(new THREE.TorusGeometry(0.2, 0.035, 8, 18),
+    new THREE.MeshStandardMaterial({ color: '#6B4A2E', roughness: 1 }));
+  belt.position.y = 0.42; belt.rotation.x = Math.PI / 2; body.add(belt);
   const scarf = new THREE.Mesh(
     new THREE.TorusGeometry(0.16, 0.06, 8, 16),
     new THREE.MeshStandardMaterial({ color: COL.brick, roughness: 1 }));
   scarf.position.y = 0.84; scarf.rotation.x = Math.PI / 2;
+  // Scarf tail: three segments chained behind the neck, waved in
+  // the loop so it trails when walking and sailing.
+  char.scarfSegs = [];
+  let scarfParent = body, scarfY = 0.82, scarfZ = -0.16;
+  for (let i = 0; i < 3; i++) {
+    const seg = new THREE.Group();
+    seg.position.set(0, scarfY, scarfZ);
+    const cloth = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.05, 0.24),
+      new THREE.MeshStandardMaterial({ color: COL.brick, roughness: 1 }));
+    cloth.position.z = -0.12; cloth.castShadow = true;
+    seg.add(cloth); scarfParent.add(seg);
+    char.scarfSegs.push(seg);
+    scarfParent = seg; scarfY = 0; scarfZ = -0.24;
+  }
+  // Arms with hands, pivoted at the shoulder.
+  const armGeo = new THREE.CapsuleGeometry(0.06, 0.24, 3, 8);
+  const armMat = new THREE.MeshStandardMaterial({ color: '#2E4A5E', roughness: 1 });
+  const handMat = new THREE.MeshStandardMaterial({ color: '#E8C39A', roughness: 1 });
+  function makeArm(sx) {
+    const arm = new THREE.Group();
+    arm.position.set(sx * 0.24, 0.74, 0);
+    const sleeve = new THREE.Mesh(armGeo, armMat);
+    sleeve.position.y = -0.17; sleeve.castShadow = true;
+    const hand = new THREE.Mesh(new THREE.SphereGeometry(0.06, 8, 8), handMat);
+    hand.position.y = -0.36;
+    arm.add(sleeve, hand); body.add(arm);
+    return arm;
+  }
+  char.armL = makeArm(-1); char.armR = makeArm(1);
   const legGeo = new THREE.CapsuleGeometry(0.07, 0.2, 3, 8);
   const legMat = new THREE.MeshStandardMaterial({ color: '#3A3630', roughness: 1 });
   const legL = new THREE.Mesh(legGeo, legMat);
   const legR = new THREE.Mesh(legGeo, legMat);
   legL.position.set(-0.1, 0.16, 0); legR.position.set(0.1, 0.16, 0);
   legL.castShadow = legR.castShadow = true;
+  // Boots: small boxes at the feet, parented to each leg.
+  for (const leg of [legL, legR]) {
+    const boot = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.07, 0.2),
+      new THREE.MeshStandardMaterial({ color: '#4A3421', roughness: 1 }));
+    boot.position.set(0, -0.15, 0.04); boot.castShadow = true;
+    leg.add(boot);
+  }
   body.add(coat, head, hat, scarf, legL, legR);
   g.add(body);
-  char.group = g; char.body = body; char.legL = legL; char.legR = legR;
+  char.group = g; char.body = body; char.legL = legL; char.legR = legR; char.head = head;
   scene.add(g);
 }
 buildCharacter();
@@ -671,7 +971,178 @@ function resetCharacter() {
   flag.userData = { dir: flagDir, lift: 0, spin: 0 };
   placed.push(flag);
   world.add(flag);
+  buildDock();
   seatPlaced();
+}
+
+/* ---------- boat and dock ---------- */
+
+// Boat state. The boat is a direction plus heading, same as the
+// character. Boarding is a terrain-height threshold checked every
+// frame in the loop: once the ground under the character is below
+// BOARD_H, the boat is under them that same frame. No timer, no
+// fade. That is what makes it feel instant.
+const BOARD_H = -0.2;         // wade this deep and you are sailing
+const SHORE_H = -0.05;        // sail this shallow and you step off
+const boat = {
+  group: null, dir: new THREE.Vector3(0, 1, 0),
+  heading: new THREE.Vector3(0, 0, -1),
+  vel: new THREE.Vector3(), pop: 0, lastDeepDir: null
+};
+let sailing = false;
+
+function buildBoat() {
+  const g = new THREE.Group();
+  const hullMat = new THREE.MeshStandardMaterial({ color: '#8A5A33', roughness: 1 });
+  const hull = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.16, 1.55, 8), hullMat);
+  hull.rotation.x = Math.PI / 2; hull.scale.set(1, 1, 0.62);
+  hull.position.y = 0.1; hull.castShadow = true;
+  const rim = new THREE.Mesh(new THREE.TorusGeometry(0.34, 0.045, 6, 14),
+    new THREE.MeshStandardMaterial({ color: '#6B4A2E', roughness: 1 }));
+  rim.rotation.x = Math.PI / 2; rim.scale.set(1, 2.2, 1); rim.position.y = 0.24;
+  const bench = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.06, 0.22), hullMat);
+  bench.position.set(0, 0.2, -0.35);
+  const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.035, 1.25, 6),
+    new THREE.MeshStandardMaterial({ color: COL.trunk, roughness: 1 }));
+  mast.position.set(0, 0.8, 0.18); mast.castShadow = true;
+  // Sail: a flat triangle, cream, slight belly via two segments.
+  const sailShape = new THREE.Shape();
+  sailShape.moveTo(0, 0); sailShape.lineTo(0, 1.05); sailShape.lineTo(0.62, 0.12);
+  sailShape.closePath();
+  const sail = new THREE.Mesh(new THREE.ShapeGeometry(sailShape),
+    new THREE.MeshStandardMaterial({
+      color: '#F3EFE6', roughness: 1, side: THREE.DoubleSide }));
+  sail.position.set(0.02, 0.32, 0.18); sail.rotation.y = Math.PI / 2;
+  sail.castShadow = true;
+  const flagCloth = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.14, 0.3),
+    new THREE.MeshStandardMaterial({ color: COL.brick, roughness: 1 }));
+  flagCloth.position.set(0, 1.45, 0.02);
+  const tiller = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.5, 6),
+    new THREE.MeshStandardMaterial({ color: COL.trunk, roughness: 1 }));
+  tiller.position.set(0, 0.34, -0.62); tiller.rotation.x = 1.1;
+  const lanternMat = new THREE.MeshStandardMaterial({
+    color: '#E8D9B0', emissive: '#FFC46B', emissiveIntensity: 0 });
+  const lantern = new THREE.Mesh(new THREE.SphereGeometry(0.08, 8, 8), lanternMat);
+  lantern.position.set(0, 0.48, -0.72);
+  g.add(hull, rim, bench, mast, sail, flagCloth, tiller, lantern);
+  g.userData.lanternMat = lanternMat;
+  g.userData.sail = sail;
+  boat.group = g;
+  scene.add(g);
+}
+buildBoat();
+
+// Wake: a fading ribbon of flat quads dropped behind the boat.
+const wake = [];
+function dropWake() {
+  const quad = new THREE.Mesh(new THREE.CircleGeometry(0.3, 10),
+    new THREE.MeshBasicMaterial({
+      color: '#F3EFE6', transparent: true, opacity: 0.4, depthWrite: false }));
+  quad.geometry.rotateX(-Math.PI / 2);
+  quad.position.copy(boat.dir).multiplyScalar(R + SEA + 0.05);
+  alignToNormal(quad, boat.dir);
+  scene.add(quad);
+  wake.push({ quad, life: 1 });
+  if (wake.length > 40) {
+    const old = wake.shift();
+    scene.remove(old.quad); old.quad.geometry.dispose(); old.quad.material.dispose();
+  }
+}
+
+// Dock near spawn: planks from the shore into the water, boat tied
+// up at the end. Search outward from spawn for the nearest water.
+function buildDock() {
+  dockDir = null;
+  let best = null, bestDist = 1e9;
+  for (let i = 0; i < 4000; i++) {
+    const dir = char.dir.clone()
+      .addScaledVector(randomTangent(char.dir), rand() * 0.55).normalize();
+    if (heightAt(dir) < -0.3 && char.dir.angleTo(dir) < bestDist) {
+      bestDist = char.dir.angleTo(dir); best = dir;
+    }
+  }
+  sailing = false;
+  boat.vel.set(0, 0, 0);
+  document.getElementById('hint').textContent =
+    'WASD to walk. Space to jump. E to use a tool. Wade in to sail.';
+  if (!best) { boat.dir.copy(char.dir); boat.group.visible = false; return; }
+  boat.group.visible = true;
+  dockDir = best;
+  const shoreDir = slerpDir(char.dir, best, 0.72);
+  const g = new THREE.Group();
+  const plankMat = new THREE.MeshStandardMaterial({ color: '#8A5A33', roughness: 1 });
+  for (let i = 0; i < 7; i++) {
+    const dir = slerpDir(shoreDir, best, i / 6);
+    const plank = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.06, 0.34), plankMat);
+    plank.position.copy(dir).multiplyScalar(R + SEA + 0.22);
+    alignToNormal(plank, dir);
+    plank.lookAt(best.clone().multiplyScalar(R + SEA + 0.22));
+    plank.rotateX(Math.PI / 2);
+    plank.castShadow = true;
+    g.add(plank);
+    if (i % 3 === 0) {
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.6, 6), plankMat);
+      post.position.copy(dir).multiplyScalar(R + SEA - 0.05);
+      alignToNormal(post, dir);
+      g.add(post);
+    }
+  }
+  world.add(g);
+  boat.dir.copy(best);
+  boat.heading.copy(best.clone().sub(char.dir)
+    .addScaledVector(best, -best.clone().sub(char.dir).dot(best)).normalize());
+  boat.lastDeepDir = best.clone();
+  placeBoat(0, 0);
+}
+
+function placeBoat(dt, time) {
+  const bob = Math.sin(time * 0.0021) * 0.045;
+  const popScale = boat.pop > 0 ? 1 - boat.pop * 0.35 : 1;
+  boat.group.position.copy(boat.dir)
+    .multiplyScalar(R + SEA + 0.03 + bob);
+  const y = boat.dir.clone();
+  const z = boat.heading.clone();
+  const x = new THREE.Vector3().crossVectors(y, z).normalize();
+  z.crossVectors(x, y).normalize();
+  const m = new THREE.Matrix4().makeBasis(x, y, z);
+  boat.group.quaternion.setFromRotationMatrix(m);
+  // Heel into turns, pitch with the bob.
+  const heel = THREE.MathUtils.clamp(
+    boat.vel.clone().cross(boat.heading).dot(boat.dir) * 0.06, -0.16, 0.16);
+  boat.group.rotateZ(heel + Math.sin(time * 0.0017) * 0.03);
+  boat.group.rotateX(Math.sin(time * 0.0023) * 0.025);
+  boat.group.scale.setScalar(popScale);
+  if (boat.pop > 0) boat.pop = Math.max(0, boat.pop - dt / 0.14);
+}
+
+function boardBoat(captionText) {
+  sailing = true;
+  raiseHeld = false;
+  boat.dir.copy(char.dir);
+  boat.heading.copy(char.heading);
+  // Keep wading momentum so boarding does not stop you dead.
+  boat.vel.copy(char.heading).multiplyScalar(1.2);
+  boat.pop = 1;
+  boat.group.visible = true;
+  boat.lastDeepDir = char.dir.clone();
+  caption(captionText);
+  blip(240, 0.16, 0.05, 'triangle');
+  document.getElementById('hint').textContent =
+    'Sailing. WASD to steer. Run aground to step off.';
+}
+
+function stepOff() {
+  sailing = false;
+  // Moor on the deeper side, never up on the beach.
+  if (boat.lastDeepDir) boat.dir.copy(boat.lastDeepDir);
+  boat.vel.set(0, 0, 0);
+  char.dir.copy(boat.dir.clone()
+    .addScaledVector(boat.heading, 0.055).normalize());
+  char.heading.copy(boat.heading);
+  caption('Shore. The boat stays here.');
+  blip(200, 0.12, 0.04, 'triangle');
+  document.getElementById('hint').textContent =
+    'WASD to walk. Space to jump. E to use a tool. Wade in to sail.';
 }
 
 /* ---------- stars and fireflies ---------- */
@@ -694,6 +1165,24 @@ function makePoints(count, radiusFn, colour, size) {
 }
 const stars = makePoints(900, () => 90, '#F3EFE6', 0.55);
 const fireflies = makePoints(140, r => R + 0.4 + r() * 0.9, '#FFD98A', 0.09);
+
+// Sun and moon discs with soft halos, fixed opposite each other.
+function makeDisc(dir, colour, radius, haloOpacity) {
+  const g = new THREE.Group();
+  const disc = new THREE.Mesh(new THREE.CircleGeometry(radius, 32),
+    new THREE.MeshBasicMaterial({ color: colour, transparent: true, fog: false }));
+  const halo = new THREE.Mesh(new THREE.CircleGeometry(radius * 2.1, 32),
+    new THREE.MeshBasicMaterial({
+      color: colour, transparent: true, opacity: haloOpacity, depthWrite: false }));
+  halo.position.z = -0.1;
+  g.add(halo, disc);
+  g.position.copy(dir).multiplyScalar(85);
+  g.lookAt(0, 0, 0);
+  scene.add(g);
+  return g;
+}
+const sunDisc = makeDisc(SUN_DIR, '#FFDF9E', 3.2, 0.22);
+const moonDisc = makeDisc(SUN_DIR.clone().negate(), '#E8E4D8', 2.2, 0.12);
 
 /* ---------- sound ---------- */
 
@@ -837,6 +1326,7 @@ let raiseHeld = false;
 let rainUntil = 0, rainCloud = null, rainDrops = null;
 
 function jump() {
+  if (sailing) { caption('Not from the boat.'); return; }
   if (!char.grounded) return;
   char.grounded = false;
   char.jumpV = 3.4;
@@ -844,6 +1334,7 @@ function jump() {
 }
 
 function useToolStart() {
+  if (sailing && tool !== 'rain') { caption('Not from the boat.'); return; }
   if (tool === 'plant') plant();
   else if (tool === 'raise') raiseHeld = true;
   else if (tool === 'rain') startRain();
@@ -951,42 +1442,126 @@ function updateRaise(dt) {
 // radius. Heading is then re-projected onto the new tangent plane.
 // That is the whole spherical-gravity trick: up is redefined every
 // frame, so there is no special case for the underside.
-function moveCharacter(dt) {
+function readInput() {
+  // Sign convention, checked against the camera: right is
+  // forward cross up, A/Left and stick-left are -1 on that axis,
+  // D/Right and stick-right are +1. Getting this backwards was a
+  // playtest bug; the harness checks the signs directly.
   let ix = 0, iz = 0;
   if (keys.KeyW || keys.ArrowUp) iz += 1;
   if (keys.KeyS || keys.ArrowDown) iz -= 1;
   if (keys.KeyA || keys.ArrowLeft) ix -= 1;
   if (keys.KeyD || keys.ArrowRight) ix += 1;
   ix += stickVec.x; iz -= stickVec.y;
-  const len = Math.hypot(ix, iz);
-  if (len < 0.08) return false;
-  ix /= Math.max(1, len); iz /= Math.max(1, len);
+  return { ix, iz, len: Math.hypot(ix, iz) };
+}
 
-  const up = char.dir;
-  // Camera-relative input: forward is where the camera looks,
-  // projected onto the tangent plane at the character.
+function desiredDir(ix, iz, up) {
   const camFwd = new THREE.Vector3();
   camera.getWorldDirection(camFwd);
   camFwd.addScaledVector(up, -camFwd.dot(up)).normalize();
   const camRight = camFwd.clone().cross(up).normalize();
-  const desired = camFwd.multiplyScalar(iz)
-    .addScaledVector(camRight, ix).normalize();
+  return camFwd.multiplyScalar(iz).addScaledVector(camRight, ix).normalize();
+}
 
-  const running = keys.ShiftLeft || keys.ShiftRight;
-  const speed = (running ? 3.4 : 1.9) * Math.min(1, len);
+// Collision on a sphere: colliders are angular radii around a
+// direction. If the character is inside one, push the direction
+// out along the tangent away from the collider centre. The push
+// only removes the into-wall part of the move, so diagonal input
+// slides along the wall instead of sticking. Trees have no
+// colliders, on purpose.
+function applyCollision() {
+  for (const c of colliders) {
+    const dist = char.dir.angleTo(c.dir);
+    if (dist < c.radius && dist > 0.00001) {
+      const away = char.dir.clone()
+        .addScaledVector(c.dir, -char.dir.dot(c.dir)).normalize();
+      char.dir.copy(c.dir.clone()
+        .addScaledVector(away, Math.tan(c.radius)).normalize());
+    }
+  }
+  for (const seg of fenceSegs) {
+    // Closest point on the fence run, sampled along the arc.
+    let closest = null, closestDist = 1e9;
+    for (let i = 0; i <= 8; i++) {
+      const pt = slerpDir(seg.a, seg.b, i / 8);
+      const d = char.dir.angleTo(pt);
+      if (d < closestDist) { closestDist = d; closest = pt; }
+    }
+    const radius = 0.026;
+    if (closestDist < radius && closestDist > 0.00001) {
+      const away = char.dir.clone()
+        .addScaledVector(closest, -char.dir.dot(closest)).normalize();
+      char.dir.copy(closest.clone()
+        .addScaledVector(away, Math.tan(radius)).normalize());
+    }
+  }
+  char.heading.addScaledVector(char.dir, -char.heading.dot(char.dir)).normalize();
+}
+
+function moveCharacter(dt) {
+  const { ix, iz, len } = readInput();
+  if (len < 0.08) {
+    char.idleTime += dt;
+    if (sailing) return sailStep(dt, null, 0);
+    return false;
+  }
+  char.idleTime = 0;
+  const nix = ix / Math.max(1, len), niz = iz / Math.max(1, len);
+  const desired = desiredDir(nix, niz, char.dir);
+  if (sailing) return sailStep(dt, desired, Math.min(1, len));
+
+  // One walk speed. There is no run modifier.
+  const speed = 3.0 * Math.min(1, len);
   const angle = (speed * dt) / R;
-  const axis = up.clone().cross(desired).normalize();
+  const axis = char.dir.clone().cross(desired).normalize();
   const q = new THREE.Quaternion().setFromAxisAngle(axis, angle);
   char.dir.applyQuaternion(q).normalize();
   char.heading.applyQuaternion(q);
-  // Re-project heading so it stays tangent after the rotation.
   char.heading.addScaledVector(char.dir, -char.heading.dot(char.dir)).normalize();
-  // Turn towards travel direction, quickly but not instantly.
   const target = desired.clone()
     .addScaledVector(char.dir, -desired.dot(char.dir)).normalize();
   char.heading.lerp(target, Math.min(1, dt * 10)).normalize();
+  applyCollision();
   char.walkPhase += dt * speed * 3.4;
   return true;
+}
+
+// Sailing: velocity is a tangent vector with drag, so the boat
+// drifts and turns slower than the character walks. Heading
+// follows velocity. Ground height decides stepping off.
+let wakeTimer = 0;
+function sailStep(dt, desired, strength) {
+  const maxSpeed = 3.2;
+  if (desired) {
+    boat.vel.addScaledVector(desired, dt * 2.4 * strength);
+  }
+  boat.vel.multiplyScalar(Math.max(0, 1 - dt * 0.55));
+  if (boat.vel.length() > maxSpeed) boat.vel.setLength(maxSpeed);
+  // Keep velocity tangent to the sphere at the boat.
+  boat.vel.addScaledVector(boat.dir, -boat.vel.dot(boat.dir));
+  const speed = boat.vel.length();
+  if (speed > 0.05) {
+    const travel = boat.vel.clone().normalize();
+    const angle = (speed * dt) / R;
+    const axis = boat.dir.clone().cross(travel).normalize();
+    const q = new THREE.Quaternion().setFromAxisAngle(axis, angle);
+    boat.dir.applyQuaternion(q).normalize();
+    boat.vel.applyQuaternion(q);
+    boat.heading.applyQuaternion(q);
+    boat.heading.addScaledVector(boat.dir, -boat.heading.dot(boat.dir)).normalize();
+    const target = travel.clone()
+      .addScaledVector(boat.dir, -travel.dot(boat.dir)).normalize();
+    boat.heading.lerp(target, Math.min(1, dt * 2.2)).normalize();
+    wakeTimer -= dt;
+    if (wakeTimer <= 0 && speed > 0.7) { dropWake(); wakeTimer = 0.16; }
+  }
+  char.dir.copy(boat.dir);
+  char.heading.copy(boat.heading);
+  const h = heightAt(boat.dir);
+  if (h < -0.28) boat.lastDeepDir = boat.dir.clone();
+  if (h > SHORE_H && speed > 0.25) stepOff();
+  return speed > 0.12;
 }
 
 function updateJump(dt) {
@@ -1003,25 +1578,40 @@ function updateJump(dt) {
 
 function placeCharacter(dt, moving) {
   const groundR = R + Math.max(heightAt(char.dir), SEA);
-  const pos = char.dir.clone().multiplyScalar(groundR + char.jumpH);
+  const seatLift = sailing ? 0.3 : 0;
+  const pos = char.dir.clone().multiplyScalar(groundR + char.jumpH + seatLift);
   char.group.position.copy(pos);
-  // Basis: Y is up (the direction), Z faces along heading.
+  // Basis: Y is up (the direction), local +Z faces along heading.
   const y = char.dir.clone();
-  const z = char.heading.clone().negate();
+  const z = char.heading.clone();
   const x = new THREE.Vector3().crossVectors(y, z).normalize();
   z.crossVectors(x, y).normalize();
   const m = new THREE.Matrix4().makeBasis(x, y, z);
   char.group.quaternion.setFromRotationMatrix(m);
-  // Walk bob, leg swing, landing squash.
-  const bob = moving && char.grounded
+  // Walk bob, leg and arm swing, landing squash. Sailing pose:
+  // seated, legs bent forward, right hand back on the tiller.
+  // Idle: look around, then sit down after about 9 seconds alone.
+  const sitting = !sailing && !moving && char.idleTime > 9;
+  const bob = moving && char.grounded && !sailing
     ? Math.abs(Math.sin(char.walkPhase)) * 0.07 : 0;
   char.squash = Math.max(0, char.squash - dt * 5);
   const sq = 1 - char.squash * 0.22;
-  char.body.position.y = bob;
+  char.body.position.y = bob - (sailing ? 0.34 : sitting ? 0.3 : 0);
   char.body.scale.set(2 - sq > 1.12 ? 1.12 : 1 / Math.sqrt(sq), sq, 1 / Math.sqrt(sq));
-  const swing = moving ? Math.sin(char.walkPhase) * 0.7 : 0;
-  char.legL.rotation.x = swing;
-  char.legR.rotation.x = -swing;
+  const swing = moving && !sailing ? Math.sin(char.walkPhase) * 0.7 : 0;
+  char.legL.rotation.x = sailing || sitting ? -1.35 : swing;
+  char.legR.rotation.x = sailing || sitting ? -1.35 : -swing;
+  char.armL.rotation.x = sailing ? -0.5 : -swing * 0.8;
+  char.armR.rotation.x = sailing ? 0.85 : swing * 0.8;
+  const lookYaw = !moving && !sailing && !sitting
+    ? Math.sin(performance.now() * 0.0006) * 0.55 : 0;
+  char.head.rotation.y = lookYaw;
+  // Scarf tail waves behind, stronger with speed.
+  const t = performance.now() * 0.006;
+  char.scarfSegs.forEach((seg, i) => {
+    seg.rotation.x = -0.25 - (moving ? 0.35 : 0.08) + Math.sin(t + i * 1.1) * 0.16;
+    seg.rotation.y = Math.sin(t * 0.8 + i) * 0.18;
+  });
 }
 
 /* ---------- camera and sky ---------- */
@@ -1081,6 +1671,15 @@ function updateSky() {
     const houseNight = 1 - THREE.MathUtils.smoothstep(house.dir.dot(SUN_DIR), -0.3, 0.05);
     house.windowMat.emissiveIntensity = houseNight * 1.6;
   }
+  for (const lamp of lamps) {
+    const lampNight = 1 - THREE.MathUtils.smoothstep(lamp.dir.dot(SUN_DIR), -0.3, 0.05);
+    lamp.bulbMat.emissiveIntensity = lampNight * 1.8;
+  }
+  if (boat.group) {
+    const boatNight = 1 - THREE.MathUtils.smoothstep(boat.dir.dot(SUN_DIR), -0.3, 0.05);
+    boat.group.userData.lanternMat.emissiveIntensity = boatNight * 1.8;
+  }
+  if (oceanMat) oceanMat.uniforms.uDay.value = day;
   document.body.classList.toggle('night', night > 0.55);
   return night;
 }
@@ -1097,7 +1696,45 @@ function animate() {
   const moving = interacted ? moveCharacter(dt) : false;
   updateJump(dt);
   updateRaise(dt);
+  // Boarding threshold, checked every frame: wade below BOARD_H
+  // and the boat is under you this frame. Walking back into deep
+  // water near a moored boat re-boards with its own caption.
+  if (interacted && !sailing && char.grounded &&
+      heightAt(char.dir) < BOARD_H) {
+    const nearMoored = boat.group.visible &&
+      boat.dir.angleTo(char.dir) < 0.14;
+    boardBoat(nearMoored ? 'Back in the boat.' : 'Boat. Obviously.');
+  }
+  placeBoat(dt, time);
   placeCharacter(dt, moving);
+  if (oceanMat) oceanMat.uniforms.uTime.value = time * 0.001;
+  if (foam) foam.material.opacity = 0.42 + Math.sin(time * 0.0022) * 0.18;
+  // Wake quads fade and spread.
+  for (let i = wake.length - 1; i >= 0; i--) {
+    const w = wake[i];
+    w.life -= dt * 0.55;
+    w.quad.material.opacity = Math.max(0, w.life) * 0.4;
+    w.quad.scale.multiplyScalar(1 + dt * 0.7);
+    if (w.life <= 0) {
+      scene.remove(w.quad);
+      w.quad.geometry.dispose(); w.quad.material.dispose();
+      wake.splice(i, 1);
+    }
+  }
+  // Message bottle bobs near the islet; sail close to pick it up.
+  if (bottle && !bottle.userData.taken) {
+    const bd = bottle.userData.dir;
+    bottle.position.copy(bd).multiplyScalar(
+      R + SEA + 0.06 + Math.sin(time * 0.002 + bottle.userData.phase) * 0.05);
+    alignToNormal(bottle, bd);
+    bottle.rotateY(time * 0.0004);
+    if (interacted && char.dir.angleTo(bd) < 0.07) {
+      bottle.userData.taken = true;
+      bottle.visible = false;
+      caption('A bottle. The note says: nice planet.');
+      blip(740, 0.2, 0.05, 'triangle');
+    }
+  }
 
   // Stones: collect by angular distance, spin and bob while waiting.
   for (const stone of stones) {
@@ -1142,6 +1779,13 @@ function animate() {
   for (const cloud of clouds) {
     cloud.position.applyAxisAngle(cloud.userData.axis, cloud.userData.speed * dt);
     alignToNormal(cloud, cloud.position.clone().normalize());
+    const blob = cloud.userData.blob;
+    if (blob) {
+      const dir = cloud.position.clone().normalize();
+      blob.position.copy(dir).multiplyScalar(
+        R + Math.max(heightAt(dir), SEA) + 0.06);
+      alignToNormal(blob, dir);
+    }
   }
 
   // Rain cloud hovers over the character until its time is up.

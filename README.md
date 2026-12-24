@@ -15,7 +15,7 @@ project folder has a write-up.
 | --- | --- | --- | --- |
 | [Ink Tray](projects/ink-tray/) | A paper-marbling tray. Drop ink, comb it, save the print. The drops push earlier colours into thin rings instead of covering them. | Canvas, inverse mapping | Ready |
 | [The Room](projects/the-room/) | An isometric 3D room you can orbit and poke. TV, PCs, fish tanks, sofa, a glass wall onto a balcony, day and night. Built from plain shapes with a baked-light look. | Three.js, WebGL | Ready |
-| [Small Planet](projects/small-planet/) | Walk right round a tiny spherical planet. Gravity pulls to the centre, the far side is night. Plant trees, raise hills, call rain, find five stones. Later this becomes the hub world for the whole collection. | Three.js, procedural generation | Ready |
+| [Small Planet](projects/small-planet/) | Walk right round a tiny spherical planet. Gravity pulls to the centre, the far side is night. Plant trees, raise hills, call rain, wade in and sail a boat, find five stones. Later this becomes the hub world for the whole collection. | Three.js, procedural generation | Ready |
 | Endless Hills | Procedural terrain that generates as you walk, with day and night and weather. | Three.js, noise, instancing | Planned |
 | Black Hole Toy | Throw planets into orbit around a black hole with gravitational lensing. | WebGL shaders, physics | Planned |
 | Collapse Village | A wave-function-collapse town builder. Click tiles and a village resolves around your choices. | Canvas, WFC algorithm | Planned |
