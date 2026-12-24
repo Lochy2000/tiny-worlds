@@ -24,8 +24,9 @@ project folder has a write-up.
 | Cartridge | A 3D handheld console. Swap cartridges to play tiny games on its screen. | Three.js, canvas | Planned |
 
 Live demos run on GitHub Pages at
-https://lochy2000.github.io/tiny-worlds/ with each project at its own
-path: [Ink Tray](https://lochy2000.github.io/tiny-worlds/projects/ink-tray/),
+https://lochy2000.github.io/tiny-worlds/ The root page is Small
+Planet itself, with plain links to the other projects until they have
+places on the planet. Each project also has its own path: [Ink Tray](https://lochy2000.github.io/tiny-worlds/projects/ink-tray/),
 [The Room](https://lochy2000.github.io/tiny-worlds/projects/the-room/)
 and [Small Planet](https://lochy2000.github.io/tiny-worlds/projects/small-planet/).
 

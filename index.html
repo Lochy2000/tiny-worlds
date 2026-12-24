@@ -2,179 +2,70 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>Tiny Worlds</title>
-<meta name="description" content="Tiny Worlds: small interactive Three.js, WebGL and canvas projects that run in the browser. A paper-marbling tray, a pokeable 3D room and a tiny spherical planet you can walk right round and sail a boat on. Built one at a time, with notes on how each one works.">
+<meta name="description" content="Tiny Worlds: small interactive Three.js, WebGL and canvas projects that run in the browser. Walk right round a tiny spherical planet, sail a boat, and visit a paper-marbling tray and a pokeable 3D room. Built one at a time, with notes on how each one works.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="projects/small-planet/styles.css">
+<script type="importmap">
+{ "imports": { "three": "https://unpkg.com/three@0.160.0/build/three.module.js" } }
+</script>
 <style>
-  :root {
-    --paper: #F3EFE6;
-    --ink: #1A1714;
-    --brick: #A63A2A;
-    --rule: #D8D0BE;
-  }
-  * { box-sizing: border-box; }
-  html, body { margin: 0; padding: 0; }
-  body {
-    background: var(--paper);
-    color: var(--ink);
-    font-family: "Archivo", Helvetica, Arial, sans-serif;
-    font-size: 17px;
-    line-height: 1.55;
-    -webkit-font-smoothing: antialiased;
-  }
-  main {
-    max-width: 760px;
-    margin: 0 auto;
-    padding: 72px 24px 56px;
-  }
-  .label {
+  /* Root shell only: plain links to the other projects, until they
+     have places on the planet. Everything else is Small Planet. */
+  #sitelinks {
     font-family: "IBM Plex Mono", monospace;
     font-size: 12px;
-    letter-spacing: 0.14em;
-    text-transform: uppercase;
-    margin: 0 0 18px;
+    margin-top: 8px;
+    pointer-events: auto;
   }
-  h1 {
-    font-size: 44px;
-    font-weight: 600;
-    letter-spacing: -0.01em;
-    line-height: 1.1;
-    margin: 0 0 20px;
-  }
-  .intro {
-    font-size: 19px;
-    max-width: 34em;
-    margin: 0 0 12px;
-  }
-  .intro:last-of-type { margin-bottom: 56px; }
-  .projects { border-top: 1px solid var(--rule); }
-  .project {
-    display: block;
-    padding: 26px 0 24px;
-    border-bottom: 1px solid var(--rule);
-  }
-  .project h2 {
-    font-size: 30px;
-    font-weight: 600;
-    line-height: 1.15;
-    margin: 0 0 8px;
-  }
-  .project h2 a {
-    color: var(--ink);
-    text-decoration: none;
-    border-bottom: 2px solid transparent;
-  }
-  .project h2 a:hover,
-  .project h2 a:focus-visible {
-    color: var(--brick);
-    border-bottom-color: var(--brick);
-  }
-  .project p {
-    margin: 0 0 10px;
-    max-width: 36em;
-  }
-  .meta {
-    font-family: "IBM Plex Mono", monospace;
-    font-size: 12.5px;
-    letter-spacing: 0.04em;
-    margin: 0;
-  }
-  .meta a {
-    color: var(--ink);
+  #sitelinks a {
+    color: inherit;
     text-decoration: underline;
     text-underline-offset: 3px;
-    text-decoration-color: var(--rule);
+    opacity: 0.75;
   }
-  .meta a:hover,
-  .meta a:focus-visible {
-    color: var(--brick);
-    text-decoration-color: var(--brick);
+  #sitelinks a:hover, #sitelinks a:focus-visible {
+    color: #A63A2A;
+    opacity: 1;
   }
-  .planned {
-    margin: 40px 0 0;
-    font-size: 15px;
-  }
-  .planned .label { margin-bottom: 10px; }
-  .planned p { margin: 0; max-width: 38em; }
-  footer {
-    margin-top: 64px;
-    padding-top: 20px;
-    border-top: 1px solid var(--rule);
-    font-family: "IBM Plex Mono", monospace;
-    font-size: 12.5px;
-    letter-spacing: 0.04em;
-  }
-  footer p { margin: 0; }
-  footer a {
-    color: var(--ink);
-    text-decoration: underline;
-    text-underline-offset: 3px;
-    text-decoration-color: var(--rule);
-  }
-  footer a:hover,
-  footer a:focus-visible {
-    color: var(--brick);
-    text-decoration-color: var(--brick);
-  }
-  @media (max-width: 560px) {
-    main { padding: 44px 20px 40px; }
-    h1 { font-size: 36px; }
-    .intro { font-size: 17px; }
-    .project h2 { font-size: 26px; }
-  }
+  #sitelinks .sep { opacity: 0.45; margin: 0 6px; }
 </style>
 </head>
 <body>
-<main>
-  <p class="label">Interactive mini projects</p>
-  <h1>Tiny Worlds</h1>
-  <p class="intro">Small interactive Three.js, WebGL and canvas projects
-  that run in the browser. Each one is one idea taken as far as it goes,
-  built one at a time.</p>
-  <p class="intro">The code is meant to be read as well as played with.
-  Every project has notes on how it works.</p>
+<canvas id="scene"></canvas>
 
-  <div class="projects">
-    <section class="project">
-      <h2><a href="projects/ink-tray/">Ink Tray</a></h2>
-      <p>A paper-marbling tray. Drop ink, comb it, save the print.
-      The drops push earlier colours into thin rings instead of
-      covering them.</p>
-      <p class="meta">Canvas, inverse mapping &middot;
-      <a href="https://github.com/Lochy2000/tiny-worlds/tree/main/projects/ink-tray">code and notes</a></p>
-    </section>
-
-    <section class="project">
-      <h2><a href="projects/the-room/">The Room</a></h2>
-      <p>An isometric 3D room you can orbit and poke. TV, PCs, fish
-      tanks, sofa, a glass wall onto a balcony, day and night.</p>
-      <p class="meta">Three.js, WebGL &middot;
-      <a href="https://github.com/Lochy2000/tiny-worlds/tree/main/projects/the-room">code and notes</a></p>
-    </section>
-
-    <section class="project">
-      <h2><a href="projects/small-planet/">Small Planet</a></h2>
-      <p>Walk right round a tiny spherical planet. Gravity pulls to
-      the centre and the far side is night. Plant trees, raise hills,
-      call rain, wade in and sail a boat, find five stones.</p>
-      <p class="meta">Three.js, procedural generation &middot;
-      <a href="https://github.com/Lochy2000/tiny-worlds/tree/main/projects/small-planet">code and notes</a></p>
-    </section>
+<div class="ui" id="topbar">
+  <div>
+    <div id="title">Tiny Worlds</div>
+    <div id="hint">WASD to walk. Space to jump. E to use a tool. Wade in to sail.</div>
+    <nav id="sitelinks">
+      <a href="projects/ink-tray/">Ink Tray</a><span class="sep">/</span><a href="projects/the-room/">The Room</a><span class="sep">/</span><a href="https://github.com/Lochy2000/tiny-worlds">GitHub</a>
+    </nav>
   </div>
+  <div id="topright">
+    <div id="stones">Stones 0 / 5</div>
+    <div>Seed <span id="seedLabel"></span></div>
+    <button id="newPlanet" type="button">New planet</button>
+  </div>
+</div>
 
-  <section class="planned">
-    <p class="label">Planned</p>
-    <p>Endless Hills, Black Hole Toy, Collapse Village, Parcel Island,
-    Portal Room, Cartridge. One at a time.</p>
-  </section>
+<div class="ui" id="caption"></div>
 
-  <footer>
-    <p>Source on <a href="https://github.com/Lochy2000/tiny-worlds">GitHub</a>.
-    MIT licence.</p>
-  </footer>
-</main>
+<div class="ui" id="tools">
+  <button type="button" data-tool="plant" class="active"><span class="key">1</span>Plant</button>
+  <button type="button" data-tool="raise"><span class="key">2</span>Raise</button>
+  <button type="button" data-tool="rain"><span class="key">3</span>Rain</button>
+</div>
+
+<div class="ui" id="stick"><div id="stickKnob"></div></div>
+
+<div class="ui" id="actions">
+  <button class="actionbtn" id="useBtn" type="button">Use</button>
+  <button class="actionbtn" id="jumpBtn" type="button">Jump</button>
+</div>
+
+<script type="module" src="projects/small-planet/src/main.js"></script>
 </body>
 </html>
