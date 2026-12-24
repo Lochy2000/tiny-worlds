@@ -1,0 +1,493 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Ink Tray — Tiny Worlds</title>
+<meta name="description" content="Ink Tray: a paper-marbling tray in the browser. Drop ink, comb it, save the print. Real mathematical marbling with flat colour and crisp edges.">
+<style>
+  :root{
+    --paper:#F3EFE6; --ink:#1A1714;
+    --indigo:#27355C; --ochre:#C98A1B; --brick:#A63A2A;
+    --hairline:rgba(26,23,20,.28);
+  }
+  *{box-sizing:border-box; margin:0; padding:0;}
+  html,body{height:100%; overflow:hidden;}
+  body{
+    background:var(--paper); color:var(--ink);
+    font-family:"Helvetica Neue", Helvetica, Arial, sans-serif;
+    display:flex; flex-direction:column; height:100dvh;
+    -webkit-user-select:none; user-select:none;
+    -webkit-tap-highlight-color:transparent;
+  }
+  header,footer{
+    display:flex; align-items:center; gap:1.4rem; flex-wrap:wrap;
+    padding:.55rem 1rem; background:var(--paper); z-index:2;
+  }
+  header{border-bottom:1px solid var(--hairline);}
+  footer{border-top:1px solid var(--hairline); row-gap:.35rem;}
+  h1{font-size:1rem; font-weight:700; letter-spacing:-.01em;}
+  .hint{font-size:.78rem; opacity:.72;}
+  .spacer{flex:1;}
+  button{
+    appearance:none; background:none; border:0; color:var(--ink);
+    font:inherit; font-size:.8rem; letter-spacing:.06em; text-transform:uppercase;
+    padding:.45rem .1rem; cursor:pointer;
+  }
+  button:hover{text-decoration:underline; text-underline-offset:4px;}
+  button[aria-pressed="true"]{font-weight:700; text-decoration:underline; text-underline-offset:4px;}
+  .group{display:flex; align-items:center; gap:1rem;}
+  .group .label{font-size:.68rem; letter-spacing:.14em; text-transform:uppercase; opacity:.55;}
+  .swatch{
+    display:inline-block; width:.72rem; height:.72rem; margin-right:.4rem;
+    vertical-align:-.08rem; border:1px solid rgba(26,23,20,.35);
+  }
+  #tray-wrap{position:relative; flex:1; min-height:0;}
+  canvas{position:absolute; inset:0; width:100%; height:100%; display:block; touch-action:none; cursor:crosshair;}
+  #overlay{pointer-events:none;}
+  @media (max-width:640px){
+    header,footer{gap:.8rem; padding:.45rem .7rem;}
+    .hint{display:none;}
+    button{font-size:.74rem; padding:.55rem .05rem;}
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>Ink Tray</h1>
+  <span class="hint">Tap to drop ink. Hold to grow it. Drag to comb.</span>
+  <span class="spacer"></span>
+  <div class="group" role="group" aria-label="Actions">
+    <button id="undo" type="button">Undo</button>
+    <button id="clear" type="button">Clear</button>
+    <button id="save" type="button">Save print</button>
+  </div>
+</header>
+
+<div id="tray-wrap">
+  <canvas id="tray"></canvas>
+  <canvas id="overlay"></canvas>
+</div>
+
+<footer>
+  <div class="group" role="group" aria-label="Tool">
+    <span class="label">Tool</span>
+    <button type="button" data-tool="drop" aria-pressed="true">Drop</button>
+    <button type="button" data-tool="comb" aria-pressed="false">Comb</button>
+    <button type="button" data-tool="stylus" aria-pressed="false">Stylus</button>
+  </div>
+  <div class="group" id="spacing-group" role="group" aria-label="Comb spacing" hidden>
+    <span class="label">Spacing</span>
+    <button type="button" data-spacing="64" aria-pressed="false">Wide</button>
+    <button type="button" data-spacing="38" aria-pressed="true">Medium</button>
+    <button type="button" data-spacing="22" aria-pressed="false">Fine</button>
+  </div>
+  <span class="spacer"></span>
+  <div class="group" role="group" aria-label="Ink">
+    <span class="label">Ink</span>
+    <button type="button" data-ink="0" aria-pressed="true"><span class="swatch" style="background:#27355C"></span>Indigo</button>
+    <button type="button" data-ink="1" aria-pressed="false"><span class="swatch" style="background:#C98A1B"></span>Ochre</button>
+    <button type="button" data-ink="2" aria-pressed="false"><span class="swatch" style="background:#A63A2A"></span>Brick</button>
+  </div>
+</footer>
+
+<script>
+"use strict";
+/*
+ * Ink Tray — mathematical paper marbling.
+ *
+ * The pattern is never painted directly. Instead we keep an ordered list
+ * of operations (drops and strokes) and work out the colour of each
+ * output pixel by walking that list backwards — inverse mapping. That
+ * is what keeps the colour regions flat with hairline boundaries: a
+ * pixel belongs to exactly one drop, or to the paper. Nothing blends.
+ *
+ * Drop displacement (the classic ebru model, after Aubrey Jaffer):
+ * when a drop of radius r lands, every point already on the tray at
+ * distance d from the drop centre is pushed radially out to
+ * sqrt(d^2 + r^2). The map preserves area, so earlier colours are
+ * compressed into thin rings around the new drop instead of being
+ * covered by it. The inverse, used while rendering, is just as simple:
+ * a point at distance d > r came from sqrt(d^2 - r^2); a point with
+ * d <= r is inside the drop itself.
+ *
+ * Comb and stylus strokes displace points along the direction of
+ * travel. A comb has tines, so its displacement is periodic across the
+ * stroke: full pull at each tine line, none halfway between, following
+ * a raised cosine. A stylus is a single point, so its pull falls off
+ * smoothly (Gaussian) with distance from the path. Rendering inverts a
+ * stroke by subtracting the displacement evaluated at the output point
+ * — an approximation, but a good one at these magnitudes, and it keeps
+ * the edges crisp.
+ */
+
+var INKS = [
+  [0x27, 0x35, 0x5C], /* indigo */
+  [0xC9, 0x8A, 0x1B], /* ochre  */
+  [0xA6, 0x3A, 0x2A]  /* brick  */
+];
+var PAPER = [0xF3, 0xEF, 0xE6];
+
+/* ---- pure marbling maths (also exercised by the node checks) ---- */
+
+/* Forward drop displacement: where does point (x,y) go when a drop
+ * lands at (cx,cy) with radius r? */
+function displaceDropForward(x, y, cx, cy, r) {
+  var dx = x - cx, dy = y - cy;
+  var d2 = dx * dx + dy * dy;
+  if (d2 === 0) return [x + r, y]; /* centre is a singularity; nudge */
+  var scale = Math.sqrt(d2 + r * r) / Math.sqrt(d2);
+  return [cx + dx * scale, cy + dy * scale];
+}
+
+/* Inverse: where did output point (x,y) come from, before this drop?
+ * Returns null when the point is inside the drop. */
+function displaceDropInverse(x, y, cx, cy, r) {
+  var dx = x - cx, dy = y - cy;
+  var d2 = dx * dx + dy * dy;
+  if (d2 <= r * r) return null;
+  var scale = Math.sqrt(d2 - r * r) / Math.sqrt(d2);
+  return [cx + dx * scale, cy + dy * scale];
+}
+
+/* Comb pull profile across the tines: 1 at a tine line, 0 halfway
+ * between tines, periodic with the tine spacing. */
+function combProfile(perp, spacing) {
+  return 0.5 + 0.5 * Math.cos(2 * Math.PI * perp / spacing);
+}
+
+/* Distance from point to segment, plus the closest point. */
+function segmentDistance(px, py, ax, ay, bx, by) {
+  var abx = bx - ax, aby = by - ay;
+  var len2 = abx * abx + aby * aby;
+  var t = len2 === 0 ? 0 : ((px - ax) * abx + (py - ay) * aby) / len2;
+  t = Math.max(0, Math.min(1, t));
+  var qx = ax + abx * t, qy = ay + aby * t;
+  var dx = px - qx, dy = py - qy;
+  return { dist: Math.sqrt(dx * dx + dy * dy), qx: qx, qy: qy };
+}
+
+/*
+ * Displacement a stroke applies at point (x,y), summed over its
+ * segments. Each segment pulls along its own direction, by an amount
+ * proportional to its length, shaped by the tool profile:
+ *   comb   — periodic across the tines, fading with distance from path
+ *   stylus — Gaussian falloff around the path
+ * `phase` fixes where the tine lines sit, so they stay put while you
+ * drag instead of travelling with the pointer.
+ */
+function strokeDisplacement(x, y, stroke) {
+  var pullX = 0, pullY = 0;
+  var pts = stroke.points;
+  /* Bounding box of the whole stroke, cached on first use: most pixels
+   * are nowhere near a given stroke and can skip it entirely. */
+  if (!stroke._bbox) {
+    var reach0 = stroke.tool === "comb" ? stroke.spacing * 2.2 : 46;
+    var minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    for (var j = 0; j < pts.length; j++) {
+      minX = Math.min(minX, pts[j][0]); maxX = Math.max(maxX, pts[j][0]);
+      minY = Math.min(minY, pts[j][1]); maxY = Math.max(maxY, pts[j][1]);
+    }
+    stroke._bbox = [minX - reach0, minY - reach0, maxX + reach0, maxY + reach0];
+  }
+  var bb = stroke._bbox;
+  if (x < bb[0] || y < bb[1] || x > bb[2] || y > bb[3]) return [0, 0];
+  for (var i = 0; i + 1 < pts.length; i++) {
+    var ax = pts[i][0], ay = pts[i][1], bx = pts[i + 1][0], by = pts[i + 1][1];
+    var segX = bx - ax, segY = by - ay;
+    var segLen = Math.sqrt(segX * segX + segY * segY);
+    if (segLen < 0.01) continue;
+    var dirX = segX / segLen, dirY = segY / segLen;
+    var near = segmentDistance(x, y, ax, ay, bx, by);
+    var reach = stroke.tool === "comb" ? stroke.spacing * 2.2 : 46;
+    if (near.dist > reach) continue;
+    var falloff = Math.exp(-(near.dist * near.dist) / (2 * (reach / 2.2) * (reach / 2.2)));
+    var profile = 1;
+    if (stroke.tool === "comb") {
+      /* Perpendicular coordinate of the point, relative to the phase
+       * anchor, measured across the direction of travel. */
+      var perp = (x - stroke.phase[0]) * -dirY + (y - stroke.phase[1]) * dirX;
+      profile = combProfile(perp, stroke.spacing);
+    }
+    var amount = segLen * falloff * profile;
+    pullX += dirX * amount;
+    pullY += dirY * amount;
+  }
+  return [pullX, pullY];
+}
+
+/*
+ * Colour index at output point (x,y): walk the operations backwards,
+ * undoing each one, until the point lands inside a drop. Returns -1
+ * for bare paper.
+ */
+function colourAt(x, y, ops) {
+  /* Hot loop: this runs once per pixel, so the drop inverse is inlined
+   * here rather than allocating arrays via displaceDropInverse. */
+  for (var i = ops.length - 1; i >= 0; i--) {
+    var op = ops[i];
+    if (op.type === "drop") {
+      var dx = x - op.x, dy = y - op.y;
+      var d2 = dx * dx + dy * dy;
+      var r2 = op.r * op.r;
+      if (d2 <= r2) return op.ink;
+      var scale = Math.sqrt(d2 - r2) / Math.sqrt(d2);
+      x = op.x + dx * scale;
+      y = op.y + dy * scale;
+    } else { /* stroke: subtract its displacement */
+      var pull = strokeDisplacement(x, y, op);
+      x -= pull[0]; y -= pull[1];
+    }
+  }
+  return -1;
+}
+
+if (typeof module !== "undefined" && module.exports) {
+  module.exports = {
+    INKS: INKS, PAPER: PAPER,
+    displaceDropForward: displaceDropForward,
+    displaceDropInverse: displaceDropInverse,
+    combProfile: combProfile,
+    strokeDisplacement: strokeDisplacement,
+    colourAt: colourAt
+  };
+}
+
+/* ---- browser UI ---- */
+if (typeof document !== "undefined") (function () {
+  var wrap = document.getElementById("tray-wrap");
+  var canvas = document.getElementById("tray");
+  var overlay = document.getElementById("overlay");
+  var ctx = canvas.getContext("2d");
+  var octx = overlay.getContext("2d");
+
+  var ops = [];
+  var tool = "drop";
+  var ink = 0;
+  var spacing = 38;
+  var W = 0, H = 0;          /* tray size in CSS pixels */
+  var scale = 1;             /* internal render scale */
+
+  /* A restrained starter pattern, in tray-relative coordinates so it
+   * composes at any size. Replaced by real ops on first resize. */
+  var SEED = [
+    [0.30, 0.42, 0.16, 0], [0.62, 0.55, 0.19, 1], [0.46, 0.36, 0.11, 2],
+    [0.72, 0.30, 0.10, 0], [0.22, 0.68, 0.12, 1], [0.55, 0.72, 0.13, 0],
+    [0.38, 0.58, 0.07, 2], [0.80, 0.66, 0.08, 2], [0.16, 0.30, 0.07, 2],
+    [0.66, 0.44, 0.06, 0], [0.44, 0.80, 0.06, 1], [0.28, 0.50, 0.05, 0]
+  ];
+  var seeded = false;
+
+  function seed() {
+    var base = Math.min(W, H);
+    ops = SEED.map(function (s) {
+      return { type: "drop", x: s[0] * W, y: s[1] * H, r: s[2] * base, ink: s[3] };
+    });
+    seeded = true;
+  }
+
+  function resize() {
+    var rect = wrap.getBoundingClientRect();
+    var oldW = W, oldH = H;
+    W = Math.max(50, rect.width); H = Math.max(50, rect.height);
+    /* Cap total pixels so a render stays quick even with many ops.
+     * Flat colour upscales cleanly. */
+    scale = Math.min(window.devicePixelRatio || 1, 1.5, Math.sqrt(750000 / (W * H)));
+    canvas.width = Math.round(W * scale);
+    canvas.height = Math.round(H * scale);
+    overlay.width = canvas.width;
+    overlay.height = canvas.height;
+    if (!seeded) seed();
+    else if (oldW && (oldW !== W || oldH !== H)) {
+      /* Keep the pattern composed when the tray changes size. */
+      var fx = W / oldW, fy = H / oldH, fr = Math.min(fx, fy);
+      ops.forEach(function (op) {
+        if (op.type === "drop") { op.x *= fx; op.y *= fy; op.r *= fr; }
+        else {
+          op.points = op.points.map(function (p) { return [p[0] * fx, p[1] * fy]; });
+          op.phase = [op.phase[0] * fx, op.phase[1] * fy];
+          op.spacing *= fr;
+          delete op._bbox; /* cached stroke bounds no longer apply */
+        }
+      });
+    }
+    render();
+  }
+
+  function render() {
+    var w = canvas.width, h = canvas.height;
+    var img = ctx.createImageData(w, h);
+    var data = img.data;
+    var inv = 1 / scale;
+    var i = 0;
+    for (var py = 0; py < h; py++) {
+      var y = py * inv;
+      for (var px = 0; px < w; px++, i += 4) {
+        var c = colourAt(px * inv, y, ops);
+        var rgb = c < 0 ? PAPER : INKS[c];
+        data[i] = rgb[0]; data[i + 1] = rgb[1]; data[i + 2] = rgb[2]; data[i + 3] = 255;
+      }
+    }
+    ctx.putImageData(img, 0, 0);
+  }
+
+  /* --- pointer handling --- */
+  var press = null; /* {x,y,time,points,raf} while pointer is down */
+
+  function pos(e) {
+    var rect = canvas.getBoundingClientRect();
+    return [e.clientX - rect.left, e.clientY - rect.top];
+  }
+
+  function drawOverlay() {
+    octx.clearRect(0, 0, overlay.width, overlay.height);
+    if (!press) return;
+    octx.save();
+    octx.scale(scale, scale);
+    octx.strokeStyle = "rgba(26,23,20,.65)";
+    octx.lineWidth = 1;
+    if (tool === "drop") {
+      octx.beginPath();
+      octx.arc(press.x, press.y, press.radius, 0, Math.PI * 2);
+      octx.stroke();
+    } else if (tool === "comb" && press.points.length) {
+      /* Faint tine marks across the drag direction. */
+      var pts = press.points;
+      var last = pts[pts.length - 1];
+      var prev = pts.length > 1 ? pts[pts.length - 2] : [last[0] - 1, last[1]];
+      var dx = last[0] - prev[0], dy = last[1] - prev[1];
+      var len = Math.sqrt(dx * dx + dy * dy) || 1;
+      var nx = -dy / len, ny = dx / len;
+      for (var k = -6; k <= 6; k++) {
+        var cx = last[0] + nx * k * spacing, cy = last[1] + ny * k * spacing;
+        octx.beginPath();
+        octx.moveTo(cx - dx / len * 7, cy - dy / len * 7);
+        octx.lineTo(cx + dx / len * 7, cy + dy / len * 7);
+        octx.stroke();
+      }
+      octx.beginPath();
+      pts.forEach(function (p, idx) { idx ? octx.lineTo(p[0], p[1]) : octx.moveTo(p[0], p[1]); });
+      octx.strokeStyle = "rgba(26,23,20,.35)";
+      octx.stroke();
+    } else if (tool === "stylus" && press.points.length) {
+      octx.beginPath();
+      press.points.forEach(function (p, idx) { idx ? octx.lineTo(p[0], p[1]) : octx.moveTo(p[0], p[1]); });
+      octx.strokeStyle = "rgba(26,23,20,.45)";
+      octx.stroke();
+    }
+    octx.restore();
+  }
+
+  canvas.addEventListener("pointerdown", function (e) {
+    canvas.setPointerCapture(e.pointerId);
+    var p = pos(e);
+    press = { x: p[0], y: p[1], time: performance.now(), points: [p], radius: 14 };
+    if (tool === "drop") {
+      /* Hold to grow the drop; a quick tap stays small. */
+      var grow = function () {
+        if (!press) return;
+        var held = (performance.now() - press.time) / 1000;
+        press.radius = Math.min(14 + held * 85, Math.min(W, H) * 0.34);
+        drawOverlay();
+        press.raf = requestAnimationFrame(grow);
+      };
+      grow();
+    }
+    drawOverlay();
+  });
+
+  canvas.addEventListener("pointermove", function (e) {
+    if (!press || tool === "drop") return;
+    var p = pos(e);
+    var last = press.points[press.points.length - 1];
+    var dx = p[0] - last[0], dy = p[1] - last[1];
+    if (dx * dx + dy * dy < 36) return; /* sample every ~6px */
+    press.points.push(p);
+    drawOverlay();
+  });
+
+  function release() {
+    if (!press) return;
+    if (press.raf) cancelAnimationFrame(press.raf);
+    if (tool === "drop") {
+      ops.push({ type: "drop", x: press.x, y: press.y, r: press.radius, ink: ink });
+      ink = (ink + 1) % INKS.length; /* cycle, so rings alternate */
+      syncButtons();
+    } else if (press.points.length > 1) {
+      ops.push({
+        type: "stroke", tool: tool, points: press.points,
+        spacing: spacing, phase: press.points[0]
+      });
+    }
+    press = null;
+    drawOverlay();
+    render();
+  }
+  canvas.addEventListener("pointerup", release);
+  canvas.addEventListener("pointercancel", function () {
+    if (press && press.raf) cancelAnimationFrame(press.raf);
+    press = null; drawOverlay();
+  });
+
+  /* --- controls --- */
+  function syncButtons() {
+    document.querySelectorAll("[data-tool]").forEach(function (b) {
+      b.setAttribute("aria-pressed", String(b.dataset.tool === tool));
+    });
+    document.querySelectorAll("[data-ink]").forEach(function (b) {
+      b.setAttribute("aria-pressed", String(Number(b.dataset.ink) === ink));
+    });
+    document.querySelectorAll("[data-spacing]").forEach(function (b) {
+      b.setAttribute("aria-pressed", String(Number(b.dataset.spacing) === spacing));
+    });
+    document.getElementById("spacing-group").hidden = tool !== "comb";
+  }
+  document.querySelectorAll("[data-tool]").forEach(function (b) {
+    b.addEventListener("click", function () { tool = b.dataset.tool; syncButtons(); });
+  });
+  document.querySelectorAll("[data-ink]").forEach(function (b) {
+    b.addEventListener("click", function () { ink = Number(b.dataset.ink); syncButtons(); });
+  });
+  document.querySelectorAll("[data-spacing]").forEach(function (b) {
+    b.addEventListener("click", function () { spacing = Number(b.dataset.spacing); syncButtons(); });
+  });
+  document.getElementById("undo").addEventListener("click", function () {
+    ops.pop(); render();
+  });
+  document.getElementById("clear").addEventListener("click", function () {
+    ops = []; render();
+  });
+  document.getElementById("save").addEventListener("click", function () {
+    /* Export the already-rendered bitmap. Re-rendering at print size
+     * would block the main thread; this is instant at any op count. */
+    canvas.toBlob(function (blob) {
+      var a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = "ink-tray-print.png";
+      a.click();
+      setTimeout(function () { URL.revokeObjectURL(a.href); }, 4000);
+    }, "image/png");
+  });
+
+  document.addEventListener("keydown", function (e) {
+    if (e.key === "1") tool = "drop";
+    else if (e.key === "2") tool = "comb";
+    else if (e.key === "3") tool = "stylus";
+    else if (e.key === "u" || e.key === "U" || (e.key === "z" && (e.metaKey || e.ctrlKey))) {
+      ops.pop(); render(); return;
+    } else return;
+    syncButtons();
+  });
+
+  var resizeTimer = null;
+  window.addEventListener("resize", function () {
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(resize, 120);
+  });
+
+  syncButtons();
+  resize();
+})();
+</script>
+</body>
+</html>
