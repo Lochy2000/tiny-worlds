@@ -14,9 +14,12 @@ Thanks for looking. Fixes, improvements and new worlds are all welcome.
   [docs/design-notes.md](docs/design-notes.md): full-screen piece, a
   small flat palette, plain text labels, no gradients, no cards, no
   emoji icons, no filler copy.
-- **Standalone.** A project runs by opening its `index.html` or serving
-  the repo root. No build step needed to try it. If you use a library,
-  load it from a CDN and say so in the README.
+- **Standalone.** A project runs by serving the repo root. No build
+  step needed to try it. If you use a library, load it from a CDN and
+  say so in the README. Small pieces can be one file. Bigger ones
+  should be split into modules with no build step, like Small Planet:
+  a shell `index.html` plus focused files in `src/`, each with a
+  header saying what it owns.
 - **Comment the interesting part.** The maths, the shader, the physics
   trick: whatever makes the piece work gets explained in code comments
   and in the project README. This repo exists partly so other devs can
@@ -43,6 +46,14 @@ Open an issue first for anything large, so effort is not duplicated.
 Small fixes can go straight to a pull request. Keep changes to one
 project where possible, and do not reformat code you are not otherwise
 touching.
+
+New features update the docs in the same change. For Small Planet
+that means an entry in `projects/small-planet/docs/features.md`:
+what it does, controls, where the code lives, known limits. Add a
+screenshot of the feature to `projects/small-planet/docs/screenshots/`
+and link it from the entry. See the README in that folder for the
+shot list and how to take them. Other projects with a docs folder
+follow the same rule.
 
 ## Licence
 

@@ -5,8 +5,18 @@ so the underside is just more ground and the far side is night.
 Plant trees, raise hills, call down rain, find five standing stones.
 Wade into the sea and a boat appears under you. Sail it.
 
-Open `index.html` in a browser. It loads Three.js from a CDN, so it
-needs a network connection. No build step.
+## Run it
+
+The code is ES modules with no build step. Modules do not load from
+`file://`, so serve the repo root and open the project path:
+
+```sh
+python3 -m http.server 8000
+# then visit http://localhost:8000/projects/small-planet/
+```
+
+On GitHub Pages it works as-is once Pages is switched on. Three.js
+loads from a CDN, so it needs a network connection either way.
 
 ## Controls
 
@@ -33,56 +43,29 @@ block you. That is on purpose.
 The fifth stone is on a rock islet out at sea. You need the boat.
 There is a message bottle drifting near it.
 
-## How it works
+## Current features
 
-The character is a direction on a sphere plus a heading. Position
-is worked out from those two every frame, never stored. Up is
-always the direction itself, so gravity to the centre needs no
-special case. Walking rotates the direction vector about the axis
-across the travel direction, then the heading is projected back
-onto the tangent plane. That is the whole trick. The underside
-works because nothing in the code knows which way is down.
+- Seeded procedural planet: terrain, ocean, foam, clouds, day and
+  night by walking round.
+- Village of three houses with paths, fences and lamps. Trees,
+  bushes, rocks, flowers and grass, mostly instanced.
+- Character with walk, jump, idle look-around and sit-down.
+- Boat with instant boarding, sailing, mooring and a dock.
+- Tools: Plant, Raise, Rain. Five stones to collect.
+- House and fence collision with sliding. Quiet sound after your
+  first tap or key press.
 
-Input signs are worth a note, because they were wrong once. Right
-on screen is forward cross up. A is -1 on that axis, D is +1. The
-touch stick uses the same sign. Same for steering the boat.
+## Docs
 
-Terrain height is a pure function of direction: seeded value noise
-sampled in 3D, so there is no seam and no pinched pole. The mesh,
-the character, the trees and the houses all call the same function,
-so they agree on where the ground is. Raise adds a gaussian bump
-to that function and recomputes the mesh. Everything seated on the
-ground re-seats itself from the same function, so trees and the
-character ride the hill up.
-
-The boat is a height threshold. Every frame the code checks the
-terrain height under the character. Below -0.2, the boat is under
-you that same frame, with your walking momentum kept. No timer and
-no fade, so it feels instant. Sailing is a tangent velocity vector
-with drag, so the boat drifts. Sail where the height rises above
--0.05 and you step off. The boat moors at the last deep spot, not
-up on the beach.
-
-Collision is angular distance. Each house is a circle on the
-sphere with a radius in radians. Fences are runs along a great
-circle. If you step inside one, your direction is pushed out
-along the tangent. The push only cancels the into-the-wall part
-of the move, so you slide along walls instead of sticking.
-
-Colour comes from height and slope per face: sand at the shore,
-grass, rock on steep ground, snow up high. The planet mesh is an
-icosahedron, not a lat/long sphere, so the triangles stay even
-everywhere. Trees, rocks, grass and flowers are instanced:
-hundreds of objects, a handful of draw calls. The ocean is a
-small shader: vertices bob along their normal, two flat teals mix
-by a moving band pattern. Foam is instanced discs sampled where
-the terrain height is near sea level.
-
-Day and night come from one number, the angle between the
-character and the sun. Sky colour, light, stars, fireflies, lit
-windows, path lamps, the boat lantern and the page text all read
-that number. Walk far enough and it gets dark. Keep walking and
-it gets light again.
+- [Architecture](docs/architecture.md): module map and how a frame
+  runs. Read this before changing code.
+- [Features](docs/features.md): feature log by stage, with
+  screenshots. Updated every stage.
+- [Planet maths](docs/planet-maths.md): noise, spherical gravity,
+  boarding thresholds, collision, day and night.
+- [Roadmap](docs/roadmap.md): what is planned and in what order.
+- [Screenshots](docs/screenshots/README.md): how the feature
+  screenshots are taken.
 
 ## Known limits
 
@@ -91,6 +74,5 @@ it gets light again.
   stone is the point. Collision for the boat is not done yet.
 - Sound is a few quiet WebAudio blips. It starts after your first
   tap or key press, never on load.
-- The standalone page has not had a full browser test pass yet.
-  Stage 1 was playtested in the hosted version this was rebuilt
-  from. Syntax and structure checks pass here.
+- No seed in the URL yet, and changes are not saved. Both are on
+  the roadmap.

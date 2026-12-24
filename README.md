@@ -70,8 +70,10 @@ Each project folder has its own README with a how-it-works section: the
 algorithm, the trade-offs, and where to look in the code. Start with
 [Ink Tray](projects/ink-tray/#how-it-works) for the marbling maths,
 [The Room](projects/the-room/#how-it-works) for the orbit limits and
-tap handling, or [Small Planet](projects/small-planet/#how-it-works)
-for spherical gravity and seeded terrain.
+tap handling, or [Small Planet](projects/small-planet/docs/planet-maths.md)
+for spherical gravity and seeded terrain. Small Planet is built as
+modules with its own docs folder: architecture, feature log,
+roadmap and screenshots.
 
 ## Contributing
 
