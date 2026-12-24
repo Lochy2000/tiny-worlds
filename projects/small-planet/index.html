@@ -1,0 +1,1174 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>Small Planet - Tiny Worlds</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  :root { --ink: #1A1714; --paper: #F3EFE6; --brick: #A63A2A; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100dvh; overflow: hidden; }
+  body {
+    font-family: Archivo, Helvetica, Arial, sans-serif;
+    background: #E8EFEA; color: var(--ink);
+    -webkit-user-select: none; user-select: none;
+    -webkit-tap-highlight-color: transparent;
+    touch-action: none;
+  }
+  body.night { color: var(--paper); }
+  #scene { position: fixed; inset: 0; display: block; }
+  .ui { position: fixed; z-index: 5; }
+  #topbar {
+    top: 0; left: 0; right: 0;
+    display: flex; justify-content: space-between; align-items: flex-start;
+    padding: calc(14px + env(safe-area-inset-top)) 18px 0;
+    pointer-events: none;
+  }
+  #title { font-size: 22px; font-weight: 700; letter-spacing: 0.01em; line-height: 1.1; }
+  #hint { font-family: "IBM Plex Mono", monospace; font-size: 12px; margin-top: 5px; opacity: 0.75; }
+  #topright { text-align: right; font-family: "IBM Plex Mono", monospace; font-size: 12px; line-height: 1.7; }
+  #topright button {
+    font: inherit; color: inherit; background: none; border: none;
+    border-bottom: 1px solid currentColor; cursor: pointer; padding: 0;
+    pointer-events: auto;
+  }
+  #caption {
+    left: 18px; bottom: calc(118px + env(safe-area-inset-bottom));
+    font-family: "IBM Plex Mono", monospace; font-size: 13px;
+    max-width: 55vw; pointer-events: none;
+  }
+  #tools {
+    left: 50%; transform: translateX(-50%);
+    bottom: calc(16px + env(safe-area-inset-bottom));
+    display: flex; gap: 22px; white-space: nowrap;
+  }
+  #tools button, .actionbtn {
+    font-family: "IBM Plex Mono", monospace; font-size: 14px;
+    color: inherit; background: none; border: none; cursor: pointer;
+    padding: 8px 2px; opacity: 0.65;
+  }
+  #tools button.active { opacity: 1; border-bottom: 2px solid var(--brick); }
+  #tools button .key { opacity: 0.55; font-size: 11px; margin-right: 5px; }
+  #stick {
+    left: 18px; bottom: calc(18px + env(safe-area-inset-bottom));
+    width: 84px; height: 84px; border: 1px solid currentColor;
+    border-radius: 50%; opacity: 0.55; display: none;
+  }
+  #stickKnob {
+    position: absolute; left: 50%; top: 50%; width: 34px; height: 34px;
+    border-radius: 50%; background: currentColor;
+    transform: translate(-50%, -50%);
+  }
+  body.touch #stick { display: block; }
+  #actions {
+    right: 18px; bottom: calc(14px + env(safe-area-inset-bottom));
+    display: flex; flex-direction: column; align-items: flex-end; gap: 2px;
+  }
+  .actionbtn { opacity: 0.9; font-size: 15px; padding: 10px 2px; }
+  @media (max-width: 640px) {
+    #title { font-size: 19px; }
+    #hint { display: none; }
+    #caption { bottom: calc(150px + env(safe-area-inset-bottom)); max-width: 70vw; }
+    #tools { bottom: calc(112px + env(safe-area-inset-bottom)); gap: 18px; }
+    #stick { bottom: calc(16px + env(safe-area-inset-bottom)); }
+    #actions { bottom: calc(10px + env(safe-area-inset-bottom)); }
+  }
+</style>
+<script type="importmap">
+{ "imports": { "three": "https://unpkg.com/three@0.160.0/build/three.module.js" } }
+</script>
+</head>
+<body>
+<canvas id="scene"></canvas>
+
+<div class="ui" id="topbar">
+  <div>
+    <div id="title">Small Planet</div>
+    <div id="hint">WASD to walk. Space to jump. E to use a tool. Drag to look.</div>
+  </div>
+  <div id="topright">
+    <div id="stones">Stones 0 / 5</div>
+    <div>Seed <span id="seedLabel"></span></div>
+    <button id="newPlanet" type="button">New planet</button>
+  </div>
+</div>
+
+<div class="ui" id="caption"></div>
+
+<div class="ui" id="tools">
+  <button type="button" data-tool="plant" class="active"><span class="key">1</span>Plant</button>
+  <button type="button" data-tool="raise"><span class="key">2</span>Raise</button>
+  <button type="button" data-tool="rain"><span class="key">3</span>Rain</button>
+</div>
+
+<div class="ui" id="stick"><div id="stickKnob"></div></div>
+
+<div class="ui" id="actions">
+  <button class="actionbtn" id="useBtn" type="button">Use</button>
+  <button class="actionbtn" id="jumpBtn" type="button">Jump</button>
+</div>
+
+<script type="module">
+import * as THREE from 'three';
+
+/* Small Planet.
+   One seeded planet, one small character, gravity to the centre.
+   The maths worth reading:
+   - seeded value noise, sampled in 3D so the terrain has no seams
+   - walking as a rotation of the character direction vector
+   - heading re-projected onto the tangent plane every frame
+   - terrain height as a pure function of direction, so the mesh,
+     the character and every placed object agree on where ground is
+   - day and night from the angle between the character and the sun
+*/
+
+const R = 10;                 // planet radius before terrain
+const SEA = 0;                // terrain height of sea level
+const SUN_DIR = new THREE.Vector3(1, 0.45, 0.35).normalize();
+const COL = {
+  grassA: new THREE.Color('#4A6B3F'), grassB: new THREE.Color('#6E8B57'),
+  sand: new THREE.Color('#D9C3A3'), rock: new THREE.Color('#7A6F63'),
+  snow: new THREE.Color('#F3EFE6'), ocean: new THREE.Color('#2E6E7E'),
+  brick: new THREE.Color('#A63A2A'), trunk: new THREE.Color('#6B4A2E'),
+  stone: new THREE.Color('#8A8178')
+};
+
+/* ---------- seeded random and noise ---------- */
+
+// mulberry32: tiny deterministic PRNG. Same seed, same planet.
+function mulberry32(seed) {
+  let a = seed >>> 0;
+  return function () {
+    a |= 0; a = (a + 0x6D2B79F5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+// Value noise in 3D. Hash the integer lattice corners, trilinear
+// interpolate with a smoothstep curve. Sampling noise on the sphere
+// surface in 3D avoids the seam and pole pinch you get from a 2D
+// heightmap wrapped around a ball.
+function makeNoise(seed) {
+  const rand = mulberry32(seed);
+  const perm = new Uint8Array(512);
+  const p = [...Array(256).keys()];
+  for (let i = 255; i > 0; i--) {
+    const j = Math.floor(rand() * (i + 1));
+    [p[i], p[j]] = [p[j], p[i]];
+  }
+  for (let i = 0; i < 512; i++) perm[i] = p[i & 255];
+  const vals = new Float32Array(256);
+  for (let i = 0; i < 256; i++) vals[i] = rand() * 2 - 1;
+  const hash = (x, y, z) => vals[perm[(x & 255) + perm[(y & 255) + perm[z & 255]]]];
+  const smooth = t => t * t * (3 - 2 * t);
+  function noise(x, y, z) {
+    const xi = Math.floor(x), yi = Math.floor(y), zi = Math.floor(z);
+    const xf = x - xi, yf = y - yi, zf = z - zi;
+    const u = smooth(xf), v = smooth(yf), w = smooth(zf);
+    const lerp = (a, b, t) => a + (b - a) * t;
+    return lerp(
+      lerp(lerp(hash(xi, yi, zi), hash(xi + 1, yi, zi), u),
+           lerp(hash(xi, yi + 1, zi), hash(xi + 1, yi + 1, zi), u), v),
+      lerp(lerp(hash(xi, yi, zi + 1), hash(xi + 1, yi, zi + 1), u),
+           lerp(hash(xi, yi + 1, zi + 1), hash(xi + 1, yi + 1, zi + 1), u), v),
+      w);
+  }
+  // Fractal sum: a few octaves, each half the size and half the weight.
+  function fbm(x, y, z, octaves) {
+    let sum = 0, amp = 1, freq = 1, norm = 0;
+    for (let i = 0; i < octaves; i++) {
+      sum += amp * noise(x * freq, y * freq, z * freq);
+      norm += amp; amp *= 0.5; freq *= 2.1;
+    }
+    return sum / norm;
+  }
+  return { noise, fbm };
+}
+
+/* ---------- renderer and scene ---------- */
+
+const canvas = document.getElementById('scene');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color('#E8EFEA');
+const camera = new THREE.PerspectiveCamera(42, 1, 0.1, 300);
+
+const sun = new THREE.DirectionalLight('#FFF1D6', 2.6);
+sun.position.copy(SUN_DIR).multiplyScalar(40);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+sun.shadow.camera.left = -16; sun.shadow.camera.right = 16;
+sun.shadow.camera.top = 16; sun.shadow.camera.bottom = -16;
+sun.shadow.camera.far = 90;
+sun.shadow.bias = -0.0005;
+scene.add(sun);
+const hemi = new THREE.HemisphereLight('#EAF2EE', '#8A7A5F', 0.85);
+scene.add(hemi);
+
+function resize() {
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+}
+window.addEventListener('resize', resize);
+resize();
+
+/* ---------- planet state ---------- */
+
+let seed = Math.floor(Math.random() * 900000) + 100000;
+let noise, rand, bumps;       // bumps: hills raised by the player
+let world = null;             // group holding everything per-planet
+let terrain, terrainBase;     // mesh plus its unit directions
+let instanced = [];           // {mesh, items:[{dir, scale, rot}]} to re-seat after Raise
+let placed = [];              // groups with userData.dir, re-seated after Raise
+let stones = [];              // {group, dir, taken}
+let houses = [];              // {windowMat, smoke, dir}
+let clouds = [];
+let popAnims = [];            // {obj, t, target}
+let stonesFound = 0;
+
+// Terrain height is a pure function of direction. The mesh, the
+// character and every tree all call this, so they cannot disagree.
+// Player-raised hills are extra gaussian bumps added on top.
+function heightAt(dir) {
+  const n = noise.fbm(dir.x * 1.7 + 11, dir.y * 1.7 + 7, dir.z * 1.7 + 3, 4);
+  const detail = noise.fbm(dir.x * 5 + 31, dir.y * 5, dir.z * 5, 3);
+  let h = n * 1.7 + detail * 0.3 - 0.02;
+  for (const b of bumps) {
+    const d = Math.acos(THREE.MathUtils.clamp(dir.dot(b.dir), -1, 1));
+    h += b.amp * Math.exp(-(d * d) / (2 * b.radius * b.radius));
+  }
+  return h;
+}
+
+function groundPoint(dir, lift = 0) {
+  return dir.clone().multiplyScalar(R + heightAt(dir) + lift);
+}
+
+// Slope from two nearby samples. Used for colour and for deciding
+// where trees and houses are allowed to sit.
+function slopeAt(dir) {
+  const t1 = Math.abs(dir.y) < 0.9
+    ? new THREE.Vector3(0, 1, 0).cross(dir).normalize()
+    : new THREE.Vector3(1, 0, 0).cross(dir).normalize();
+  const t2 = dir.clone().cross(t1).normalize();
+  const e = 0.03;
+  const d1 = dir.clone().addScaledVector(t1, e).normalize();
+  const d2 = dir.clone().addScaledVector(t2, e).normalize();
+  const h = heightAt(dir);
+  return Math.max(Math.abs(heightAt(d1) - h), Math.abs(heightAt(d2) - h)) / (e * R);
+}
+
+function colourFor(h, slope, jitter) {
+  let c;
+  if (h < SEA + 0.10) c = COL.sand.clone();
+  else if (h > 1.05) c = COL.snow.clone();
+  else if (slope > 0.55 || h > 0.82) c = COL.rock.clone();
+  else c = COL.grassA.clone().lerp(COL.grassB, jitter);
+  if (h < SEA - 0.25) c.lerp(COL.ocean, 0.45);   // seabed tint
+  return c;
+}
+
+const UP_Y = new THREE.Vector3(0, 1, 0);
+function alignToNormal(obj, dir) {
+  obj.quaternion.setFromUnitVectors(UP_Y, dir.clone().normalize());
+}
+
+/* ---------- building a planet ---------- */
+
+function randomDir() {
+  // Uniform point on a sphere: z uniform, angle uniform.
+  const z = rand() * 2 - 1;
+  const a = rand() * Math.PI * 2;
+  const r = Math.sqrt(1 - z * z);
+  return new THREE.Vector3(r * Math.cos(a), z, r * Math.sin(a));
+}
+
+function findLand(minH, maxH, maxSlope, tries = 400) {
+  for (let i = 0; i < tries; i++) {
+    const dir = randomDir();
+    const h = heightAt(dir);
+    if (h >= minH && h <= maxH && slopeAt(dir) <= maxSlope) return dir;
+  }
+  return new THREE.Vector3(0, 1, 0);
+}
+
+function buildTerrain() {
+  // Icosahedron, not a lat/long sphere: even triangles everywhere,
+  // no pole pinch. Non-indexed so each face gets one flat colour.
+  const geo = new THREE.IcosahedronGeometry(1, 24).toNonIndexed();
+  const pos = geo.attributes.position;
+  terrainBase = new Float32Array(pos.count * 3);
+  for (let i = 0; i < pos.count; i++) {
+    const v = new THREE.Vector3().fromBufferAttribute(pos, i).normalize();
+    terrainBase.set([v.x, v.y, v.z], i * 3);
+  }
+  geo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(pos.count * 3), 3));
+  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 1 });
+  terrain = new THREE.Mesh(geo, mat);
+  terrain.receiveShadow = true;
+  updateTerrain();
+  return terrain;
+}
+
+// Recompute every vertex from heightAt. Called on build and while
+// Raise is held. 11k faces is cheap enough to redo per frame.
+function updateTerrain() {
+  const pos = terrain.geometry.attributes.position;
+  const col = terrain.geometry.attributes.color;
+  const v = new THREE.Vector3();
+  for (let f = 0; f < pos.count; f += 3) {
+    let hSum = 0;
+    const dirs = [];
+    for (let k = 0; k < 3; k++) {
+      const i = f + k;
+      v.set(terrainBase[i * 3], terrainBase[i * 3 + 1], terrainBase[i * 3 + 2]);
+      dirs.push(v.clone());
+      const h = heightAt(v);
+      hSum += h;
+      const p = v.clone().multiplyScalar(R + h);
+      pos.setXYZ(i, p.x, p.y, p.z);
+    }
+    const centre = dirs[0].clone().add(dirs[1]).add(dirs[2]).normalize();
+    const c = colourFor(hSum / 3, slopeAt(centre), randFaceJitter(f));
+    for (let k = 0; k < 3; k++) col.setXYZ(f + k, c.r, c.g, c.b);
+  }
+  pos.needsUpdate = true;
+  col.needsUpdate = true;
+  terrain.geometry.computeVertexNormals();
+}
+
+// Stable per-face jitter so colours do not shimmer when Raise
+// recomputes the mesh. Hash the face index, not Math.random.
+function randFaceJitter(f) {
+  const x = Math.sin(f * 127.1 + seed * 0.01) * 43758.5453;
+  return x - Math.floor(x);
+}
+
+// Instancing: hundreds of trees in two draw calls. Each instance
+// matrix is position on the sphere, rotation from local up to the
+// surface normal, random spin and scale. Items are kept so Raise
+// can re-seat them on the new ground height.
+function scatter(geometry, material, count, accept, scaleRange, lift = 0) {
+  const mesh = new THREE.InstancedMesh(geometry, material, count);
+  mesh.castShadow = true;
+  const items = [];
+  let placedCount = 0, guard = 0;
+  while (placedCount < count && guard++ < count * 40) {
+    const dir = randomDir();
+    const h = heightAt(dir);
+    if (!accept(h, slopeAt(dir))) continue;
+    items.push({
+      dir, lift,
+      scale: scaleRange[0] + rand() * (scaleRange[1] - scaleRange[0]),
+      rot: rand() * Math.PI * 2
+    });
+    placedCount++;
+  }
+  mesh.count = placedCount;
+  const entry = { mesh, items };
+  instanced.push(entry);
+  seatInstanced(entry);
+  return entry;
+}
+
+const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(),
+      _qs = new THREE.Quaternion(), _s = new THREE.Vector3();
+function seatInstanced(entry) {
+  entry.items.forEach((item, i) => {
+    const p = groundPoint(item.dir, item.lift * item.scale);
+    _q.setFromUnitVectors(UP_Y, item.dir);
+    _qs.setFromAxisAngle(UP_Y, item.rot);
+    _q.multiply(_qs);
+    _s.setScalar(item.scale);
+    _m.compose(p, _q, _s);
+    entry.mesh.setMatrixAt(i, _m);
+  });
+  entry.mesh.instanceMatrix.needsUpdate = true;
+}
+
+function seatPlaced() {
+  for (const obj of placed) {
+    obj.position.copy(groundPoint(obj.userData.dir, obj.userData.lift || 0));
+    alignToNormal(obj, obj.userData.dir);
+    if (obj.userData.spin) obj.rotateY(obj.userData.spin);
+  }
+}
+
+function makeTree(scale = 1) {
+  const g = new THREE.Group();
+  const trunk = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.05, 0.08, 0.5, 6),
+    new THREE.MeshStandardMaterial({ color: COL.trunk, roughness: 1 }));
+  trunk.position.y = 0.25; trunk.castShadow = true;
+  const top = new THREE.Mesh(
+    new THREE.IcosahedronGeometry(0.42, 0),
+    new THREE.MeshStandardMaterial({ color: COL.grassA, flatShading: true, roughness: 1 }));
+  top.position.y = 0.85; top.castShadow = true;
+  g.add(trunk, top);
+  g.scale.setScalar(scale);
+  return g;
+}
+
+function makeFlower() {
+  const g = new THREE.Group();
+  const stem = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.015, 0.015, 0.3, 5),
+    new THREE.MeshStandardMaterial({ color: COL.grassA, roughness: 1 }));
+  stem.position.y = 0.15;
+  const head = new THREE.Mesh(
+    new THREE.IcosahedronGeometry(0.09, 0),
+    new THREE.MeshStandardMaterial({
+      color: ['#A63A2A', '#C98A1B', '#F3EFE6'][Math.floor(rand() * 3)],
+      flatShading: true, roughness: 1 }));
+  head.position.y = 0.34; head.castShadow = true;
+  g.add(stem, head);
+  return g;
+}
+
+function makeHouse(dir) {
+  const g = new THREE.Group();
+  const walls = new THREE.Mesh(
+    new THREE.BoxGeometry(0.9, 0.65, 0.8),
+    new THREE.MeshStandardMaterial({ color: '#EDE8DE', roughness: 1 }));
+  walls.position.y = 0.33; walls.castShadow = true;
+  const roof = new THREE.Mesh(
+    new THREE.ConeGeometry(0.78, 0.5, 4),
+    new THREE.MeshStandardMaterial({ color: COL.brick, flatShading: true, roughness: 1 }));
+  roof.position.y = 0.9; roof.rotation.y = Math.PI / 4; roof.castShadow = true;
+  const windowMat = new THREE.MeshStandardMaterial({
+    color: '#3A3630', emissive: '#FFC46B', emissiveIntensity: 0 });
+  const win = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.2, 0.03), windowMat);
+  win.position.set(0.18, 0.38, 0.41);
+  const door = new THREE.Mesh(
+    new THREE.BoxGeometry(0.2, 0.4, 0.03),
+    new THREE.MeshStandardMaterial({ color: COL.trunk, roughness: 1 }));
+  door.position.set(-0.2, 0.2, 0.41);
+  const chimney = new THREE.Mesh(
+    new THREE.BoxGeometry(0.14, 0.35, 0.14),
+    new THREE.MeshStandardMaterial({ color: COL.stone, roughness: 1 }));
+  chimney.position.set(0.28, 1.05, -0.15);
+  g.add(walls, roof, win, door, chimney);
+  // Smoke: a few soft spheres looping up the local Y axis.
+  const smoke = [];
+  const smokeMat = new THREE.MeshStandardMaterial({
+    color: '#FFFFFF', transparent: true, opacity: 0.35, roughness: 1 });
+  for (let i = 0; i < 4; i++) {
+    const puff = new THREE.Mesh(new THREE.IcosahedronGeometry(0.11, 0), smokeMat);
+    puff.position.set(0.28, 1.3, -0.15);
+    puff.userData.phase = i / 4;
+    g.add(puff); smoke.push(puff);
+  }
+  g.userData = { dir, lift: -0.03, spin: rand() * Math.PI * 2 };
+  houses.push({ windowMat, smoke, dir });
+  placed.push(g);
+  return g;
+}
+
+function buildPlanet(newSeed) {
+  seed = newSeed;
+  noise = makeNoise(seed);
+  rand = mulberry32(seed ^ 0x9E3779B9);
+  bumps = [];
+  instanced = []; placed = []; stones = []; houses = []; clouds = [];
+  popAnims = []; stonesFound = 0;
+  document.getElementById('seedLabel').textContent = seed;
+  document.getElementById('stones').textContent = 'Stones 0 / 5';
+
+  if (world) {
+    scene.remove(world);
+    world.traverse(o => {
+      if (o.geometry) o.geometry.dispose();
+      if (o.material) (Array.isArray(o.material) ? o.material : [o.material])
+        .forEach(m => m.dispose());
+    });
+  }
+  world = new THREE.Group();
+  scene.add(world);
+
+  world.add(buildTerrain());
+
+  const ocean = new THREE.Mesh(
+    new THREE.SphereGeometry(R + SEA + 0.02, 64, 48),
+    new THREE.MeshStandardMaterial({
+      color: COL.ocean, roughness: 0.35, transparent: true, opacity: 0.92 }));
+  world.add(ocean);
+
+  // Scatter. Accept rules keep trees off beaches and cliffs.
+  const trunkGeo = new THREE.CylinderGeometry(0.05, 0.08, 0.5, 6);
+  trunkGeo.translate(0, 0.25, 0);
+  const topGeo = new THREE.IcosahedronGeometry(0.42, 0);
+  topGeo.translate(0, 0.85, 0);
+  const treeRule = (h, s) => h > 0.16 && h < 0.85 && s < 0.6;
+  // Trunks and canopies share one placement list so they line up.
+  const trees = scatter(trunkGeo,
+    new THREE.MeshStandardMaterial({ color: COL.trunk, roughness: 1 }),
+    130, treeRule, [0.7, 1.5]);
+  const canopies = new THREE.InstancedMesh(topGeo,
+    new THREE.MeshStandardMaterial({ color: COL.grassA, flatShading: true, roughness: 1 }),
+    trees.items.length);
+  canopies.castShadow = true;
+  const canopyEntry = { mesh: canopies, items: trees.items };
+  instanced.push(canopyEntry);
+  seatInstanced(canopyEntry);
+  world.add(trees.mesh, canopies);
+
+  const rockGeo = new THREE.DodecahedronGeometry(0.22, 0);
+  rockGeo.translate(0, 0.1, 0);
+  world.add(scatter(rockGeo,
+    new THREE.MeshStandardMaterial({ color: COL.stone, flatShading: true, roughness: 1 }),
+    70, (h, s) => h > 0.05 && h < 1.15, [0.5, 1.6]).mesh);
+
+  const tuftGeo = new THREE.ConeGeometry(0.09, 0.3, 5);
+  tuftGeo.translate(0, 0.15, 0);
+  world.add(scatter(tuftGeo,
+    new THREE.MeshStandardMaterial({ color: COL.grassB, flatShading: true, roughness: 1 }),
+    320, (h, s) => h > 0.12 && h < 0.8 && s < 0.7, [0.7, 1.4]).mesh);
+
+  const flowerGeo = new THREE.IcosahedronGeometry(0.08, 0);
+  flowerGeo.translate(0, 0.22, 0);
+  world.add(scatter(flowerGeo,
+    new THREE.MeshStandardMaterial({ color: '#C98A1B', flatShading: true, roughness: 1 }),
+    90, (h, s) => h > 0.14 && h < 0.7 && s < 0.5, [0.8, 1.3]).mesh);
+
+  for (let i = 0; i < 3; i++) {
+    world.add(makeHouse(findLand(0.2, 0.6, 0.35)));
+  }
+
+  // Five standing stones, spread out by rejecting near neighbours.
+  const stoneDirs = [];
+  let guard = 0;
+  while (stoneDirs.length < 5 && guard++ < 2000) {
+    const dir = findLand(0.15, 0.9, 0.7, 60);
+    if (stoneDirs.every(d => d.angleTo(dir) > 0.85)) stoneDirs.push(dir);
+  }
+  for (const dir of stoneDirs) {
+    const g = new THREE.Group();
+    const plinth = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.3, 0.38, 0.18, 7),
+      new THREE.MeshStandardMaterial({ color: COL.stone, flatShading: true, roughness: 1 }));
+    plinth.position.y = 0.09; plinth.castShadow = true;
+    const gem = new THREE.Mesh(
+      new THREE.OctahedronGeometry(0.26, 0),
+      new THREE.MeshStandardMaterial({
+        color: '#E8B54D', emissive: '#C98A1B', emissiveIntensity: 0.55,
+        flatShading: true, roughness: 0.4 }));
+    gem.position.y = 0.62; gem.castShadow = true;
+    g.add(plinth, gem);
+    g.userData = { dir, lift: 0, spin: rand() * Math.PI * 2 };
+    placed.push(g);
+    stones.push({ group: g, gem, dir, taken: false });
+    world.add(g);
+  }
+
+  // Clouds: flattened sphere clusters drifting above the surface.
+  const cloudMat = new THREE.MeshStandardMaterial({
+    color: '#FFFFFF', flatShading: true, roughness: 1, transparent: true, opacity: 0.92 });
+  for (let i = 0; i < 9; i++) {
+    const g = new THREE.Group();
+    const n = 3 + Math.floor(rand() * 3);
+    for (let k = 0; k < n; k++) {
+      const puff = new THREE.Mesh(new THREE.IcosahedronGeometry(0.55 + rand() * 0.5, 0), cloudMat);
+      puff.position.set(k * 0.7 - n * 0.35, rand() * 0.2, rand() * 0.4 - 0.2);
+      puff.scale.y = 0.55;
+      g.add(puff);
+    }
+    const dir = randomDir();
+    g.position.copy(dir).multiplyScalar(R + 2.4 + rand() * 0.8);
+    alignToNormal(g, dir);
+    g.userData.axis = randomDir();
+    g.userData.speed = 0.008 + rand() * 0.012;
+    clouds.push(g);
+    world.add(g);
+  }
+
+  seatPlaced();
+  resetCharacter();
+}
+
+/* ---------- character ---------- */
+
+// The character is a direction (where on the sphere) plus a heading
+// (a tangent vector). Position is derived, never stored, so gravity
+// to the centre is automatic: up is always the direction itself.
+const char = {
+  dir: new THREE.Vector3(0, 1, 0),
+  heading: new THREE.Vector3(0, 0, -1),
+  jumpH: 0, jumpV: 0, grounded: true,
+  walkPhase: 0, squash: 0, group: null, body: null, legL: null, legR: null
+};
+let flag = null;
+
+function buildCharacter() {
+  const g = new THREE.Group();
+  const body = new THREE.Group();
+  const coat = new THREE.Mesh(
+    new THREE.CapsuleGeometry(0.21, 0.34, 4, 10),
+    new THREE.MeshStandardMaterial({ color: '#2E4A5E', roughness: 1 }));
+  coat.position.y = 0.52; coat.castShadow = true;
+  const head = new THREE.Mesh(
+    new THREE.SphereGeometry(0.19, 16, 12),
+    new THREE.MeshStandardMaterial({ color: '#E8C39A', roughness: 1 }));
+  head.position.y = 0.98; head.castShadow = true;
+  const hat = new THREE.Mesh(
+    new THREE.ConeGeometry(0.24, 0.34, 12),
+    new THREE.MeshStandardMaterial({ color: COL.brick, flatShading: true, roughness: 1 }));
+  hat.position.y = 1.2; hat.castShadow = true;
+  const scarf = new THREE.Mesh(
+    new THREE.TorusGeometry(0.16, 0.06, 8, 16),
+    new THREE.MeshStandardMaterial({ color: COL.brick, roughness: 1 }));
+  scarf.position.y = 0.84; scarf.rotation.x = Math.PI / 2;
+  const legGeo = new THREE.CapsuleGeometry(0.07, 0.2, 3, 8);
+  const legMat = new THREE.MeshStandardMaterial({ color: '#3A3630', roughness: 1 });
+  const legL = new THREE.Mesh(legGeo, legMat);
+  const legR = new THREE.Mesh(legGeo, legMat);
+  legL.position.set(-0.1, 0.16, 0); legR.position.set(0.1, 0.16, 0);
+  legL.castShadow = legR.castShadow = true;
+  body.add(coat, head, hat, scarf, legL, legR);
+  g.add(body);
+  char.group = g; char.body = body; char.legL = legL; char.legR = legR;
+  scene.add(g);
+}
+buildCharacter();
+
+function resetCharacter() {
+  // Spawn on the day side, on gentle land, flag beside the character.
+  let best = null, bestScore = -1;
+  for (let i = 0; i < 500; i++) {
+    const dir = randomDir();
+    const h = heightAt(dir);
+    if (h < 0.18 || h > 0.6 || slopeAt(dir) > 0.4) continue;
+    const score = dir.dot(SUN_DIR);
+    if (score > bestScore) { bestScore = score; best = dir; }
+  }
+  char.dir.copy(best || new THREE.Vector3(0, 1, 0));
+  char.heading.set(0, 0, -1)
+    .addScaledVector(char.dir, char.dir.z).normalize();
+  if (char.heading.lengthSq() < 0.1) char.heading.set(1, 0, 0);
+  char.jumpH = 0; char.jumpV = 0; char.grounded = true;
+
+  if (flag) { world.remove(flag); placed = placed.filter(p => p !== flag); }
+  flag = new THREE.Group();
+  const pole = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.03, 0.03, 1.1, 6),
+    new THREE.MeshStandardMaterial({ color: COL.trunk, roughness: 1 }));
+  pole.position.y = 0.55; pole.castShadow = true;
+  const cloth = new THREE.Mesh(
+    new THREE.BoxGeometry(0.5, 0.3, 0.02),
+    new THREE.MeshStandardMaterial({ color: COL.brick, roughness: 1 }));
+  cloth.position.set(0.27, 0.92, 0);
+  flag.add(pole, cloth);
+  const flagDir = char.dir.clone()
+    .addScaledVector(char.heading, 0.09).normalize();
+  flag.userData = { dir: flagDir, lift: 0, spin: 0 };
+  placed.push(flag);
+  world.add(flag);
+  seatPlaced();
+}
+
+/* ---------- stars and fireflies ---------- */
+
+function makePoints(count, radiusFn, colour, size) {
+  const positions = new Float32Array(count * 3);
+  const r = mulberry32(12345);
+  for (let i = 0; i < count; i++) {
+    const z = r() * 2 - 1, a = r() * Math.PI * 2;
+    const s = Math.sqrt(1 - z * z), rad = radiusFn(r);
+    positions.set([s * Math.cos(a) * rad, z * rad, s * Math.sin(a) * rad], i * 3);
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  const mat = new THREE.PointsMaterial({
+    color: colour, size, transparent: true, opacity: 0, depthWrite: false });
+  const points = new THREE.Points(geo, mat);
+  scene.add(points);
+  return points;
+}
+const stars = makePoints(900, () => 90, '#F3EFE6', 0.55);
+const fireflies = makePoints(140, r => R + 0.4 + r() * 0.9, '#FFD98A', 0.09);
+
+/* ---------- sound ---------- */
+
+let audio = null;
+function ensureAudio() {
+  if (!audio) {
+    try { audio = new (window.AudioContext || window.webkitAudioContext)(); }
+    catch (e) { audio = null; }
+  }
+  if (audio && audio.state === 'suspended') audio.resume();
+}
+function blip(freq, dur = 0.12, gain = 0.05, type = 'sine') {
+  if (!audio) return;
+  const t = audio.currentTime;
+  const osc = audio.createOscillator(), g = audio.createGain();
+  osc.type = type; osc.frequency.setValueAtTime(freq, t);
+  osc.frequency.exponentialRampToValueAtTime(freq * 1.4, t + dur);
+  g.gain.setValueAtTime(gain, t);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  osc.connect(g).connect(audio.destination);
+  osc.start(t); osc.stop(t + dur + 0.02);
+}
+
+/* ---------- input ---------- */
+
+const keys = {};
+let tool = 'plant';
+let interacted = false;
+let camYaw = 0, camPitch = 0.62, camDist = 7.5;
+let idleAngle = 0;
+const stickVec = { x: 0, y: 0 };
+
+const captionEl = document.getElementById('caption');
+let captionTimer = 0;
+function caption(text) {
+  captionEl.textContent = text;
+  clearTimeout(captionTimer);
+  captionTimer = setTimeout(() => { captionEl.textContent = ''; }, 3400);
+}
+
+function markInteracted() {
+  if (!interacted) {
+    interacted = true;
+    caption('Walk right round. The far side is night.');
+  }
+  ensureAudio();
+}
+
+window.addEventListener('keydown', e => {
+  keys[e.code] = true;
+  markInteracted();
+  if (e.code === 'Digit1') setTool('plant');
+  if (e.code === 'Digit2') setTool('raise');
+  if (e.code === 'Digit3') setTool('rain');
+  if (e.code === 'Space') { e.preventDefault(); jump(); }
+  if (e.code === 'KeyE' && !e.repeat) useToolStart();
+});
+window.addEventListener('keyup', e => {
+  keys[e.code] = false;
+  if (e.code === 'KeyE') useToolEnd();
+});
+
+function setTool(name) {
+  tool = name;
+  document.querySelectorAll('#tools button').forEach(b =>
+    b.classList.toggle('active', b.dataset.tool === name));
+}
+document.querySelectorAll('#tools button').forEach(b => {
+  b.addEventListener('click', () => { markInteracted(); setTool(b.dataset.tool); });
+});
+document.getElementById('newPlanet').addEventListener('click', () => {
+  markInteracted();
+  buildPlanet(Math.floor(Math.random() * 900000) + 100000);
+  caption('New planet. Seed ' + seed + '.');
+});
+document.getElementById('jumpBtn').addEventListener('pointerdown', e => {
+  e.preventDefault(); markInteracted(); jump();
+});
+const useBtn = document.getElementById('useBtn');
+useBtn.addEventListener('pointerdown', e => {
+  e.preventDefault(); markInteracted(); useToolStart();
+});
+useBtn.addEventListener('pointerup', useToolEnd);
+useBtn.addEventListener('pointerleave', useToolEnd);
+
+// Drag to look. Pointer capture on the canvas only, so UI buttons
+// and the joystick keep their own events.
+let dragging = false, lastX = 0, lastY = 0;
+canvas.addEventListener('pointerdown', e => {
+  dragging = true; lastX = e.clientX; lastY = e.clientY;
+  canvas.setPointerCapture(e.pointerId);
+  markInteracted();
+});
+canvas.addEventListener('pointermove', e => {
+  if (!dragging) return;
+  camYaw -= (e.clientX - lastX) * 0.005;
+  camPitch = THREE.MathUtils.clamp(camPitch + (e.clientY - lastY) * 0.004, 0.18, 1.25);
+  lastX = e.clientX; lastY = e.clientY;
+});
+canvas.addEventListener('pointerup', () => { dragging = false; });
+canvas.addEventListener('wheel', e => {
+  e.preventDefault();
+  camDist = THREE.MathUtils.clamp(camDist + e.deltaY * 0.01, 4.5, 13);
+}, { passive: false });
+
+// Touch joystick. Shown only on touch devices via the body class.
+if ('ontouchstart' in window) document.body.classList.add('touch');
+const stick = document.getElementById('stick');
+const knob = document.getElementById('stickKnob');
+let stickId = null;
+stick.addEventListener('pointerdown', e => {
+  stickId = e.pointerId;
+  stick.setPointerCapture(e.pointerId);
+  markInteracted();
+  moveStick(e);
+});
+stick.addEventListener('pointermove', e => {
+  if (e.pointerId === stickId) moveStick(e);
+});
+function endStick(e) {
+  if (e.pointerId !== stickId) return;
+  stickId = null; stickVec.x = 0; stickVec.y = 0;
+  knob.style.transform = 'translate(-50%, -50%)';
+}
+stick.addEventListener('pointerup', endStick);
+stick.addEventListener('pointercancel', endStick);
+function moveStick(e) {
+  const rect = stick.getBoundingClientRect();
+  let dx = (e.clientX - (rect.left + rect.width / 2)) / (rect.width / 2);
+  let dy = (e.clientY - (rect.top + rect.height / 2)) / (rect.height / 2);
+  const len = Math.hypot(dx, dy);
+  if (len > 1) { dx /= len; dy /= len; }
+  stickVec.x = dx; stickVec.y = dy;
+  knob.style.transform =
+    `translate(calc(-50% + ${dx * 26}px), calc(-50% + ${dy * 26}px))`;
+}
+
+/* ---------- tools ---------- */
+
+let raiseHeld = false;
+let rainUntil = 0, rainCloud = null, rainDrops = null;
+
+function jump() {
+  if (!char.grounded) return;
+  char.grounded = false;
+  char.jumpV = 3.4;
+  blip(300, 0.14, 0.04);
+}
+
+function useToolStart() {
+  if (tool === 'plant') plant();
+  else if (tool === 'raise') raiseHeld = true;
+  else if (tool === 'rain') startRain();
+}
+function useToolEnd() { raiseHeld = false; }
+
+function plant() {
+  const side = char.dir.clone().cross(char.heading).normalize();
+  const dir = char.dir.clone()
+    .addScaledVector(char.heading, 0.055)
+    .addScaledVector(side, (rand() - 0.5) * 0.05).normalize();
+  if (heightAt(dir) < SEA + 0.05) { caption('Too wet to plant there.'); return; }
+  const obj = rand() < 0.65 ? makeTree(0.8 + rand() * 0.5) : makeFlower();
+  obj.userData = { dir, lift: 0, spin: rand() * Math.PI * 2 };
+  placed.push(obj);
+  world.add(obj);
+  seatPlaced();
+  popAnims.push({ obj, t: 0, target: obj.scale.x });
+  obj.scale.setScalar(0.01);
+  blip(520, 0.1, 0.05, 'triangle');
+  caption(obj.children.length > 2 ? 'Planted.' : 'A flower.');
+}
+
+function startRain() {
+  if (rainCloud) { caption('Already raining.'); return; }
+  rainCloud = new THREE.Group();
+  const mat = new THREE.MeshStandardMaterial({
+    color: '#5E6B72', flatShading: true, roughness: 1 });
+  for (let k = 0; k < 4; k++) {
+    const puff = new THREE.Mesh(new THREE.IcosahedronGeometry(0.5 + rand() * 0.3, 0), mat);
+    puff.position.set(k * 0.55 - 0.8, rand() * 0.15, rand() * 0.3 - 0.15);
+    puff.scale.y = 0.55;
+    rainCloud.add(puff);
+  }
+  // Drops as points in cloud-local space, falling down local -Y.
+  // The cloud group is aligned to the surface normal, so local
+  // down is always towards the planet centre.
+  const dropCount = 220;
+  const positions = new Float32Array(dropCount * 3);
+  for (let i = 0; i < dropCount; i++) {
+    positions.set([(rand() - 0.5) * 2.2, -rand() * 2.4, (rand() - 0.5) * 1.2], i * 3);
+  }
+  const dropGeo = new THREE.BufferGeometry();
+  dropGeo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  rainDrops = new THREE.Points(dropGeo, new THREE.PointsMaterial({
+    color: '#7FB3C4', size: 0.07, transparent: true, opacity: 0.85 }));
+  rainCloud.add(rainDrops);
+  scene.add(rainCloud);
+  rainUntil = performance.now() + 4200;
+  blip(220, 0.3, 0.03, 'triangle');
+  caption('Rain.');
+}
+
+function finishRain() {
+  scene.remove(rainCloud);
+  rainCloud = null; rainDrops = null;
+  // Flowers pop where the rain fell.
+  let grown = 0;
+  for (let i = 0; i < 7; i++) {
+    const dir = char.dir.clone()
+      .addScaledVector(randomTangent(char.dir), rand() * 0.14).normalize();
+    if (heightAt(dir) < SEA + 0.05) continue;
+    const flower = makeFlower();
+    flower.userData = { dir, lift: 0, spin: rand() * Math.PI * 2 };
+    placed.push(flower);
+    world.add(flower);
+    popAnims.push({ obj: flower, t: 0, target: 1 });
+    flower.scale.setScalar(0.01);
+    grown++;
+  }
+  seatPlaced();
+  caption(grown ? 'Green already.' : 'Nothing grew in the sea.');
+  blip(660, 0.14, 0.04, 'triangle');
+}
+
+function randomTangent(dir) {
+  const v = randomDir();
+  return v.addScaledVector(dir, -v.dot(dir)).normalize();
+}
+
+// Raise grows a gaussian bump under the character. One bump per
+// hold, amplitude grows while held, capped so hills stay hills.
+// Terrain and everything seated on it recompute from heightAt,
+// so the character and nearby trees ride the hill up.
+let activeBump = null;
+function updateRaise(dt) {
+  if (!raiseHeld) { activeBump = null; return; }
+  if (!activeBump) {
+    activeBump = { dir: char.dir.clone(), amp: 0, radius: 0.16 };
+    bumps.push(activeBump);
+    caption('Raising ground.');
+  }
+  if (activeBump.amp < 1.1) {
+    activeBump.amp = Math.min(1.1, activeBump.amp + dt * 0.45);
+    updateTerrain();
+    for (const entry of instanced) seatInstanced(entry);
+    seatPlaced();
+  }
+}
+
+/* ---------- movement ---------- */
+
+// Walking is a rotation. The character direction rotates about the
+// axis perpendicular to up and travel direction, by distance over
+// radius. Heading is then re-projected onto the new tangent plane.
+// That is the whole spherical-gravity trick: up is redefined every
+// frame, so there is no special case for the underside.
+function moveCharacter(dt) {
+  let ix = 0, iz = 0;
+  if (keys.KeyW || keys.ArrowUp) iz += 1;
+  if (keys.KeyS || keys.ArrowDown) iz -= 1;
+  if (keys.KeyA || keys.ArrowLeft) ix -= 1;
+  if (keys.KeyD || keys.ArrowRight) ix += 1;
+  ix += stickVec.x; iz -= stickVec.y;
+  const len = Math.hypot(ix, iz);
+  if (len < 0.08) return false;
+  ix /= Math.max(1, len); iz /= Math.max(1, len);
+
+  const up = char.dir;
+  // Camera-relative input: forward is where the camera looks,
+  // projected onto the tangent plane at the character.
+  const camFwd = new THREE.Vector3();
+  camera.getWorldDirection(camFwd);
+  camFwd.addScaledVector(up, -camFwd.dot(up)).normalize();
+  const camRight = camFwd.clone().cross(up).normalize();
+  const desired = camFwd.multiplyScalar(iz)
+    .addScaledVector(camRight, ix).normalize();
+
+  const running = keys.ShiftLeft || keys.ShiftRight;
+  const speed = (running ? 3.4 : 1.9) * Math.min(1, len);
+  const angle = (speed * dt) / R;
+  const axis = up.clone().cross(desired).normalize();
+  const q = new THREE.Quaternion().setFromAxisAngle(axis, angle);
+  char.dir.applyQuaternion(q).normalize();
+  char.heading.applyQuaternion(q);
+  // Re-project heading so it stays tangent after the rotation.
+  char.heading.addScaledVector(char.dir, -char.heading.dot(char.dir)).normalize();
+  // Turn towards travel direction, quickly but not instantly.
+  const target = desired.clone()
+    .addScaledVector(char.dir, -desired.dot(char.dir)).normalize();
+  char.heading.lerp(target, Math.min(1, dt * 10)).normalize();
+  char.walkPhase += dt * speed * 3.4;
+  return true;
+}
+
+function updateJump(dt) {
+  if (char.grounded) return;
+  // Radial gravity: jump height is distance above ground along up.
+  char.jumpV -= 7.5 * dt;
+  char.jumpH += char.jumpV * dt;
+  if (char.jumpH <= 0) {
+    char.jumpH = 0; char.jumpV = 0; char.grounded = true;
+    char.squash = 1;
+    blip(180, 0.08, 0.03);
+  }
+}
+
+function placeCharacter(dt, moving) {
+  const groundR = R + Math.max(heightAt(char.dir), SEA);
+  const pos = char.dir.clone().multiplyScalar(groundR + char.jumpH);
+  char.group.position.copy(pos);
+  // Basis: Y is up (the direction), Z faces along heading.
+  const y = char.dir.clone();
+  const z = char.heading.clone().negate();
+  const x = new THREE.Vector3().crossVectors(y, z).normalize();
+  z.crossVectors(x, y).normalize();
+  const m = new THREE.Matrix4().makeBasis(x, y, z);
+  char.group.quaternion.setFromRotationMatrix(m);
+  // Walk bob, leg swing, landing squash.
+  const bob = moving && char.grounded
+    ? Math.abs(Math.sin(char.walkPhase)) * 0.07 : 0;
+  char.squash = Math.max(0, char.squash - dt * 5);
+  const sq = 1 - char.squash * 0.22;
+  char.body.position.y = bob;
+  char.body.scale.set(2 - sq > 1.12 ? 1.12 : 1 / Math.sqrt(sq), sq, 1 / Math.sqrt(sq));
+  const swing = moving ? Math.sin(char.walkPhase) * 0.7 : 0;
+  char.legL.rotation.x = swing;
+  char.legR.rotation.x = -swing;
+}
+
+/* ---------- camera and sky ---------- */
+
+const skyDay = new THREE.Color('#E8EFEA');
+const skyDusk = new THREE.Color('#EBC9A3');
+const skyNight = new THREE.Color('#131A26');
+const camUp = new THREE.Vector3(0, 1, 0);
+
+function updateCamera(dt, time) {
+  if (!interacted) {
+    // Idle: slow orbit showing the whole planet. Stops for good
+    // on first input, then the follow camera takes over.
+    idleAngle += dt * 0.07;
+    const dist = window.innerWidth < 640 ? 34 : 27;
+    camera.position.set(
+      Math.sin(idleAngle) * dist * 0.82,
+      9 + Math.sin(time * 0.0002) * 1.5,
+      Math.cos(idleAngle) * dist * 0.82);
+    camUp.lerp(UP_Y, Math.min(1, dt * 3)).normalize();
+    camera.up.copy(camUp);
+    camera.lookAt(0, 0, 0);
+    return;
+  }
+  const up = char.dir;
+  const back = char.heading.clone().negate()
+    .applyAxisAngle(up, camYaw);
+  const offset = back.multiplyScalar(Math.cos(camPitch))
+    .addScaledVector(up, Math.sin(camPitch));
+  const groundR = R + Math.max(heightAt(char.dir), SEA);
+  const target = up.clone().multiplyScalar(groundR + 0.7);
+  const desired = target.clone().addScaledVector(offset, camDist);
+  // Never let the camera sink into the planet.
+  if (desired.length() < R + 1.6) desired.setLength(R + 1.6);
+  camera.position.lerp(desired, Math.min(1, dt * 6));
+  camUp.lerp(up, Math.min(1, dt * 5)).normalize();
+  camera.up.copy(camUp);
+  camera.lookAt(target);
+}
+
+// Day and night from one number: how much the character direction
+// faces the sun. Positive is day, negative is night, near zero is
+// dusk. Sky, lights, stars, windows and UI all read the same value.
+function updateSky() {
+  const sunFace = char.dir.dot(SUN_DIR);
+  const day = THREE.MathUtils.smoothstep(sunFace, -0.08, 0.35);
+  const night = 1 - THREE.MathUtils.smoothstep(sunFace, -0.35, 0.02);
+  const sky = skyNight.clone().lerp(skyDusk, Math.min(1, night + day * 0.4))
+    .lerp(skyDay, day);
+  if (sunFace < -0.35) sky.copy(skyNight);
+  scene.background.copy(sky);
+  sun.intensity = 0.25 + day * 2.35;
+  hemi.intensity = 0.32 + day * 0.55;
+  stars.material.opacity = night * 0.95;
+  fireflies.material.opacity = night * (0.55 + 0.35 * Math.sin(performance.now() * 0.003));
+  for (const house of houses) {
+    const houseNight = 1 - THREE.MathUtils.smoothstep(house.dir.dot(SUN_DIR), -0.3, 0.05);
+    house.windowMat.emissiveIntensity = houseNight * 1.6;
+  }
+  document.body.classList.toggle('night', night > 0.55);
+  return night;
+}
+
+/* ---------- main loop ---------- */
+
+const clock = new THREE.Clock();
+
+function animate() {
+  requestAnimationFrame(animate);
+  const dt = Math.min(clock.getDelta(), 0.05);
+  const time = performance.now();
+
+  const moving = interacted ? moveCharacter(dt) : false;
+  updateJump(dt);
+  updateRaise(dt);
+  placeCharacter(dt, moving);
+
+  // Stones: collect by angular distance, spin and bob while waiting.
+  for (const stone of stones) {
+    if (stone.taken) continue;
+    stone.gem.rotation.y += dt * 1.6;
+    stone.gem.position.y = 0.62 + Math.sin(time * 0.002 + stone.dir.x * 9) * 0.07;
+    if (interacted && char.dir.angleTo(stone.dir) < 0.075) {
+      stone.taken = true;
+      stone.group.visible = false;
+      stonesFound++;
+      document.getElementById('stones').textContent =
+        'Stones ' + stonesFound + ' / 5';
+      blip(880, 0.22, 0.05, 'triangle');
+      caption(stonesFound === 5
+        ? 'All five stones. The planet is yours.'
+        : 'Stone ' + stonesFound + ' of 5.');
+    }
+  }
+
+  // Planting pop: scale up with a small overshoot.
+  for (let i = popAnims.length - 1; i >= 0; i--) {
+    const anim = popAnims[i];
+    anim.t += dt * 2.6;
+    const t = Math.min(1, anim.t);
+    // Ease out with a small overshoot, like a cork popping.
+    const ease = 1 - Math.pow(1 - t, 3) + Math.sin(t * Math.PI) * 0.1;
+    anim.obj.scale.setScalar(Math.max(0.01, anim.target * ease));
+    if (t >= 1) { anim.obj.scale.setScalar(anim.target); popAnims.splice(i, 1); }
+  }
+
+  // Chimney smoke loops up and fades by scaling.
+  for (const house of houses) {
+    for (const puff of house.smoke) {
+      const phase = (time * 0.00012 + puff.userData.phase) % 1;
+      puff.position.y = 1.3 + phase * 0.9;
+      puff.position.x = 0.28 + phase * 0.25;
+      puff.scale.setScalar(0.6 + phase * 1.1);
+    }
+  }
+
+  // Clouds drift around their own axes.
+  for (const cloud of clouds) {
+    cloud.position.applyAxisAngle(cloud.userData.axis, cloud.userData.speed * dt);
+    alignToNormal(cloud, cloud.position.clone().normalize());
+  }
+
+  // Rain cloud hovers over the character until its time is up.
+  if (rainCloud) {
+    const above = char.dir.clone()
+      .multiplyScalar(R + Math.max(heightAt(char.dir), SEA) + 2.6);
+    rainCloud.position.lerp(above, Math.min(1, dt * 3));
+    alignToNormal(rainCloud, char.dir);
+    const pos = rainDrops.geometry.attributes.position;
+    for (let i = 0; i < pos.count; i++) {
+      let y = pos.getY(i) - dt * 3.2;
+      if (y < -2.5) y = 0;
+      pos.setY(i, y);
+    }
+    pos.needsUpdate = true;
+    if (time > rainUntil) finishRain();
+  }
+
+  fireflies.rotation.y += dt * 0.01;
+  updateSky();
+  updateCamera(dt, time);
+  renderer.render(scene, camera);
+}
+
+buildPlanet(seed);
+placeCharacter(0, false);
+animate();
+</script>
+</body>
+</html>

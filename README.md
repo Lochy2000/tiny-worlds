@@ -15,7 +15,7 @@ project folder has a write-up.
 | --- | --- | --- | --- |
 | [Ink Tray](projects/ink-tray/) | A paper-marbling tray. Drop ink, comb it, save the print. The drops push earlier colours into thin rings instead of covering them. | Canvas, inverse mapping | Ready |
 | [The Room](projects/the-room/) | An isometric 3D room you can orbit and poke. TV, PCs, fish tanks, sofa, a glass wall onto a balcony, day and night. Built from plain shapes with a baked-light look. | Three.js, WebGL | Ready |
-| Small Planet | Walk right round a tiny spherical planet. Gravity pulls to the centre. Later this becomes the hub world for the whole collection. | Three.js, procedural generation | Planned |
+| [Small Planet](projects/small-planet/) | Walk right round a tiny spherical planet. Gravity pulls to the centre, the far side is night. Plant trees, raise hills, call rain, find five stones. Later this becomes the hub world for the whole collection. | Three.js, procedural generation | Ready |
 | Endless Hills | Procedural terrain that generates as you walk, with day and night and weather. | Three.js, noise, instancing | Planned |
 | Black Hole Toy | Throw planets into orbit around a black hole with gravitational lensing. | WebGL shaders, physics | Planned |
 | Collapse Village | A wave-function-collapse town builder. Click tiles and a village resolves around your choices. | Canvas, WFC algorithm | Planned |
@@ -26,7 +26,8 @@ project folder has a write-up.
 Live demos will run on GitHub Pages under
 https://lochy2000.github.io/tiny-worlds/ once Pages is switched on for
 this repo, with each project at its own path, for example
-`projects/ink-tray/` and `projects/the-room/`. Until then, run them
+`projects/ink-tray/`, `projects/the-room/` and
+`projects/small-planet/`. Until then, run them
 locally. Every project works by opening its `index.html`.
 
 ## Design rules
@@ -59,16 +60,18 @@ python3 -m http.server 8000
 # then visit http://localhost:8000/projects/the-room/
 ```
 
-The Room loads Three.js from a CDN, so it needs a network connection.
+The Room and Small Planet load Three.js from a CDN, so they need a
+network connection.
 Ink Tray has no dependencies at all.
 
 ## How it works
 
 Each project folder has its own README with a how-it-works section: the
 algorithm, the trade-offs, and where to look in the code. Start with
-[Ink Tray](projects/ink-tray/#how-it-works) for the marbling maths or
-[The Room](projects/the-room/#how-it-works) for the orbit limits,
-tap handling and day and night lighting.
+[Ink Tray](projects/ink-tray/#how-it-works) for the marbling maths,
+[The Room](projects/the-room/#how-it-works) for the orbit limits and
+tap handling, or [Small Planet](projects/small-planet/#how-it-works)
+for spherical gravity and seeded terrain.
 
 ## Contributing
 
