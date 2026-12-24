@@ -37,6 +37,11 @@ S.sun.shadow.camera.top = 16; S.sun.shadow.camera.bottom = -16;
 S.sun.shadow.camera.far = 90;
 S.sun.shadow.bias = -0.0005;
 S.scene.add(S.sun);
+// Moonlight from the opposite side, so the night side is lit
+// enough to read terrain, water and the boat. No shadows.
+S.moon = new THREE.DirectionalLight('#B9C8E8', 0);
+S.moon.position.copy(SUN_DIR).multiplyScalar(-40);
+S.scene.add(S.moon);
 S.hemi = new THREE.HemisphereLight('#EAF2EE', '#8A7A5F', 0.85);
 S.scene.add(S.hemi);
 
@@ -83,12 +88,12 @@ function animate() {
   placeBoat(dt, time);
   placeCharacter(dt, moving);
   if (S.oceanMat) S.oceanMat.uniforms.uTime.value = time * 0.001;
-  if (S.foam) S.foam.material.opacity = 0.42 + Math.sin(time * 0.0022) * 0.18;
+  if (S.foam) S.foam.material.opacity = (0.42 + Math.sin(time * 0.0022) * 0.18) * S.foamDay;
   // Wake quads fade and spread.
   for (let i = wake.length - 1; i >= 0; i--) {
     const w = wake[i];
     w.life -= dt * 0.55;
-    w.quad.material.opacity = Math.max(0, w.life) * 0.4;
+    w.quad.material.opacity = Math.max(0, w.life) * 0.3;
     w.quad.scale.multiplyScalar(1 + dt * 0.7);
     if (w.life <= 0) {
       S.scene.remove(w.quad);
@@ -166,7 +171,7 @@ function animate() {
   if (S.rainCloud) {
     const above = char.dir.clone()
       .multiplyScalar(R + Math.max(heightAt(char.dir), SEA) + 2.6);
-    S.rainCloud.position.lerp(above, Math.min(1, dt * 3));
+    S.rainCloud.position.lerp(above, 1 - Math.exp(-dt * 3));
     alignToNormal(S.rainCloud, char.dir);
     const pos = S.rainDrops.geometry.attributes.position;
     for (let i = 0; i < pos.count; i++) {

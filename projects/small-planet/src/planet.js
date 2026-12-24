@@ -169,8 +169,8 @@ S.oceanMat = new THREE.ShaderMaterial({
     void main() {
       float band = smoothstep(0.25, 0.75, vWave * 0.5 + 0.5);
       vec3 c = mix(uDeep, uLight, band * 0.55);
-      float day = clamp(dot(vDir, uSun) * 0.5 + 0.65, 0.18, 1.0);
-      gl_FragColor = vec4(c * day * (0.35 + 0.65 * uDay), 0.94);
+      float day = clamp(dot(vDir, uSun) * 0.5 + 0.72, 0.42, 1.0);
+      gl_FragColor = vec4(c * day * (0.62 + 0.38 * uDay), 0.94);
     }`
 });
 const ocean = new THREE.Mesh(
@@ -280,8 +280,12 @@ export function initSky() {
 
 const skyDay = new THREE.Color('#E8EFEA');
 const skyDusk = new THREE.Color('#EBC9A3');
-const skyNight = new THREE.Color('#131A26');
+const skyNight = new THREE.Color('#22304A');
 const camUp = new THREE.Vector3(0, 1, 0);
+const hemiDaySky = new THREE.Color('#EAF2EE');
+const hemiNightSky = new THREE.Color('#8FA3C8');
+const hemiDayGround = new THREE.Color('#8A7A5F');
+const hemiNightGround = new THREE.Color('#4A5468');
 
 export function updateCamera(dt, time) {
   if (!S.interacted) {
@@ -293,7 +297,7 @@ export function updateCamera(dt, time) {
       Math.sin(S.idleAngle) * dist * 0.82,
       9 + Math.sin(time * 0.0002) * 1.5,
       Math.cos(S.idleAngle) * dist * 0.82);
-    camUp.lerp(UP_Y, Math.min(1, dt * 3)).normalize();
+    camUp.lerp(UP_Y, 1 - Math.exp(-dt * 3)).normalize();
     S.camera.up.copy(camUp);
     S.camera.lookAt(0, 0, 0);
     return;
@@ -308,8 +312,8 @@ export function updateCamera(dt, time) {
   const desired = target.clone().addScaledVector(offset, S.camDist);
   // Never let the S.camera sink into the planet.
   if (desired.length() < R + 1.6) desired.setLength(R + 1.6);
-  S.camera.position.lerp(desired, Math.min(1, dt * 6));
-  camUp.lerp(up, Math.min(1, dt * 5)).normalize();
+  S.camera.position.lerp(desired, 1 - Math.exp(-dt * 6));
+  camUp.lerp(up, 1 - Math.exp(-dt * 5)).normalize();
   S.camera.up.copy(camUp);
   S.camera.lookAt(target);
 }
@@ -319,29 +323,44 @@ export function updateCamera(dt, time) {
 // dusk. Sky, lights, stars, windows and UI all read the same value.
 export function updateSky() {
   const sunFace = char.dir.dot(SUN_DIR);
-  const day = THREE.MathUtils.smoothstep(sunFace, -0.08, 0.35);
-  const night = 1 - THREE.MathUtils.smoothstep(sunFace, -0.35, 0.02);
-  const sky = skyNight.clone().lerp(skyDusk, Math.min(1, night + day * 0.4))
-    .lerp(skyDay, day);
-  if (sunFace < -0.35) sky.copy(skyNight);
+  // One smooth day factor and a dusk band centred on the horizon.
+  // Everything lerps from these, so there is no switch anywhere:
+  // walking through dusk takes as long as walking through it.
+  const day = THREE.MathUtils.smoothstep(sunFace, -0.28, 0.38);
+  const night = 1 - day;
+  const dusk = Math.exp(-Math.pow(sunFace / 0.20, 2));
+  const sky = skyNight.clone().lerp(skyDay, day).lerp(skyDusk, dusk * 0.45);
   S.scene.background.copy(sky);
-  S.sun.intensity = 0.25 + day * 2.35;
-  S.hemi.intensity = 0.32 + day * 0.55;
-  stars.material.opacity = night * 0.95;
+  S.sun.intensity = 0.35 + day * 2.25;
+  if (S.moon) S.moon.intensity = night * 1.05;
+  S.hemi.intensity = 0.72 + day * 0.16;
+  S.hemi.color.copy(hemiNightSky).lerp(hemiDaySky, day);
+  S.hemi.groundColor.copy(hemiNightGround).lerp(hemiDayGround, day);
+  stars.material.opacity = Math.pow(night, 1.6) * 0.95;
   fireflies.material.opacity = night * (0.55 + 0.35 * Math.sin(performance.now() * 0.003));
+  if (sunDisc) {
+    sunDisc.children.forEach(c => { c.material.opacity =
+      (c === sunDisc.children[1] ? 1 : 0.22) * (0.15 + 0.85 * day); });
+    moonDisc.children.forEach(c => { c.material.opacity =
+      (c === moonDisc.children[1] ? 1 : 0.12) * (0.1 + 0.9 * night); });
+  }
+  const glow = (dir) =>
+    1 - THREE.MathUtils.smoothstep(dir.dot(SUN_DIR), -0.32, 0.10);
   for (const house of S.houses) {
-    const houseNight = 1 - THREE.MathUtils.smoothstep(house.dir.dot(SUN_DIR), -0.3, 0.05);
-    house.windowMat.emissiveIntensity = houseNight * 1.6;
+    house.windowMat.emissiveIntensity = glow(house.dir) * 1.5;
   }
   for (const lamp of S.lamps) {
-    const lampNight = 1 - THREE.MathUtils.smoothstep(lamp.dir.dot(SUN_DIR), -0.3, 0.05);
-    lamp.bulbMat.emissiveIntensity = lampNight * 1.8;
+    lamp.bulbMat.emissiveIntensity = glow(lamp.dir) * 1.6;
   }
   if (boat.group) {
-    const boatNight = 1 - THREE.MathUtils.smoothstep(boat.dir.dot(SUN_DIR), -0.3, 0.05);
-    boat.group.userData.lanternMat.emissiveIntensity = boatNight * 1.8;
+    const boatNight = glow(boat.dir);
+    boat.group.userData.lanternMat.emissiveIntensity = boatNight * 1.5;
+    if (boat.group.userData.lanternLight) {
+      boat.group.userData.lanternLight.intensity = boatNight * 2.2;
+    }
   }
   if (S.oceanMat) S.oceanMat.uniforms.uDay.value = day;
+  S.foamDay = 0.35 + 0.65 * day;
   document.body.classList.toggle('night', night > 0.55);
   return night;
 }

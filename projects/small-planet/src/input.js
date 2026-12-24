@@ -119,10 +119,35 @@ export function readInput() {
   return { ix, iz, len: Math.hypot(ix, iz) };
 }
 
+// Held input keeps one world direction. The camera follows the
+// heading, so recomputing "forward" from the camera every frame
+// made the desired direction rotate with the character: any
+// camera yaw offset, or A/D strafing, ran in circles. Instead the
+// direction is captured when the input changes, then parallel
+// transported over the sphere as the character moves (see
+// transportDesired, called with the movement rotation). Dragging
+// the camera while holding a key still steers: the locked
+// direction rotates by the drag amount.
+let lockedDir = null, lockedSig = null, lockedYaw = 0;
 export function desiredDir(ix, iz, up) {
-  const camFwd = new THREE.Vector3();
-  S.camera.getWorldDirection(camFwd);
-  camFwd.addScaledVector(up, -camFwd.dot(up)).normalize();
-  const camRight = camFwd.clone().cross(up).normalize();
-  return camFwd.multiplyScalar(iz).addScaledVector(camRight, ix).normalize();
+  const sig = Math.sign(Math.round(ix * 2)) + ',' + Math.sign(Math.round(iz * 2));
+  if (!lockedDir || sig !== lockedSig) {
+    const camFwd = new THREE.Vector3();
+    S.camera.getWorldDirection(camFwd);
+    camFwd.addScaledVector(up, -camFwd.dot(up)).normalize();
+    const camRight = camFwd.clone().cross(up).normalize();
+    lockedDir = camFwd.multiplyScalar(iz).addScaledVector(camRight, ix).normalize();
+    lockedSig = sig;
+    lockedYaw = S.camYaw;
+  } else if (S.camYaw !== lockedYaw) {
+    lockedDir.applyAxisAngle(up, S.camYaw - lockedYaw).normalize();
+    lockedYaw = S.camYaw;
+  }
+  // Re-project onto the tangent plane in case of drift.
+  return lockedDir.clone()
+    .addScaledVector(up, -lockedDir.dot(up)).normalize();
 }
+export function transportDesired(q) {
+  if (lockedDir) lockedDir.applyQuaternion(q).normalize();
+}
+export function clearDesiredLock() { lockedDir = null; lockedSig = null; }

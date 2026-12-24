@@ -4,7 +4,7 @@
 
 export const S = {
   // three.js objects, set by main.js at boot
-  renderer: null, scene: null, camera: null, sun: null, hemi: null,
+  renderer: null, scene: null, camera: null, sun: null, moon: null, hemi: null, foamDay: 1,
   // per-planet state, reset by world.js buildPlanet
   seed: Math.floor(Math.random() * 900000) + 100000,
   noise: null, rand: null, bumps: [],

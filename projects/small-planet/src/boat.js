@@ -6,6 +6,7 @@ import { S } from './state.js';
 import { heightAt, alignToNormal, slerpDir, randomTangent } from './planet.js';
 import { char } from './character.js';
 import { caption, setHint, WALK_HINT, SAIL_HINT } from './ui.js';
+import { transportDesired } from './input.js';
 import { blip } from './audio.js';
 
 /* ---------- boat and dock ---------- */
@@ -23,40 +24,69 @@ export const boat = {
 
 export function buildBoat() {
   const g = new THREE.Group();
-  const hullMat = new THREE.MeshStandardMaterial({ color: '#8A5A33', roughness: 1 });
-  const hull = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.16, 1.55, 8), hullMat);
-  hull.rotation.x = Math.PI / 2; hull.scale.set(1, 1, 0.62);
-  hull.position.y = 0.1; hull.castShadow = true;
-  const rim = new THREE.Mesh(new THREE.TorusGeometry(0.34, 0.045, 6, 14),
-    new THREE.MeshStandardMaterial({ color: '#6B4A2E', roughness: 1 }));
-  rim.rotation.x = Math.PI / 2; rim.scale.set(1, 2.2, 1); rim.position.y = 0.24;
-  const bench = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.06, 0.22), hullMat);
-  bench.position.set(0, 0.2, -0.35);
-  const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.035, 1.25, 6),
-    new THREE.MeshStandardMaterial({ color: COL.trunk, roughness: 1 }));
-  mast.position.set(0, 0.8, 0.18); mast.castShadow = true;
-  // Sail: a flat triangle, cream, slight belly via two segments.
+  const hullMat = new THREE.MeshStandardMaterial({
+    color: '#9A6A3C', flatShading: true, roughness: 1 });
+  const darkWood = new THREE.MeshStandardMaterial({
+    color: '#6B4A2E', flatShading: true, roughness: 1 });
+  // Hull: a stretched, flattened octahedron gives a pointed bow
+  // and stern with a clean low-poly read. Deck board on top hides
+  // the upper point, so it reads as a small open boat, not a blob.
+  const hull = new THREE.Mesh(new THREE.OctahedronGeometry(0.5, 0), hullMat);
+  hull.scale.set(0.62, 0.42, 1.55);
+  hull.position.y = 0.08; hull.castShadow = true;
+  const deck = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.05, 1.05),
+    new THREE.MeshStandardMaterial({ color: '#C9A876', roughness: 1 }));
+  deck.position.y = 0.24;
+  // Gunwale rails along both sides, angled in at the ends.
+  for (const sx of [-1, 1]) {
+    const rail = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.06, 1.15), darkWood);
+    rail.position.set(sx * 0.26, 0.28, 0); rail.castShadow = true;
+    g.add(rail);
+  }
+  const bench = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.05, 0.2), darkWood);
+  bench.position.set(0, 0.28, -0.32);
+  const bowPost = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.035, 0.34, 6), darkWood);
+  bowPost.position.set(0, 0.34, 0.68); bowPost.rotation.x = -0.35;
+  const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.032, 1.2, 6), darkWood);
+  mast.position.set(0, 0.82, 0.16); mast.castShadow = true;
+  const boom = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.66, 6), darkWood);
+  boom.position.set(0, 0.42, -0.14); boom.rotation.x = Math.PI / 2;
+  // Sail: cream triangle with a brick stripe, hung from the mast.
   const sailShape = new THREE.Shape();
-  sailShape.moveTo(0, 0); sailShape.lineTo(0, 1.05); sailShape.lineTo(0.62, 0.12);
+  sailShape.moveTo(0, 0); sailShape.lineTo(0, 0.98); sailShape.lineTo(0.58, 0.04);
   sailShape.closePath();
   const sail = new THREE.Mesh(new THREE.ShapeGeometry(sailShape),
     new THREE.MeshStandardMaterial({
       color: '#F3EFE6', roughness: 1, side: THREE.DoubleSide }));
-  sail.position.set(0.02, 0.32, 0.18); sail.rotation.y = Math.PI / 2;
+  sail.position.set(0.015, 0.44, 0.16); sail.rotation.y = Math.PI / 2;
   sail.castShadow = true;
-  const flagCloth = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.14, 0.3),
+  const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.09, 0.4),
     new THREE.MeshStandardMaterial({ color: COL.brick, roughness: 1 }));
-  flagCloth.position.set(0, 1.45, 0.02);
-  const tiller = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.5, 6),
-    new THREE.MeshStandardMaterial({ color: COL.trunk, roughness: 1 }));
-  tiller.position.set(0, 0.34, -0.62); tiller.rotation.x = 1.1;
+  stripe.position.set(0, 0.62, -0.02); stripe.rotation.x = 0.12;
+  const flagCloth = new THREE.Mesh(new THREE.BoxGeometry(0.015, 0.11, 0.26),
+    new THREE.MeshStandardMaterial({ color: COL.brick, roughness: 1 }));
+  flagCloth.position.set(0, 1.46, 0.04);
+  const tiller = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.44, 6), darkWood);
+  tiller.position.set(0, 0.36, -0.58); tiller.rotation.x = 1.15;
+  // Stern lantern: small caged lamp, not a glowing ball. The point
+  // light is what makes the boat and character read at night.
   const lanternMat = new THREE.MeshStandardMaterial({
     color: '#E8D9B0', emissive: '#FFC46B', emissiveIntensity: 0 });
-  const lantern = new THREE.Mesh(new THREE.SphereGeometry(0.08, 8, 8), lanternMat);
-  lantern.position.set(0, 0.48, -0.72);
-  g.add(hull, rim, bench, mast, sail, flagCloth, tiller, lantern);
+  const lantern = new THREE.Mesh(new THREE.SphereGeometry(0.055, 8, 8), lanternMat);
+  lantern.position.set(0, 0.52, -0.66);
+  const lanternCap = new THREE.Mesh(new THREE.ConeGeometry(0.09, 0.08, 8), darkWood);
+  lanternCap.position.set(0, 0.62, -0.66);
+  const lanternPost = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.018, 0.018, 0.3, 6), darkWood);
+  lanternPost.position.set(0, 0.38, -0.66);
+  const lanternLight = new THREE.PointLight('#FFC46B', 0, 4.5, 1.6);
+  lanternLight.position.copy(lantern.position);
+  g.add(hull, deck, bench, bowPost, mast, boom, sail, stripe,
+    flagCloth, tiller, lantern, lanternCap, lanternPost, lanternLight);
   g.userData.lanternMat = lanternMat;
+  g.userData.lanternLight = lanternLight;
   g.userData.sail = sail;
+  g.userData.flag = flagCloth;
   boat.group = g;
   S.scene.add(g);
 }
@@ -92,8 +122,7 @@ export function buildDock() {
   }
   S.sailing = false;
   boat.vel.set(0, 0, 0);
-  document.getElementById('hint').textContent =
-    'WASD to walk. Space to jump. E to use a S.tool. Wade in to sail.';
+  setHint(WALK_HINT);
   if (!best) { boat.dir.copy(char.dir); boat.group.visible = false; return; }
   boat.group.visible = true;
   S.dockDir = best;
@@ -135,11 +164,22 @@ export function placeBoat(dt, time) {
   z.crossVectors(x, y).normalize();
   const m = new THREE.Matrix4().makeBasis(x, y, z);
   boat.group.quaternion.setFromRotationMatrix(m);
-  // Heel into turns, pitch with the bob.
-  const heel = THREE.MathUtils.clamp(
+  // Heel into turns, eased so it does not snap frame to frame.
+  const heelTarget = THREE.MathUtils.clamp(
     boat.vel.clone().cross(boat.heading).dot(boat.dir) * 0.06, -0.16, 0.16);
-  boat.group.rotateZ(heel + Math.sin(time * 0.0017) * 0.03);
+  boat.heel = (boat.heel || 0) +
+    (heelTarget - (boat.heel || 0)) * (1 - Math.exp(-dt * 3.5));
+  boat.group.rotateZ(boat.heel + Math.sin(time * 0.0017) * 0.03);
   boat.group.rotateX(Math.sin(time * 0.0023) * 0.025);
+  // Sail and flag move with the wind and boat speed.
+  const spd = boat.vel.length();
+  if (boat.group.userData.sail) {
+    boat.group.userData.sail.rotation.y =
+      Math.PI / 2 + Math.sin(time * 0.0016) * (0.05 + spd * 0.03);
+  }
+  if (boat.group.userData.flag) {
+    boat.group.userData.flag.rotation.y = Math.sin(time * 0.009) * 0.35;
+  }
   boat.group.scale.setScalar(popScale);
   if (boat.pop > 0) boat.pop = Math.max(0, boat.pop - dt / 0.14);
 }
@@ -169,8 +209,7 @@ export function stepOff() {
   char.heading.copy(boat.heading);
   caption('Shore. The boat stays here.');
   blip(200, 0.12, 0.04, 'triangle');
-  document.getElementById('hint').textContent =
-    'WASD to walk. Space to jump. E to use a S.tool. Wade in to sail.';
+  setHint(WALK_HINT);
 }
 
 // Sailing: velocity is a tangent vector with drag, so the boat
@@ -181,7 +220,7 @@ export function sailStep(dt, desired, strength) {
   if (desired) {
     boat.vel.addScaledVector(desired, dt * 2.4 * strength);
   }
-  boat.vel.multiplyScalar(Math.max(0, 1 - dt * 0.55));
+  boat.vel.multiplyScalar(Math.exp(-dt * 0.55));
   if (boat.vel.length() > maxSpeed) boat.vel.setLength(maxSpeed);
   // Keep velocity tangent to the sphere at the boat.
   boat.vel.addScaledVector(boat.dir, -boat.vel.dot(boat.dir));
@@ -193,11 +232,12 @@ export function sailStep(dt, desired, strength) {
     const q = new THREE.Quaternion().setFromAxisAngle(axis, angle);
     boat.dir.applyQuaternion(q).normalize();
     boat.vel.applyQuaternion(q);
+    transportDesired(q);
     boat.heading.applyQuaternion(q);
     boat.heading.addScaledVector(boat.dir, -boat.heading.dot(boat.dir)).normalize();
     const target = travel.clone()
       .addScaledVector(boat.dir, -travel.dot(boat.dir)).normalize();
-    boat.heading.lerp(target, Math.min(1, dt * 2.2)).normalize();
+    boat.heading.lerp(target, 1 - Math.exp(-dt * 2.2)).normalize();
     S.wakeTimer -= dt;
     if (S.wakeTimer <= 0 && speed > 0.7) { dropWake(); S.wakeTimer = 0.16; }
   }

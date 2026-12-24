@@ -9,6 +9,7 @@ body {
   -webkit-tap-highlight-color: transparent;
   touch-action: none;
 }
+body { transition: color 0.9s ease; }
 body.night { color: var(--paper); }
 #scene { position: fixed; inset: 0; display: block; }
 .ui { position: fixed; z-index: 5; }

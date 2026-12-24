@@ -5,7 +5,8 @@ import * as THREE from 'three';
 import { R, SEA, SUN_DIR, COL, WALK_SPEED } from './config.js';
 import { S } from './state.js';
 import { heightAt, slopeAt, randomDir } from './planet.js';
-import { readInput, desiredDir } from './input.js';
+import { readInput, desiredDir, transportDesired, clearDesiredLock } from './input.js';
+import { blip } from './audio.js';
 import { applyCollision } from './collision.js';
 import { sailStep } from './boat.js';
 
@@ -25,7 +26,7 @@ export function buildCharacter() {
   const body = new THREE.Group();
   const coat = new THREE.Mesh(
     new THREE.CapsuleGeometry(0.21, 0.34, 4, 10),
-    new THREE.MeshStandardMaterial({ color: '#2E4A5E', roughness: 1 }));
+    new THREE.MeshStandardMaterial({ color: '#3E6B7E', roughness: 1 }));
   coat.position.y = 0.52; coat.castShadow = true;
   const head = new THREE.Mesh(
     new THREE.SphereGeometry(0.19, 16, 12),
@@ -52,27 +53,52 @@ export function buildCharacter() {
   const belt = new THREE.Mesh(new THREE.TorusGeometry(0.2, 0.035, 8, 18),
     new THREE.MeshStandardMaterial({ color: '#6B4A2E', roughness: 1 }));
   belt.position.y = 0.42; belt.rotation.x = Math.PI / 2; body.add(belt);
+  // Backpack: ochre pack, brick flap, cream bedroll on top, straps
+  // over the shoulders. It sits clear of the scarf tail.
+  const pack = new THREE.Group();
+  const packBody = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.42, 0.18),
+    new THREE.MeshStandardMaterial({ color: '#C98A1B', flatShading: true, roughness: 1 }));
+  packBody.castShadow = true;
+  const packFlap = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.16, 0.2),
+    new THREE.MeshStandardMaterial({ color: COL.brick, flatShading: true, roughness: 1 }));
+  packFlap.position.y = 0.16;
+  const bedroll = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.085, 0.36, 10),
+    new THREE.MeshStandardMaterial({ color: '#EFE6D4', roughness: 1 }));
+  bedroll.rotation.z = Math.PI / 2; bedroll.position.y = 0.32; bedroll.castShadow = true;
+  const pocket = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.18, 0.05),
+    new THREE.MeshStandardMaterial({ color: '#A63A2A', roughness: 1 }));
+  pocket.position.set(0, -0.06, -0.11);
+  pack.add(packBody, packFlap, bedroll, pocket);
+  pack.position.set(0, 0.58, -0.27);
+  body.add(pack);
+  char.pack = pack;
+  for (const sx of [-0.13, 0.13]) {
+    const strap = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.34, 0.03),
+      new THREE.MeshStandardMaterial({ color: '#6B4A2E', roughness: 1 }));
+    strap.position.set(sx, 0.62, 0.2); strap.rotation.x = 0.12;
+    body.add(strap);
+  }
   const scarf = new THREE.Mesh(
-    new THREE.TorusGeometry(0.16, 0.06, 8, 16),
+    new THREE.TorusGeometry(0.15, 0.045, 8, 16),
     new THREE.MeshStandardMaterial({ color: COL.brick, roughness: 1 }));
   scarf.position.y = 0.84; scarf.rotation.x = Math.PI / 2;
   // Scarf tail: three segments chained behind the neck, waved in
   // the loop so it trails when walking and S.sailing.
   char.scarfSegs = [];
-  let scarfParent = body, scarfY = 0.82, scarfZ = -0.16;
+  let scarfParent = body, scarfY = 0.84, scarfZ = -0.14;
   for (let i = 0; i < 3; i++) {
     const seg = new THREE.Group();
-    seg.position.set(0, scarfY, scarfZ);
-    const cloth = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.05, 0.24),
+    seg.position.set(scarfParent === body ? 0.13 : 0, scarfY, scarfZ);
+    const cloth = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.035, 0.17),
       new THREE.MeshStandardMaterial({ color: COL.brick, roughness: 1 }));
-    cloth.position.z = -0.12; cloth.castShadow = true;
+    cloth.position.z = -0.085; cloth.castShadow = true;
     seg.add(cloth); scarfParent.add(seg);
     char.scarfSegs.push(seg);
-    scarfParent = seg; scarfY = 0; scarfZ = -0.24;
+    scarfParent = seg; scarfY = -0.02; scarfZ = -0.17;
   }
   // Arms with hands, pivoted at the shoulder.
   const armGeo = new THREE.CapsuleGeometry(0.06, 0.24, 3, 8);
-  const armMat = new THREE.MeshStandardMaterial({ color: '#2E4A5E', roughness: 1 });
+  const armMat = new THREE.MeshStandardMaterial({ color: '#3E6B7E', roughness: 1 });
   const handMat = new THREE.MeshStandardMaterial({ color: '#E8C39A', roughness: 1 });
   function makeArm(sx) {
     const arm = new THREE.Group();
@@ -105,6 +131,7 @@ export function buildCharacter() {
 }
 
 export function resetCharacter(buildDock, seatPlaced) {
+  clearDesiredLock();
   // Spawn on the day side, on gentle land, S.flag beside the character.
   let best = null, bestScore = -1;
   for (let i = 0; i < 500; i++) {
@@ -143,6 +170,7 @@ export function resetCharacter(buildDock, seatPlaced) {
 export function moveCharacter(dt) {
   const { ix, iz, len } = readInput();
   if (len < 0.08) {
+    clearDesiredLock();
     char.idleTime += dt;
     if (S.sailing) return sailStep(dt, null, 0);
     return false;
@@ -159,10 +187,11 @@ export function moveCharacter(dt) {
   const q = new THREE.Quaternion().setFromAxisAngle(axis, angle);
   char.dir.applyQuaternion(q).normalize();
   char.heading.applyQuaternion(q);
+  transportDesired(q);
   char.heading.addScaledVector(char.dir, -char.heading.dot(char.dir)).normalize();
   const target = desired.clone()
     .addScaledVector(char.dir, -desired.dot(char.dir)).normalize();
-  char.heading.lerp(target, Math.min(1, dt * 10)).normalize();
+  char.heading.lerp(target, 1 - Math.exp(-dt * 10)).normalize();
   applyCollision();
   char.walkPhase += dt * speed * 3.4;
   return true;
@@ -213,7 +242,7 @@ export function placeCharacter(dt, moving) {
   // Scarf tail waves behind, stronger with speed.
   const t = performance.now() * 0.006;
   char.scarfSegs.forEach((seg, i) => {
-    seg.rotation.x = -0.25 - (moving ? 0.35 : 0.08) + Math.sin(t + i * 1.1) * 0.16;
-    seg.rotation.y = Math.sin(t * 0.8 + i) * 0.18;
+    seg.rotation.x = -0.12 - (moving ? 0.22 : 0.04) + Math.sin(t + i * 1.1) * 0.09;
+    seg.rotation.y = Math.sin(t * 0.8 + i) * 0.1;
   });
 }

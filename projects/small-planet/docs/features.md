@@ -74,3 +74,41 @@ folder and the screenshot tooling were added so features get
 documented as they land.
 
 Code: all of `src/`. See `docs/architecture.md`.
+
+## Movement and visual fixes (24 Dec 2026)
+
+Playtest after the refactor found regressions. Fixed in one pass:
+
+- Holding W ran in circles whenever the camera had any yaw
+  offset, and A or D strafing circled too. Cause: the desired
+  direction was recomputed from the camera every frame while the
+  camera follows the heading, so the target direction rotated
+  with the character. Held input now captures one direction and
+  parallel transports it over the sphere. Dragging the camera
+  while holding a key still steers. Measured in a harness running
+  the real modules: net travel over path travel went from 0.004
+  to 1.0 for W with camera yaw, and 0.146 to 1.0 for A and D.
+- Sky switched instead of fading, and night was near black. Sky,
+  sun, moonlight, hemisphere light, ocean, stars, windows, lamps
+  and the boat lantern now all lerp from one smooth day factor
+  with a dusk band at the horizon. Night sky is lighter, there is
+  a moon directional light, and night hemisphere light went from
+  0.32 to 0.72. Largest sky colour step measured was 0.022 per
+  0.01 of sun facing, down from a 0.85 jump.
+- Boat rebuilt: pointed hull with deck, rails, bench, boom and a
+  striped sail, smaller caged stern lantern with a real point
+  light so the boat and character read at night. Heel is eased,
+  sail and flag sway, wake is fainter. Smoothing in the camera,
+  heading, boat and rain cloud is frame rate independent now.
+- Character got the backpack back: ochre pack, brick flap, cream
+  bedroll, shoulder straps. Scarf is narrower, shorter and offset
+  to the side of the pack so it trails instead of clipping.
+  Coat lightened so the character is not a dark shape at night.
+- Small fixes found on the way: landing from a jump called an
+  unimported sound function, and two hint strings said "S.tool".
+
+Code: `src/input.js`, `src/character.js`, `src/boat.js`,
+`src/planet.js`, `src/main.js`, `styles.css`.
+
+Known limits: still no boat collision with the rock islet.
+Screenshots for this entry are outstanding, same as the others.
