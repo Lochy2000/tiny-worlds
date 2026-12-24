@@ -23,12 +23,11 @@ project folder has a write-up.
 | Portal Room | Place two portals on walls and throw things, then yourself, through them. | Three.js, render targets | Planned |
 | Cartridge | A 3D handheld console. Swap cartridges to play tiny games on its screen. | Three.js, canvas | Planned |
 
-Live demos will run on GitHub Pages under
-https://lochy2000.github.io/tiny-worlds/ once Pages is switched on for
-this repo, with each project at its own path, for example
-`projects/ink-tray/`, `projects/the-room/` and
-`projects/small-planet/`. Until then, run them
-locally. Every project works by opening its `index.html`.
+Live demos run on GitHub Pages at
+https://lochy2000.github.io/tiny-worlds/ with each project at its own
+path: [Ink Tray](https://lochy2000.github.io/tiny-worlds/projects/ink-tray/),
+[The Room](https://lochy2000.github.io/tiny-worlds/projects/the-room/)
+and [Small Planet](https://lochy2000.github.io/tiny-worlds/projects/small-planet/).
 
 ## Design rules
 
@@ -53,7 +52,7 @@ No build step and nothing to install. Open the file:
 open projects/ink-tray/index.html
 ```
 
-Or serve the repo root, which is how GitHub Pages will host it:
+Or serve the repo root, which is how GitHub Pages hosts it:
 
 ```sh
 python3 -m http.server 8000

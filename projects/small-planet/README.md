@@ -15,8 +15,10 @@ python3 -m http.server 8000
 # then visit http://localhost:8000/projects/small-planet/
 ```
 
-On GitHub Pages it works as-is once Pages is switched on. Three.js
-loads from a CDN, so it needs a network connection either way.
+It is live on GitHub Pages at
+https://lochy2000.github.io/tiny-worlds/projects/small-planet/
+Three.js loads from a CDN, so it needs a network connection either
+way.
 
 ## Controls
 
