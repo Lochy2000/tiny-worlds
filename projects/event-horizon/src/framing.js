@@ -13,7 +13,7 @@ export const FOV_DEG = 46;
 // Disc outer edge is DISC_OUTER scaled up a little as the hole grows.
 // Fit a bit more than that so there is sky round the disc and the
 // character at the left edge stays in frame.
-export const FIT_RADIUS = DISC_OUTER * 1.49; // about 12.8
+export const FIT_RADIUS = DISC_OUTER * 1.3; // about 13.3
 
 export function fitDistance(aspect, fovDeg = FOV_DEG, radius = FIT_RADIUS) {
   const tanV = Math.tan((fovDeg * Math.PI / 180) / 2);
@@ -27,7 +27,7 @@ export function fitDistance(aspect, fovDeg = FOV_DEG, radius = FIT_RADIUS) {
 export function discWidthFraction(aspect, fovDeg = FOV_DEG) {
   const tanV = Math.tan((fovDeg * Math.PI / 180) / 2);
   const dist = fitDistance(aspect, fovDeg);
-  const discRadius = DISC_OUTER * 1.15; // disc scale at starting mass
+  const discRadius = DISC_OUTER; // disc scale is 1 at starting mass
   return discRadius / (dist * tanV * aspect);
 }
 

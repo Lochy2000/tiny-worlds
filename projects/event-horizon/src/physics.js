@@ -2,7 +2,7 @@
 // No three.js, no DOM. The same integrator runs the real planets and the
 // predicted aim line, so the line shows where the planet will actually go.
 
-import { SOFTENING } from './config.js';
+import { SOFTENING, STEP } from './config.js';
 
 export const vec = (x = 0, y = 0, z = 0) => ({ x, y, z });
 export const clone = (v) => ({ x: v.x, y: v.y, z: v.z });
@@ -44,13 +44,13 @@ export function circularSpeed(r, mu) {
 
 // Run the same integrator ahead of time for the aim line. Stops at the
 // horizon or when the planet has clearly left.
-export function predictPath(pos, vel, mu, horizon, seconds = 22, dt = 1 / 120) {
+export function predictPath(pos, vel, mu, horizon, seconds = 22, dt = STEP) {
   const ghost = { pos: clone(pos), vel: clone(vel) };
   const points = [clone(pos)];
   const steps = Math.floor(seconds / dt);
   for (let i = 0; i < steps; i++) {
     stepBody(ghost, mu, dt);
-    if (i % 3 === 2) points.push(clone(ghost.pos));
+    if (i % 6 === 5) points.push(clone(ghost.pos));
     const r = length(ghost.pos);
     if (r < horizon || r > 110) break;
   }
@@ -58,11 +58,13 @@ export function predictPath(pos, vel, mu, horizon, seconds = 22, dt = 1 / 120) {
   return points;
 }
 
-// How stretched a planet looks near the hole: 1 far away, long and thin
-// at the horizon. Tidal force goes as 1/r^3, so the stretch follows it.
+// How stretched a planet looks near the hole. Capped hard at 1.32x and
+// only inside about 0.85 horizon radii of the horizon. The old version
+// reached 3.6x and swing-bys turned into carrots.
+export const MAX_STRETCH = 1.32;
 export function stretchAt(r, horizon) {
-  const t = Math.max(0, 1 - (r - horizon) / (horizon * 2.2));
-  return 1 + t * t * 2.6;
+  const t = Math.min(1, Math.max(0, 1 - (r - horizon) / (horizon * 0.85)));
+  return 1 + (MAX_STRETCH - 1) * t * t;
 }
 
 // Merge two planets. Momentum is conserved, volume adds up.

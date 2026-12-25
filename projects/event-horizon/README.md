@@ -12,12 +12,19 @@ Two planets are already in orbit when the page opens.
 
 ## Controls
 
-- Drag and release: throw a planet. Longer drag, faster throw.
+- Throw mode (the default): drag and release to throw a planet.
+  Longer drag, faster throw.
+- Look mode: drag to orbit right round the hole, with a bit of
+  inertia when you flick it. Tap Throw and Look above the planet
+  labels, or press L.
 - 1 to 4, or the labels at the bottom: rocky, ocean, ringed, moon.
-- Right-drag, or two fingers: orbit the camera.
-- Scroll or pinch: zoom.
+- Right-drag, or two fingers: orbit the camera in either mode.
+  Arrow keys orbit too.
+- Scroll, pinch, the Zoom - and + buttons, or the + and - keys:
+  zoom from the framed view right in close to the disc.
 - Space: pause. G: gravity weak, normal or strong. T: time speed.
-- C: clear planets. R: reset the hole. M: mute.
+- C: clear planets. R: reset the hole and ease the camera home.
+  M: mute.
 - Postcard button: save the view as a PNG.
 
 Counters at the top right track thrown, eaten, in orbit and the best
@@ -28,31 +35,46 @@ escape, a merge and feeding ten planets.
 
 Gravity is Newtonian, pulled toward one point, with a small softening
 length so the force stays finite near the centre. Planets move with a
-velocity Verlet integrator at a fixed 120 steps per second, so orbits
+velocity Verlet integrator at a fixed 240 steps per second, so orbits
 hold their shape and the feel does not change with frame rate. The aim
-line runs the same integrator ahead of time. Planets that meet merge
-and keep their combined momentum. Planets that cross the horizon are
-eaten: the hole grows a little, gravity rises with it, and the disc
-flares.
+line runs the same integrator at the same step. Planets that meet
+merge and keep their combined momentum. Planets that cross the
+horizon are eaten: the hole grows a little, gravity rises with it,
+and the disc flares.
 
-The disc is a shader on a flat ring. It is drawn as flat bands in
-cream, sand, ochre and brick, picked by step rather than blended, with
-coarse streak segments winding inward. An earlier version blended the
-colours with fine grain on top and read as blurry orange soup on a
-phone, with moire banding. The bright arcs over and under the hole are
-the far side of the disc bent by lensing, drawn as two ring segments
-that always face the camera. The starfield bends the same way in its
-vertex shader: stars near the rim are pushed outward. It is a graphic
-trick, not a ray tracer, and it reads well at this scale.
+The softening length is 0.08 and it matters. At the old 0.35 the
+softened force bent tight ellipses into flower shapes, about 5
+degrees of precession per orbit on a close pass, and planets
+stretched to 3.6 times their length swinging by. Now precession is
+under 0.2 degrees per orbit and stretch is capped at 1.32 times,
+only very close in. The harness measures both. Trails are sampled by
+distance travelled rather than time, so fast passes draw smooth
+curves instead of straight chords.
+
+The hole is one camera-facing shader, not separate meshes. Earlier
+versions drew a flat disc ring plus two arc segments, and they read
+as two rings with a dark gap where they should join. In one field
+they join: the far side of the disc bends over the top of the shadow
+and under the bottom, fading into the disc plane at both sides, and
+the near side crosses in front of the shadow. Streaks flow round the
+disc like brushed metal, inner material lapping the outer, one side
+brighter. The disc thins edge-on and rounds out as the camera orbits
+up. A second pass draws the warm glow with no depth write, so faint
+glow never hides a planet behind it. The main pass writes depth, so
+planets and trails behind the hole are cut by the shadow and ones in
+front draw over the disc. The starfield bends round the rim in its
+vertex shader. It is a graphic trick, not a ray tracer.
 
 The camera distance is fitted to the screen shape in `framing.js`.
 Portrait phones get a much longer distance than desktops, worked out
 from the horizontal field of view, so the whole disc and the character
 fit the width with sky to spare. The hole sits above the middle of the
-screen. Resizing or rotating refits round the current zoom, and Reset
-returns to the fitted view. Throw speed is scaled against the circular
-orbit speed where the planet starts, so a thumb drag of about half the
-start radius reaches orbit speed at any camera distance.
+screen. Zooming in eases the look target onto the hole itself, down
+to just outside the disc inner rim. Resizing or rotating refits round
+the current zoom, and Reset eases back to the fitted view. Throw
+speed is scaled against the circular orbit speed where the planet
+starts, so a thumb drag of about half the start radius reaches orbit
+speed at any camera distance.
 
 The character on the rock is holding on. His scarf streams toward the
 hole. He is fine.
@@ -62,9 +84,10 @@ hole. He is fine.
 No build step. `index.html` is a shell, `styles.css` holds the labels,
 and `src/` holds the modules. `config.js`, `physics.js` and `sim.js`
 are pure logic with no three.js, so `tests/harness.mjs` can check them
-in Node: orbit stability, prediction accuracy, eating, merging,
-achievements, frame-rate independence, camera fit at phone and desktop
-shapes, throw scaling. `framing.js` holds the camera fit maths.
+in Node: orbit stability, precession and energy drift on a tight
+pass, prediction accuracy, eating, merging, achievements, stretch
+cap, frame-rate independence, camera fit at phone and desktop shapes,
+throw scaling. `framing.js` holds the camera fit maths.
 `world.js` draws, `input.js`
 reads gestures, `audio.js` hums, `ui.js` labels, `main.js` wires it.
 
@@ -81,12 +104,16 @@ loads from a CDN, so it needs a network connection.
 
 ## Known limits
 
-- Phone framing and the disc look were reworked after a playtest on
-  25 Dec 2026 showed the scene cropped and the disc reading as soup.
-  The fit maths is checked in Node. The new look still needs a phone
-  playtest to confirm.
+- The disc went through three looks on 25 Dec 2026: blended bands
+  that read as soup on a phone, flat bands with separate arc rings,
+  then this continuous shader. The shader version was built and
+  screenshot-checked as a preview and approved from a phone before
+  being ported here. This repo copy has no browser render check in
+  the build environment, so the live page still wants eyes on it.
 - Throws happen in the plane facing the camera. You cannot throw a
   planet toward or away from you. Orbit the camera first instead.
-- The lensing is faked with geometry and a vertex shader. Stars bend,
-  the disc arcs are drawn, nothing is ray traced.
-- Planet trails are capped at 220 points each. Old trail fades out.
+- The lensing is one billboard shader. It always faces the camera
+  and rolls with the disc plane. Nothing is ray traced, and a planet
+  passing behind the faint outer disc is hidden by it, which is
+  roughly right but not exact.
+- Planet trails are capped at 340 points each. Old trail fades out.

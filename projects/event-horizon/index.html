@@ -18,7 +18,7 @@
 <div class="ui" id="topbar">
   <div>
     <div id="title">Event Horizon</div>
-    <div id="hint">Drag to throw. Two fingers orbit, pinch zooms.</div>
+    <div id="hint">Drag to throw. Tap Look to orbit the hole, pinch zooms right in.</div>
   </div>
   <div id="topright">
     <div id="counters"></div>
@@ -38,6 +38,18 @@
 </div>
 
 <div class="ui" id="caption"></div>
+
+<div class="ui" id="modebar">
+  <div id="modes">
+    <button type="button" id="throwBtn">Throw</button>
+    <button type="button" id="lookBtn">Look</button>
+  </div>
+  <div id="zoomctl">
+    <span>Zoom</span>
+    <button type="button" id="zoomOutBtn" aria-label="Zoom out">-</button>
+    <button type="button" id="zoomInBtn" aria-label="Zoom in">+</button>
+  </div>
+</div>
 
 <div class="ui" id="types">
   <button type="button" data-type="rocky"></button>

@@ -43,12 +43,33 @@ body {
   #topright .linkrow { display: inline-flex; margin-left: 16px; }
 }
 #caption {
-  left: 16px; bottom: calc(76px + env(safe-area-inset-bottom));
+  left: 16px; bottom: calc(124px + env(safe-area-inset-bottom));
   font-family: "IBM Plex Mono", monospace; font-size: 13px;
   max-width: 78vw; pointer-events: none;
   background: rgba(18, 24, 38, 0.72); padding: 4px 8px; margin-left: -8px;
   transition: opacity 0.6s ease;
 }
+/* Throw/Look toggle and zoom buttons, a plain strip above the
+   planet types. Same flat dark treatment, hairline top edge. */
+#modebar {
+  left: 0; right: 0;
+  bottom: calc(52px + env(safe-area-inset-bottom));
+  display: flex; justify-content: space-between; align-items: center;
+  white-space: nowrap;
+  background: rgba(18, 24, 38, 0.82);
+  border-top: 1px solid rgba(243, 239, 230, 0.28);
+  font-family: "IBM Plex Mono", monospace;
+}
+#modebar button {
+  font: inherit; font-size: 15px; color: inherit; background: none;
+  border: none; cursor: pointer; padding: 8px 14px; min-height: 48px;
+  opacity: 0.62; touch-action: manipulation;
+}
+#modebar button.active { opacity: 1; box-shadow: inset 0 -3px 0 var(--brick); }
+#zoomctl { display: flex; align-items: center; padding-right: 6px; }
+#zoomctl span { font-size: 12px; opacity: 0.62; margin-right: 2px; }
+#zoomctl button { font-size: 19px; padding: 8px 13px; opacity: 0.9; }
+
 /* Planet types sit on a flat dark strip with a hairline top edge, so
    they stay readable wherever the disc is behind them. */
 #types {
@@ -79,7 +100,8 @@ body {
   #moreBtn { display: inline-flex; }
   #secondary { display: none; }
   #secondary.open { display: flex; }
-  #caption { bottom: calc(70px + env(safe-area-inset-bottom)); font-size: 12px; }
+  #caption { bottom: calc(118px + env(safe-area-inset-bottom)); font-size: 12px; }
+  #modebar button { font-size: 14px; min-height: 48px; }
   #types button { font-size: 14px; padding: 8px 6px; min-height: 52px; }
   #types button .key { display: none; }
 }

@@ -72,19 +72,25 @@ Write down what is off, fix it, then tick.
 
 - [ ] Drag and release to throw, mouse and touch. The dashed path
       matches where the planet actually goes.
-- [ ] Orbits hold. Slingshot round the hole feels fast.
+- [ ] Orbits hold as clean ellipses, no flower shapes on tight
+      passes. Slingshot round the hole feels fast, and the planet
+      does not stretch into a carrot.
 - [ ] Planet types 1 to 4. Ringed planet reads as ringed.
-- [ ] Planets stretch as they fall in. Eating flares the disc and
-      the hole grows.
+- [ ] Eating flares the disc and the hole grows.
 - [ ] Collisions merge. Counters and captions fire when they should.
-- [ ] Disc, lensing arcs and bent stars look designed, not soup.
-      Reworked 25 Dec 2026 after a phone playtest: flat bands, no
-      blended gradient, no fine grain. Needs eyes on a phone again.
+- [ ] Disc and arcs read as one connected shape, merging at the
+      sides with no dark gap bands. Streaks flow, shadow stays clean
+      black, bent stars round the rim. Continuous shader ported
+      25 Dec 2026 after the preview was approved from a phone. The
+      repo copy itself has not had a browser render check.
+- [ ] Look mode: one finger orbits right round the hole, flick
+      inertia feels right, disc thins edge-on and rounds out from
+      above. Zoom right in close, then Reset eases home.
 - [ ] Portrait phone: whole disc fits the width, hole above the
-      middle, labels compact, planet types readable on their strip.
-      Camera fit checked in the harness, look not yet confirmed.
-- [ ] Character on the rock: hat, backpack, scarf streaming in.
-      Moved into the portrait frame in the same fix.
+      middle, counters and controls clear of the right edge, planet
+      types readable on their strip.
+- [ ] Character on the rock: hat, backpack, scarf streaming in,
+      inside the portrait frame.
 - [ ] Gravity and time speed toggles. Pause, clear, reset, mute.
 - [ ] Postcard saves the view as a PNG.
 

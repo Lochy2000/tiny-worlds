@@ -1,7 +1,7 @@
 // harness.mjs: checks the pure logic in Node. Run: node tests/harness.mjs
-import { MU, HORIZON, CHARACTER_POS } from '../src/config.js';
+import { MU, HORIZON, CHARACTER_POS, SOFTENING, STEP } from '../src/config.js';
 import { fitDistance, discWidthFraction, targetYFor, FOV_DEG } from '../src/framing.js';
-import { vec, length, stepBody, energy, circularSpeed, predictPath, mergeBodies, stretchAt, aimSpeed } from '../src/physics.js';
+import { vec, length, stepBody, energy, circularSpeed, predictPath, mergeBodies, stretchAt, aimSpeed, MAX_STRETCH } from '../src/physics.js';
 import { createSim, throwPlanet, stepSim, muOf, horizonOf, inOrbitCount } from '../src/sim.js';
 
 let passed = 0, failed = 0;
@@ -17,9 +17,9 @@ function check(name, ok, detail = '') {
   const period = 2 * Math.PI * r / v;
   const e0 = energy(body, MU);
   let minR = r, maxR = r;
-  const steps = Math.floor(period * 12 / (1 / 120));
+  const steps = Math.floor(period * 12 / STEP);
   for (let i = 0; i < steps; i++) {
-    stepBody(body, MU, 1 / 120);
+    stepBody(body, MU, STEP);
     const rr = length(body.pos);
     minR = Math.min(minR, rr); maxR = Math.max(maxR, rr);
   }
@@ -32,9 +32,9 @@ function check(name, ok, detail = '') {
 // 2. Predicted path matches the real path.
 {
   const pos = vec(-16, 0, 0), vel = vec(0.8, 0.5, 3.9);
-  const predicted = predictPath(pos, vel, MU, HORIZON, 12, 1 / 120);
+  const predicted = predictPath(pos, vel, MU, HORIZON, 12);
   const body = { pos: { ...pos }, vel: { ...vel } };
-  for (let i = 0; i < 12 * 120; i++) stepBody(body, MU, 1 / 120);
+  for (let i = 0; i < 12 / STEP; i++) stepBody(body, MU, STEP);
   const end = predicted[predicted.length - 1];
   const gap = length(vec(end.x - body.pos.x, end.y - body.pos.y, end.z - body.pos.z));
   check('prediction matches actual after 12s', gap < 0.05, `gap ${gap.toFixed(4)}`);
@@ -111,11 +111,71 @@ function check(name, ok, detail = '') {
     `eaten ${sim.eaten}, horizon ${horizonOf(sim).toFixed(2)}`);
 }
 
-// 8. Stretch grows near the horizon, 1 far away.
+// 8. Stretch is capped. The old 3.6x turned swing-bys into carrots.
 {
   check('no stretch far away', stretchAt(30, HORIZON) === 1);
-  check('strong stretch at horizon', stretchAt(HORIZON, HORIZON) > 3,
+  check('no stretch outside 0.85 horizon radii',
+    stretchAt(HORIZON * 1.86, HORIZON) === 1,
+    `x${stretchAt(HORIZON * 1.86, HORIZON).toFixed(3)} at r ${(HORIZON * 1.86).toFixed(2)}`);
+  check('stretch capped at horizon',
+    Math.abs(stretchAt(HORIZON, HORIZON) - MAX_STRETCH) < 1e-9 && MAX_STRETCH <= 1.32,
     `x${stretchAt(HORIZON, HORIZON).toFixed(2)}`);
+  let maxSeen = 0;
+  for (let r = HORIZON; r < 30; r += 0.05) maxSeen = Math.max(maxSeen, stretchAt(r, HORIZON));
+  check('stretch never exceeds cap', maxSeen <= MAX_STRETCH + 1e-9, `max x${maxSeen.toFixed(3)}`);
+}
+
+// 8b. Tight eccentric orbits stay clean ellipses. Softening 0.35 at
+// 1/120 precessed about 5.4 degrees per orbit on this pass and
+// drifted 6% in energy. Softening 0.08 at 1/240 should be under
+// half a degree and well under 1%.
+{
+  check('softening and step are the tuned values', SOFTENING === 0.08 && STEP === 1 / 240,
+    `softening ${SOFTENING}, step 1/${Math.round(1 / STEP)}`);
+  const e = 0.7, rp = 2.5;
+  const a = rp / (1 - e), ra = a * (1 + e);
+  const vApo = Math.sqrt(MU * (2 / ra - 1 / a));
+  const body = { pos: vec(ra, 0, 0), vel: vec(0, 0, vApo) };
+  const e0 = energy(body, MU);
+  const period = 2 * Math.PI * Math.sqrt(a ** 3 / MU);
+  let prevPos = { ...body.pos };
+  let prevRadialVel = -1;
+  const periAngles = [];
+  let minR = ra;
+  const totalSteps = Math.floor(period * 6.5 / STEP);
+  for (let i = 0; i < totalSteps; i++) {
+    prevPos = { ...body.pos };
+    const r0 = length(body.pos);
+    prevRadialVel = (body.pos.x * body.vel.x + body.pos.z * body.vel.z) / r0;
+    stepBody(body, MU, STEP);
+    const r = length(body.pos);
+    minR = Math.min(minR, r);
+    const radialVel = (body.pos.x * body.vel.x + body.pos.z * body.vel.z) / r;
+    // Periapsis is where radial velocity crosses zero. Interpolate
+    // the position at the crossing: at periapsis speed one step is
+    // over a degree of angle, so picking the nearest step would
+    // quantise the measurement and hide the real precession.
+    if (prevRadialVel < 0 && radialVel >= 0 && r < 4) {
+      const f = prevRadialVel / (prevRadialVel - radialVel);
+      const px = prevPos.x + (body.pos.x - prevPos.x) * f;
+      const pz = prevPos.z + (body.pos.z - prevPos.z) * f;
+      periAngles.push(Math.atan2(pz, px));
+    }
+  }
+  const drift = Math.abs(energy(body, MU) - e0) / Math.abs(e0);
+  let maxPrecess = 0;
+  for (let i = 1; i < periAngles.length; i++) {
+    let d = Math.abs(periAngles[i] - periAngles[i - 1]) % (Math.PI * 2);
+    if (d > Math.PI) d = Math.PI * 2 - d;
+    maxPrecess = Math.max(maxPrecess, d * 180 / Math.PI);
+  }
+  check('tight pass reaches periapsis, not eaten', minR > HORIZON && minR < 2.7,
+    `minR ${minR.toFixed(2)}, ${periAngles.length} periapsis passes`);
+  check('precession under half a degree per orbit',
+    periAngles.length >= 5 && maxPrecess < 0.5,
+    `max ${maxPrecess.toFixed(3)} deg/orbit over ${periAngles.length - 1} orbits`);
+  check('energy drift small on tight pass', drift < 0.01,
+    `drift ${(drift * 100).toFixed(3)}% over 6 orbits`);
 }
 
 // 9. Frame-rate independence: same throw at 30fps and 144fps.
@@ -155,11 +215,11 @@ function check(name, ok, detail = '') {
   check('portrait camera pulls back', fitDistance(0.46) > fitDistance(1.78) * 1.8,
     `${fitDistance(0.46).toFixed(1)} vs ${fitDistance(1.78).toFixed(1)}`);
 
-  // Project a point the way the camera does: yaw 0.35, pitch 0.42,
+  // Project a point the way the camera does: yaw 0.35, pitch 0.26,
   // looking at (0, targetY, 0). NDC inside +-1 is on screen.
   function project(aspect, point) {
     const dist = fitDistance(aspect), ty = targetYFor(aspect);
-    const yaw = 0.35, pitch = 0.42, cp = Math.cos(pitch);
+    const yaw = 0.35, pitch = 0.26, cp = Math.cos(pitch);
     const cam = [dist * cp * Math.sin(yaw), ty + dist * Math.sin(pitch), dist * cp * Math.cos(yaw)];
     const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
     const norm = (a) => { const l = Math.hypot(...a); return a.map((v) => v / l); };

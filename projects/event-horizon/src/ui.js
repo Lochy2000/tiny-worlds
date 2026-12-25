@@ -41,6 +41,21 @@ export function createUi(callbacks) {
     moreBtn.textContent = open ? 'Less' : 'More';
   });
 
+  const hint = el('hint');
+  const throwBtn = el('throwBtn');
+  const lookBtn = el('lookBtn');
+  function setMode(mode) {
+    throwBtn.classList.toggle('active', mode === 'throw');
+    lookBtn.classList.toggle('active', mode === 'look');
+    hint.textContent = mode === 'look'
+      ? 'Drag to look around the hole. Pinch or scroll to zoom in close.'
+      : 'Drag to throw. Tap Look to orbit the hole, pinch zooms right in.';
+  }
+  throwBtn.addEventListener('click', () => callbacks.onMode('throw'));
+  lookBtn.addEventListener('click', () => callbacks.onMode('look'));
+  el('zoomInBtn').addEventListener('click', () => callbacks.onZoomStep(0.72));
+  el('zoomOutBtn').addEventListener('click', () => callbacks.onZoomStep(1.39));
+
   el('pauseBtn').addEventListener('click', callbacks.onPause);
   el('gravityBtn').addEventListener('click', callbacks.onGravity);
   el('timeBtn').addEventListener('click', callbacks.onTime);
@@ -52,5 +67,5 @@ export function createUi(callbacks) {
     soundBtn.textContent = callbacks.onSound() ? 'Sound off' : 'Sound on';
   });
 
-  return { showCaption, update, setType };
+  return { showCaption, update, setType, setMode };
 }

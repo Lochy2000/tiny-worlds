@@ -2,12 +2,15 @@
 // Pure data, no three.js, so the logic modules can be tested in Node.
 
 export const MU = 260;            // gravitational parameter of the hole
-export const SOFTENING = 0.35;    // stops gravity blowing up at the centre
+// Small on purpose. At 0.35 the softened force bent tight ellipses
+// into flower shapes, about 5 degrees of precession per orbit.
+// At 0.08 it is under half a degree. The harness measures both.
+export const SOFTENING = 0.08;
 export const HORIZON = 2.2;       // event horizon radius at starting mass
-export const DISC_INNER = 3.1;
-export const DISC_OUTER = 8.6;
+export const DISC_INNER = 2.6;    // close to the shadow, so disc and arcs merge at the sides
+export const DISC_OUTER = 10.2;
 export const ESCAPE_R = 95;       // past this a planet has left for good
-export const STEP = 1 / 120;      // fixed physics step, seconds
+export const STEP = 1 / 240;      // fixed physics step, seconds
 export const MAX_PLANETS = 40;
 
 export const GRAVITY_MODES = [

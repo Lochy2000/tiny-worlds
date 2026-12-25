@@ -1,5 +1,6 @@
-// input.js: pointer handling. One finger or left mouse drags to throw.
-// Right mouse, or two fingers, orbit the camera. Pinch and wheel zoom.
+// input.js: pointer handling. In Throw mode one finger or left mouse
+// drags to throw. In Look mode one finger orbits the hole. Right
+// mouse, or two fingers, orbit in either mode. Pinch and wheel zoom.
 // It reports gestures; main.js decides what they mean in world space.
 
 export function attachInput(canvas, handlers) {
@@ -17,10 +18,12 @@ export function attachInput(canvas, handlers) {
     if (pointers.size === 2) {
       if (mode === 'aim') handlers.onAimCancel();
       mode = 'orbit';
+      handlers.onOrbitStart();
       const [a, b] = [...pointers.values()];
       pinchDist = Math.hypot(a.x - b.x, a.y - b.y);
-    } else if (e.button === 2 || e.button === 1) {
+    } else if (e.button === 2 || e.button === 1 || handlers.isLook()) {
       mode = 'orbit';
+      handlers.onOrbitStart();
     } else {
       mode = 'aim';
       handlers.onAimStart(e.clientX, e.clientY);
@@ -53,6 +56,7 @@ export function attachInput(canvas, handlers) {
     pointers.delete(e.pointerId);
     if (pointers.size === 0) {
       if (wasAim) handlers.onAimEnd(e.clientX, e.clientY);
+      if (mode === 'orbit') handlers.onOrbitEnd();
       mode = null;
     } else if (pointers.size === 1 && mode === 'orbit') {
       // One finger left after a pinch. End the gesture rather than

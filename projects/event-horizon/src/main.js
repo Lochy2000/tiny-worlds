@@ -15,13 +15,30 @@ const canvas = document.getElementById('scene');
 
 // Camera on a sphere round the hole. Distance is fitted to the
 // aspect ratio (see framing.js) so the disc fits a portrait phone
-// as well as a desktop. zoomFactor is how far the user has zoomed
-// from that fit, so a resize or rotation refits round their zoom.
-const cam = { yaw: 0.35, pitch: 0.42, dist: 36, fit: 36, zoom: 1, targetY: -1.2 };
+// as well as a desktop. zoom is how far the user has zoomed from
+// that fit, so a resize or rotation refits round their zoom. Zoom
+// eases toward goalZoom, and can go right in close: MIN_DIST sits
+// just outside the disc inner rim. As it closes in, the look target
+// eases from below the hole onto the hole itself.
+const MIN_DIST = 5.8;
+const HOME = { yaw: 0.35, pitch: 0.26 };
+const cam = {
+  yaw: HOME.yaw, pitch: HOME.pitch, dist: 36, fit: 36,
+  zoom: 1, goalZoom: 1, targetY: -1.2,
+  yawVel: 0, pitchVel: 0, resetting: false
+};
 function refit(aspect) {
   cam.fit = fitDistance(aspect);
   cam.targetY = targetYFor(aspect);
   cam.dist = cam.fit * cam.zoom;
+}
+function clampZoom() {
+  cam.goalZoom = Math.min(2.2, Math.max(MIN_DIST / cam.fit, cam.goalZoom));
+}
+function zoomBy(factor) {
+  cam.goalZoom *= factor;
+  clampZoom();
+  cam.resetting = false;
 }
 const world = createWorld(canvas, refit);
 const sim = createSim();
@@ -29,27 +46,59 @@ const audio = createAudio();
 
 const state = {
   type: 'rocky',
+  mode: 'throw',
   paused: false,
   timeIndex: 1,
   get timeScale() { return TIME_MODES[this.timeIndex]; }
 };
 
 function placeCamera() {
+  // Target eases onto the hole as the camera closes in. At the
+  // framed view it sits below the hole, so the hole is above the
+  // middle of the screen and the labels sit on sky.
+  const close = Math.min(1, Math.max(0, (cam.zoom - 0.16) / 0.55));
+  const ty = cam.targetY * close;
   const cp = Math.cos(cam.pitch);
   world.camera.position.set(
     cam.dist * cp * Math.sin(cam.yaw),
-    cam.targetY + cam.dist * Math.sin(cam.pitch),
+    ty + cam.dist * Math.sin(cam.pitch),
     cam.dist * cp * Math.cos(cam.yaw)
   );
-  // Looking below the hole puts it above the middle of the screen.
-  world.camera.lookAt(0, cam.targetY, 0);
+  world.camera.lookAt(0, ty, 0);
 }
 
+// Reset eases back to the framed view instead of snapping.
 function resetCamera() {
-  cam.yaw = 0.35;
-  cam.pitch = 0.42;
-  cam.zoom = 1;
-  refit(window.innerWidth / window.innerHeight);
+  cam.resetting = true;
+  cam.goalZoom = 1;
+  cam.yawVel = 0;
+  cam.pitchVel = 0;
+}
+
+function updateCamera(dt) {
+  if (cam.resetting) {
+    const k = 1 - Math.exp(-dt * 3.2);
+    // Shortest way round for yaw.
+    let dyaw = (HOME.yaw - cam.yaw) % (Math.PI * 2);
+    if (dyaw > Math.PI) dyaw -= Math.PI * 2;
+    if (dyaw < -Math.PI) dyaw += Math.PI * 2;
+    cam.yaw += dyaw * k;
+    cam.pitch += (HOME.pitch - cam.pitch) * k;
+    if (Math.abs(dyaw) < 0.002 && Math.abs(HOME.pitch - cam.pitch) < 0.002
+        && Math.abs(cam.zoom - 1) < 0.004) cam.resetting = false;
+  } else if (cam.yawVel || cam.pitchVel) {
+    // Look-mode inertia: keep drifting, decay fast.
+    cam.yaw += cam.yawVel * dt;
+    cam.pitch = Math.min(1.35, Math.max(-1.35, cam.pitch + cam.pitchVel * dt));
+    const decay = Math.exp(-dt * 3.5);
+    cam.yawVel *= decay;
+    cam.pitchVel *= decay;
+    if (Math.abs(cam.yawVel) < 0.001) cam.yawVel = 0;
+    if (Math.abs(cam.pitchVel) < 0.001) cam.pitchVel = 0;
+  }
+  const kz = 1 - Math.exp(-dt * 7);
+  cam.zoom += (cam.goalZoom - cam.zoom) * kz;
+  cam.dist = cam.fit * cam.zoom;
 }
 
 // Screen point to a point on the plane through the hole facing the camera.
@@ -92,8 +141,11 @@ const ui = createUi({
   onClear: () => clearPlanets(sim),
   onReset: () => { resetSim(sim); resetCamera(); },
   onPostcard: () => postcard(),
-  onSound: () => { audio.ensure(); return audio.toggleMute(); }
+  onSound: () => { audio.ensure(); return audio.toggleMute(); },
+  onMode: (mode) => { state.mode = mode; ui.setMode(mode); audio.ensure(); },
+  onZoomStep: (factor) => zoomBy(factor)
 });
+ui.setMode(state.mode);
 ui.setType(state.type);
 ui.showCaption('Drag anywhere to throw a planet. The dashed line is its path.');
 
@@ -117,6 +169,7 @@ function postcard() {
 }
 
 attachInput(canvas, {
+  isLook: () => state.mode === 'look',
   onFirstTouch: () => audio.ensure(),
   onAimStart: (x, y) => {
     aimStart = screenToPlane(x, y);
@@ -142,14 +195,21 @@ attachInput(canvas, {
     world.clearAim();
   },
   onAimCancel: () => { aimStart = null; world.clearAim(); },
+  onOrbitStart: () => { cam.yawVel = 0; cam.pitchVel = 0; cam.resetting = false; },
   onOrbit: (dx, dy) => {
     cam.yaw -= dx * 0.005;
     cam.pitch = Math.min(1.35, Math.max(-1.35, cam.pitch + dy * 0.005));
+    // Remember the flick for inertia. Smoothed so one jittery
+    // move event does not fling the camera.
+    cam.yawVel = cam.yawVel * 0.7 + (-dx * 0.005 * 60) * 0.3;
+    cam.pitchVel = cam.pitchVel * 0.7 + (dy * 0.005 * 60) * 0.3;
   },
-  onZoom: (factor) => {
-    cam.zoom = Math.min(2.2, Math.max(0.35, cam.zoom * factor));
-    cam.dist = cam.fit * cam.zoom;
-  }
+  onOrbitEnd: () => {
+    // Inertia only from a real flick, not a slow drag let go.
+    if (Math.abs(cam.yawVel) < 0.25) cam.yawVel = 0;
+    if (Math.abs(cam.pitchVel) < 0.25) cam.pitchVel = 0;
+  },
+  onZoom: (factor) => zoomBy(factor)
 });
 
 window.addEventListener('keydown', (e) => {
@@ -164,6 +224,20 @@ window.addEventListener('keydown', (e) => {
   else if (key === 'g') cycleGravity();
   else if (key === 't') cycleTime();
   else if (key === 'm') audio.toggleMute();
+  else if (key === 'l') {
+    state.mode = state.mode === 'look' ? 'throw' : 'look';
+    ui.setMode(state.mode);
+  }
+  else if (key === '+' || key === '=') zoomBy(0.78);
+  else if (key === '-' || key === '_') zoomBy(1.28);
+  else if (e.key.startsWith('Arrow')) {
+    e.preventDefault();
+    cam.resetting = false;
+    if (e.key === 'ArrowLeft') cam.yaw += 0.14;
+    if (e.key === 'ArrowRight') cam.yaw -= 0.14;
+    if (e.key === 'ArrowUp') cam.pitch = Math.min(1.35, cam.pitch + 0.1);
+    if (e.key === 'ArrowDown') cam.pitch = Math.max(-1.35, cam.pitch - 0.1);
+  }
 });
 
 // Two planets already in orbit, so the scene is alive on arrival.
@@ -194,6 +268,7 @@ function frame(now) {
     : Math.min(1, Math.max(0, 1 - (nearest - horizonOf(sim)) / 16));
   audio.setNearness(nearness);
 
+  updateCamera(dt);
   placeCamera();
   world.syncPlanets(sim, state.paused ? 0 : dt);
   world.update(sim, dt);
