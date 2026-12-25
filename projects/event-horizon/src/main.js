@@ -3,7 +3,8 @@
 
 import * as THREE from 'three';
 import { TYPE_KEYS, TIME_MODES, GRAVITY_MODES } from './config.js';
-import { vec, length, predictPath } from './physics.js';
+import { vec, length, predictPath, aimSpeed } from './physics.js';
+import { fitDistance, targetYFor } from './framing.js';
 import { createSim, throwPlanet, stepSim, muOf, horizonOf, clearPlanets, resetSim } from './sim.js';
 import { createWorld } from './world.js';
 import { attachInput } from './input.js';
@@ -11,7 +12,18 @@ import { createAudio } from './audio.js';
 import { createUi } from './ui.js';
 
 const canvas = document.getElementById('scene');
-const world = createWorld(canvas);
+
+// Camera on a sphere round the hole. Distance is fitted to the
+// aspect ratio (see framing.js) so the disc fits a portrait phone
+// as well as a desktop. zoomFactor is how far the user has zoomed
+// from that fit, so a resize or rotation refits round their zoom.
+const cam = { yaw: 0.35, pitch: 0.42, dist: 36, fit: 36, zoom: 1, targetY: -1.2 };
+function refit(aspect) {
+  cam.fit = fitDistance(aspect);
+  cam.targetY = targetYFor(aspect);
+  cam.dist = cam.fit * cam.zoom;
+}
+const world = createWorld(canvas, refit);
 const sim = createSim();
 const audio = createAudio();
 
@@ -22,16 +34,22 @@ const state = {
   get timeScale() { return TIME_MODES[this.timeIndex]; }
 };
 
-// Camera on a sphere round the hole.
-const cam = { yaw: 0.35, pitch: 0.42, dist: 36 };
 function placeCamera() {
   const cp = Math.cos(cam.pitch);
   world.camera.position.set(
     cam.dist * cp * Math.sin(cam.yaw),
-    cam.dist * Math.sin(cam.pitch),
+    cam.targetY + cam.dist * Math.sin(cam.pitch),
     cam.dist * cp * Math.cos(cam.yaw)
   );
-  world.camera.lookAt(0, 0, 0);
+  // Looking below the hole puts it above the middle of the screen.
+  world.camera.lookAt(0, cam.targetY, 0);
+}
+
+function resetCamera() {
+  cam.yaw = 0.35;
+  cam.pitch = 0.42;
+  cam.zoom = 1;
+  refit(window.innerWidth / window.innerHeight);
 }
 
 // Screen point to a point on the plane through the hole facing the camera.
@@ -53,7 +71,7 @@ function screenToPlane(x, y) {
 let aimStart = null;
 function aimVelocity(current) {
   const drag = vec(current.x - aimStart.x, current.y - aimStart.y, current.z - aimStart.z);
-  const speed = Math.min(length(drag) * 0.62, 11);
+  const speed = aimSpeed(length(drag), length(aimStart), muOf(sim));
   if (length(drag) < 0.001) return vec();
   const s = speed / length(drag);
   return vec(drag.x * s, drag.y * s, drag.z * s);
@@ -72,7 +90,7 @@ const ui = createUi({
   onGravity: () => cycleGravity(),
   onTime: () => cycleTime(),
   onClear: () => clearPlanets(sim),
-  onReset: () => resetSim(sim),
+  onReset: () => { resetSim(sim); resetCamera(); },
   onPostcard: () => postcard(),
   onSound: () => { audio.ensure(); return audio.toggleMute(); }
 });
@@ -129,7 +147,8 @@ attachInput(canvas, {
     cam.pitch = Math.min(1.35, Math.max(-1.35, cam.pitch + dy * 0.005));
   },
   onZoom: (factor) => {
-    cam.dist = Math.min(80, Math.max(13, cam.dist * factor));
+    cam.zoom = Math.min(2.2, Math.max(0.35, cam.zoom * factor));
+    cam.dist = cam.fit * cam.zoom;
   }
 });
 
@@ -140,7 +159,7 @@ window.addEventListener('keydown', (e) => {
     state.type = TYPE_KEYS[Number(key) - 1];
     ui.setType(state.type);
   } else if (e.code === 'Space') { state.paused = !state.paused; e.preventDefault(); }
-  else if (key === 'r') resetSim(sim);
+  else if (key === 'r') { resetSim(sim); resetCamera(); }
   else if (key === 'c') clearPlanets(sim);
   else if (key === 'g') cycleGravity();
   else if (key === 't') cycleTime();

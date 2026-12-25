@@ -2,7 +2,8 @@
 // the character on his rock, flashes. Reads the sim, never changes it.
 
 import * as THREE from 'three';
-import { COL, TYPES, DISC_INNER, DISC_OUTER } from './config.js';
+import { COL, TYPES, DISC_INNER, DISC_OUTER, CHARACTER_POS, CHARACTER_SCALE } from './config.js';
+import { FOV_DEG } from './framing.js';
 import { stretchAt } from './physics.js';
 import { horizonOf } from './sim.js';
 
@@ -20,30 +21,46 @@ uniform float uTime;
 uniform float uFlare;
 uniform float uInner;
 uniform float uOuter;
+
+// Flat bands, picked by step, not blended. The first version mixed
+// cream into ochre into brick with fine grain on top and read as
+// blurry orange soup with moire banding on a phone. Discrete bands
+// in muted colours read as a drawn disc instead.
+vec3 bandColour(float t) {
+  vec3 c = vec3(0.361, 0.204, 0.157);        // dark brick, outer edge
+  c = mix(c, vec3(0.549, 0.267, 0.200), step(t, 0.78));
+  c = mix(c, vec3(0.690, 0.478, 0.180), step(t, 0.58));  // muted ochre
+  c = mix(c, vec3(0.788, 0.659, 0.416), step(t, 0.38));  // sand
+  c = mix(c, vec3(0.910, 0.859, 0.761), step(t, 0.18));  // cream, inner
+  return c;
+}
+
 void main() {
   float r = length(vPos);
   float ang = atan(vPos.y, vPos.x);
   float t = (r - uInner) / (uOuter - uInner);
   if (t < 0.0 || t > 1.0) discard;
-  // Bands of material winding in. Inner material orbits faster, so the
-  // swirl term depends on radius: that shear is what reads as a disc.
-  float swirl = ang + uTime * (2.6 / max(r, 0.6)) + sin(r * 5.0) * 0.35;
-  float bands = 0.55 + 0.45 * sin(swirl * 3.0 + r * 7.0);
-  float grain = 0.85 + 0.15 * sin(swirl * 23.0 - r * 31.0);
-  vec3 hot = vec3(0.976, 0.937, 0.902);   // cream, inner edge
-  vec3 ochre = vec3(0.788, 0.541, 0.106);
-  vec3 brick = vec3(0.651, 0.227, 0.165);
-  vec3 col = mix(hot, ochre, smoothstep(0.0, 0.45, t));
-  col = mix(col, brick, smoothstep(0.45, 1.0, t));
-  // Doppler-ish: the side turning toward us is brighter.
-  float doppler = 0.72 + 0.5 * (0.5 + 0.5 * cos(ang));
-  col *= bands * grain * doppler * (1.0 + uFlare * 0.9);
-  float alpha = smoothstep(0.0, 0.08, t) * (1.0 - smoothstep(0.72, 1.0, t));
-  gl_FragColor = vec4(col, alpha * 0.96);
+  // Eight radial bands. Material winds in, faster near the middle,
+  // so the streak phase shears with radius. Streaks are coarse
+  // segments with a flat brightness each, wide enough that a phone
+  // screen does not turn them into moire.
+  float band = floor(t * 8.0) / 8.0;
+  float streakPhase = ang * 3.0 + uTime * (1.5 / max(r, 0.6)) + band * 9.0;
+  float seg = floor(streakPhase * 4.0);
+  float hash = fract(sin(seg * 12.9898 + band * 78.233) * 43758.5453);
+  float streak = 0.9 + hash * 0.16;
+  vec3 col = bandColour(band + 0.0625) * streak;
+  // The side turning toward us is a little brighter. Kept subtle:
+  // the strong version was half the soup.
+  float doppler = 0.9 + 0.18 * (0.5 + 0.5 * cos(ang));
+  col *= doppler * (1.0 + uFlare * 0.55);
+  float alpha = smoothstep(0.0, 0.03, t) * (1.0 - smoothstep(0.9, 1.0, t));
+  gl_FragColor = vec4(col, alpha * 0.97);
 }`;
 
 const STAR_VERT = `
 attribute float aSize;
+uniform float uPixelRatio;
 attribute vec3 aColour;
 varying vec3 vColour;
 void main() {
@@ -59,7 +76,7 @@ void main() {
   float pl = length(perp);
   if (pl > 0.0001) pos += (perp / pl) * bend;
   vec4 mv = modelViewMatrix * vec4(pos, 1.0);
-  gl_PointSize = aSize;
+  gl_PointSize = aSize * uPixelRatio;
   gl_Position = projectionMatrix * mv;
 }`;
 
@@ -73,7 +90,7 @@ void main() {
 }`;
 
 function makeStars() {
-  const count = 1100;
+  const count = 1700;
   const pos = new Float32Array(count * 3);
   const col = new Float32Array(count * 3);
   const size = new Float32Array(count);
@@ -87,9 +104,9 @@ function makeStars() {
     const s = Math.sqrt(1 - u * u), r = 150;
     pos.set([r * s * Math.cos(a), r * u, r * s * Math.sin(a)], i * 3);
     const c = palette[Math.floor(rand() * palette.length)].clone();
-    c.multiplyScalar(0.45 + rand() * 0.55);
+    c.multiplyScalar(0.7 + rand() * 0.5);
     col.set([c.r, c.g, c.b], i * 3);
-    size[i] = rand() < 0.06 ? 3 : (rand() < 0.35 ? 2 : 1.3);
+    size[i] = rand() < 0.08 ? 3.2 : (rand() < 0.4 ? 2.2 : 1.5);
   }
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
@@ -97,6 +114,7 @@ function makeStars() {
   geo.setAttribute('aSize', new THREE.BufferAttribute(size, 1));
   const mat = new THREE.ShaderMaterial({
     vertexShader: STAR_VERT, fragmentShader: STAR_FRAG,
+    uniforms: { uPixelRatio: { value: Math.min(window.devicePixelRatio, 2) } },
     depthWrite: false, transparent: false
   });
   return new THREE.Points(geo, mat);
@@ -229,12 +247,12 @@ function buildCharacter() {
   return g;
 }
 
-export function createWorld(canvas) {
+export function createWorld(canvas, onResize = () => {}) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(COL.sky);
-  const camera = new THREE.PerspectiveCamera(46, 1, 0.1, 400);
+  const camera = new THREE.PerspectiveCamera(FOV_DEG, 1, 0.1, 500);
 
   scene.add(new THREE.AmbientLight(0x8FA3BF, 0.85));
   const sun = new THREE.DirectionalLight(0xF3EFE6, 1.6);
@@ -265,15 +283,15 @@ export function createWorld(canvas) {
   const billboard = new THREE.Group();
   scene.add(billboard);
   const photonRing = new THREE.Mesh(
-    new THREE.TorusGeometry(1.07, 0.022, 8, 90),
+    new THREE.TorusGeometry(1.06, 0.013, 8, 90),
     new THREE.MeshBasicMaterial({ color: COL.paper })
   );
   billboard.add(photonRing);
   const arcMat = discMaterial(0, 1);
   arcMat.uniforms.uInner.value = 1.12;
-  arcMat.uniforms.uOuter.value = 1.55;
-  const arcTop = new THREE.Mesh(new THREE.RingGeometry(1.12, 1.55, 48, 1, 0.25, Math.PI - 0.5), arcMat);
-  const arcBottom = new THREE.Mesh(new THREE.RingGeometry(1.12, 1.55, 48, 1, Math.PI + 0.25, Math.PI - 0.5), arcMat);
+  arcMat.uniforms.uOuter.value = 1.42;
+  const arcTop = new THREE.Mesh(new THREE.RingGeometry(1.12, 1.42, 48, 1, 0.25, Math.PI - 0.5), arcMat);
+  const arcBottom = new THREE.Mesh(new THREE.RingGeometry(1.12, 1.42, 48, 1, Math.PI + 0.25, Math.PI - 0.5), arcMat);
   billboard.add(arcTop, arcBottom);
 
   // The disc proper, tilted like a plate seen from slightly above.
@@ -283,7 +301,8 @@ export function createWorld(canvas) {
   scene.add(disc);
 
   const character = buildCharacter();
-  character.position.set(-15.5, -7.5, 4);
+  character.scale.setScalar(CHARACTER_SCALE);
+  character.position.set(CHARACTER_POS.x, CHARACTER_POS.y, CHARACTER_POS.z);
   character.lookAt(0, -2, 0);
   character.rotateY(-0.65); // three-quarter view, scarf still streams holeward
   scene.add(character);
@@ -315,7 +334,7 @@ export function createWorld(canvas) {
     trailGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(220 * 3), 3));
     trailGeo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(220 * 3), 3));
     const trail = new THREE.Line(trailGeo, new THREE.LineBasicMaterial({
-      vertexColors: true, transparent: true, opacity: 0.75
+      vertexColors: true, transparent: true, opacity: 0.9
     }));
     trail.frustumCulled = false;
     scene.add(trail);
@@ -407,7 +426,7 @@ export function createWorld(canvas) {
       seg.position.y = 1.42 + Math.sin(elapsed * 6 - i * 1.2) * 0.07 * (i + 1);
       seg.rotation.x = Math.sin(elapsed * 6 - i * 1.2) * 0.16;
     });
-    character.position.y = -7.5 + Math.sin(elapsed * 0.55) * 0.35;
+    character.position.y = CHARACTER_POS.y + Math.sin(elapsed * 0.55) * 0.3;
 
     for (let i = flashes.length - 1; i >= 0; i--) {
       const f = flashes[i];
@@ -442,9 +461,10 @@ export function createWorld(canvas) {
     renderer.setSize(w, h, false);
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
+    onResize(w / h);
   }
   window.addEventListener('resize', resize);
   resize();
 
-  return { renderer, scene, camera, update, syncPlanets, setAim, clearAim, flash };
+  return { renderer, scene, camera, update, syncPlanets, setAim, clearAim, flash, resize };
 }

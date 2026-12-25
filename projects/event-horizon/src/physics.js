@@ -73,3 +73,15 @@ export function mergeBodies(a, b) {
   const radius = Math.cbrt(a.radius ** 3 + b.radius ** 3);
   return { pos, vel, mass, radius };
 }
+
+// Throw speed from drag length. Scaled against the circular orbit
+// speed where the planet starts, so the same thumb drag works at any
+// camera distance: drag about half the start radius and you are near
+// orbit speed, drag the full radius and you are heading for escape.
+// The old fixed multiplier meant most phone throws just fell in.
+export function aimSpeed(dragLength, startRadius, mu) {
+  if (dragLength < 0.001) return 0;
+  const vc = circularSpeed(Math.max(startRadius, 1), mu);
+  const speed = 1.6 * vc * (1 - Math.exp(-dragLength / (0.55 * Math.max(startRadius, 1))));
+  return Math.min(speed, 11);
+}

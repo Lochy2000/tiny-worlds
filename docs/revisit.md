@@ -78,7 +78,13 @@ Write down what is off, fix it, then tick.
       the hole grows.
 - [ ] Collisions merge. Counters and captions fire when they should.
 - [ ] Disc, lensing arcs and bent stars look designed, not soup.
+      Reworked 25 Dec 2026 after a phone playtest: flat bands, no
+      blended gradient, no fine grain. Needs eyes on a phone again.
+- [ ] Portrait phone: whole disc fits the width, hole above the
+      middle, labels compact, planet types readable on their strip.
+      Camera fit checked in the harness, look not yet confirmed.
 - [ ] Character on the rock: hat, backpack, scarf streaming in.
+      Moved into the portrait frame in the same fix.
 - [ ] Gravity and time speed toggles. Pause, clear, reset, mute.
 - [ ] Postcard saves the view as a PNG.
 

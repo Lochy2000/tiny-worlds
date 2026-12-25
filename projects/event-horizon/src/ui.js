@@ -19,10 +19,10 @@ export function createUi(callbacks) {
 
   function update(sim, state) {
     counters.innerHTML =
-      `Thrown ${sim.thrown} &middot; Eaten ${sim.eaten} &middot; In orbit ${inOrbitCount(sim)}<br>` +
-      `Best orbit ${sim.bestOrbit.toFixed(0)}s &middot; Gravity ${GRAVITY_MODES[sim.gravityIndex].name}` +
+      `Thrown ${sim.thrown} &middot; Eaten ${sim.eaten}<br>` +
+      `Orbit ${inOrbitCount(sim)} &middot; Best ${sim.bestOrbit.toFixed(0)}s` +
       (state.paused ? ' &middot; Paused' : '') +
-      (state.timeScale !== 1 ? ` &middot; Time x${state.timeScale}` : '');
+      (state.timeScale !== 1 ? ` &middot; x${state.timeScale}` : '');
   }
 
   const typeButtons = [...document.querySelectorAll('#types button')];
@@ -32,6 +32,13 @@ export function createUi(callbacks) {
   typeButtons.forEach((b, i) => {
     b.innerHTML = `<span class="key">${i + 1}</span>${TYPES[TYPE_KEYS[i]].label}`;
     b.addEventListener('click', () => callbacks.onType(TYPE_KEYS[i]));
+  });
+
+  const moreBtn = el('moreBtn');
+  const secondary = el('secondary');
+  moreBtn.addEventListener('click', () => {
+    const open = secondary.classList.toggle('open');
+    moreBtn.textContent = open ? 'Less' : 'More';
   });
 
   el('pauseBtn').addEventListener('click', callbacks.onPause);

@@ -10,6 +10,7 @@ export function attachInput(canvas, handlers) {
   canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 
   canvas.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
     canvas.setPointerCapture(e.pointerId);
     pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     handlers.onFirstTouch();
@@ -27,6 +28,7 @@ export function attachInput(canvas, handlers) {
   });
 
   canvas.addEventListener('pointermove', (e) => {
+    e.preventDefault();
     const prev = pointers.get(e.pointerId);
     if (!prev) return;
     const dx = e.clientX - prev.x, dy = e.clientY - prev.y;
@@ -51,6 +53,10 @@ export function attachInput(canvas, handlers) {
     pointers.delete(e.pointerId);
     if (pointers.size === 0) {
       if (wasAim) handlers.onAimEnd(e.clientX, e.clientY);
+      mode = null;
+    } else if (pointers.size === 1 && mode === 'orbit') {
+      // One finger left after a pinch. End the gesture rather than
+      // letting the remaining finger orbit or throw by accident.
       mode = null;
     }
   }

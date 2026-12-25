@@ -1,6 +1,7 @@
 // harness.mjs: checks the pure logic in Node. Run: node tests/harness.mjs
-import { MU, HORIZON } from '../src/config.js';
-import { vec, length, stepBody, energy, circularSpeed, predictPath, mergeBodies, stretchAt } from '../src/physics.js';
+import { MU, HORIZON, CHARACTER_POS } from '../src/config.js';
+import { fitDistance, discWidthFraction, targetYFor, FOV_DEG } from '../src/framing.js';
+import { vec, length, stepBody, energy, circularSpeed, predictPath, mergeBodies, stretchAt, aimSpeed } from '../src/physics.js';
 import { createSim, throwPlanet, stepSim, muOf, horizonOf, inOrbitCount } from '../src/sim.js';
 
 let passed = 0, failed = 0;
@@ -138,6 +139,65 @@ function check(name, ok, detail = '') {
   check('thrown counter', sim.thrown === 2);
   for (let i = 0; i < 60 * 12; i++) stepSim(sim, 1 / 60);
   check('one eaten, one in orbit', sim.eaten === 1 && inOrbitCount(sim) === 1,
+    `eaten ${sim.eaten}, orbiting ${inOrbitCount(sim)}`);
+}
+
+// 11. Framing: the disc fits the width at phone and desktop aspects,
+// with margin, and the character projects inside the frame.
+{
+  const tanV = Math.tan((FOV_DEG * Math.PI / 180) / 2);
+  for (const aspect of [0.46, 0.75, 1, 1.78]) {
+    const dist = fitDistance(aspect);
+    const frac = discWidthFraction(aspect);
+    check(`disc fits width at aspect ${aspect}`, frac < 0.85,
+      `dist ${dist.toFixed(1)}, disc takes ${(frac * 100).toFixed(0)}% of width`);
+  }
+  check('portrait camera pulls back', fitDistance(0.46) > fitDistance(1.78) * 1.8,
+    `${fitDistance(0.46).toFixed(1)} vs ${fitDistance(1.78).toFixed(1)}`);
+
+  // Project a point the way the camera does: yaw 0.35, pitch 0.42,
+  // looking at (0, targetY, 0). NDC inside +-1 is on screen.
+  function project(aspect, point) {
+    const dist = fitDistance(aspect), ty = targetYFor(aspect);
+    const yaw = 0.35, pitch = 0.42, cp = Math.cos(pitch);
+    const cam = [dist * cp * Math.sin(yaw), ty + dist * Math.sin(pitch), dist * cp * Math.cos(yaw)];
+    const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+    const norm = (a) => { const l = Math.hypot(...a); return a.map((v) => v / l); };
+    const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+    const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    const fwd = norm(sub([0, ty, 0], cam));
+    const right = norm(cross(fwd, [0, 1, 0]));
+    const up = cross(right, fwd);
+    const v = sub(point, cam), z = dot(v, fwd);
+    return [dot(v, right) / (z * tanV * aspect), dot(v, up) / (z * tanV)];
+  }
+  for (const aspect of [0.46, 0.75, 1, 1.78]) {
+    const [hx, hy] = project(aspect, [0, 0, 0]);
+    const [cx, cy] = project(aspect, [CHARACTER_POS.x, CHARACTER_POS.y, CHARACTER_POS.z]);
+    check(`hole centred, upper middle at aspect ${aspect}`,
+      Math.abs(hx) < 0.01 && hy > 0.03 && hy < 0.45, `ndc (${hx.toFixed(2)}, ${hy.toFixed(2)})`);
+    check(`character in frame at aspect ${aspect}`,
+      Math.abs(cx) < 0.92 && Math.abs(cy) < 0.92, `ndc (${cx.toFixed(2)}, ${cy.toFixed(2)})`);
+  }
+}
+
+// 12. Throw scaling: a thumb drag reaches orbit speed.
+{
+  const r = 13, vc = circularSpeed(r, MU);
+  const half = aimSpeed(r * 0.5, r, MU);
+  const full = aimSpeed(r, r, MU);
+  const small = aimSpeed(r * 0.15, r, MU);
+  check('half-radius drag near orbit speed', half > vc * 0.85 && half < vc * 1.15,
+    `drag ${(r * 0.5).toFixed(1)} gives ${half.toFixed(2)}, circular ${vc.toFixed(2)}`);
+  check('full-radius drag heads for escape', full > vc * 1.25 && full < vc * 1.45,
+    `${full.toFixed(2)} vs escape ${(vc * Math.SQRT2).toFixed(2)}`);
+  check('short drag is a gentle throw', small > 0 && small < vc * 0.6, small.toFixed(2));
+  check('throw speed capped', aimSpeed(500, r, MU) <= 11);
+  // And a half-radius tangential throw actually stays in orbit.
+  const sim = createSim();
+  throwPlanet(sim, 'rocky', vec(r, 0, 0), vec(0, 0, half));
+  for (let i = 0; i < 60 * 20; i++) stepSim(sim, 1 / 60);
+  check('thumb-drag throw orbits, not eaten', sim.planets.length === 1 && sim.eaten === 0,
     `eaten ${sim.eaten}, orbiting ${inOrbitCount(sim)}`);
 }
 

@@ -25,8 +25,13 @@ export const TYPES = {
 };
 export const TYPE_KEYS = ['rocky', 'ocean', 'ringed', 'moon'];
 
+// Where the character sits. Close enough to stay in a portrait frame
+// at the fitted camera distance. framing.js and the harness check it.
+export const CHARACTER_POS = { x: -10.2, y: -5.4, z: 2.6 };
+export const CHARACTER_SCALE = 1.2;
+
 export const COL = {
-  sky: '#10141F', ink: '#1A1714', paper: '#F3EFE6',
+  sky: '#121826', ink: '#1A1714', paper: '#F3EFE6',
   ochre: '#C98A1B', brick: '#A63A2A', teal: '#2E6E7E',
   green: '#6E8B57', sand: '#D9C3A3', stone: '#8A8178'
 };
