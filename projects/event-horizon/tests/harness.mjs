@@ -1,5 +1,5 @@
 // harness.mjs: checks the pure logic in Node. Run: node tests/harness.mjs
-import { MU, HORIZON, CHARACTER_POS, SOFTENING, STEP } from '../src/config.js';
+import { MU, HORIZON, CHARACTER_POS, SOFTENING, STEP, DISC_INNER, DISC_OUTER } from '../src/config.js';
 import { fitDistance, discWidthFraction, targetYFor, FOV_DEG } from '../src/framing.js';
 import { vec, length, stepBody, energy, circularSpeed, predictPath, mergeBodies, stretchAt, aimSpeed, MAX_STRETCH } from '../src/physics.js';
 import { createSim, throwPlanet, stepSim, muOf, horizonOf, inOrbitCount } from '../src/sim.js';
@@ -259,6 +259,82 @@ function check(name, ok, detail = '') {
   for (let i = 0; i < 60 * 20; i++) stepSim(sim, 1 / 60);
   check('thumb-drag throw orbits, not eaten', sim.planets.length === 1 && sim.eaten === 0,
     `eaten ${sim.eaten}, orbiting ${inOrbitCount(sim)}`);
+}
+
+// 13. Disc field shape at every elevation. Mirrors the shader terms
+// in world.js with the streak noise averaged out. The preview
+// distorted at mid elevations: the disc collapsed into an eye
+// shape with pointed sides. Here the disc outline must stay a true
+// ellipse (minor axis scaling with tilt), the arc contour must not
+// pinch at the sides, and arc height must fall smoothly as
+// elevation rises toward top-down.
+{
+  const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+  const sstep = (a, b, v) => { const t = clamp((v - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+  function discAlpha(x, y, tilt) {
+    const r = Math.hypot(x, y / Math.max(tilt, 0.07));
+    let a = sstep(DISC_INNER - 0.12, DISC_INNER + 0.3, r)
+      * (1 - sstep(DISC_OUTER * 0.66, DISC_OUTER, r));
+    const t = clamp((r - DISC_INNER) / (DISC_OUTER - DISC_INNER), 0, 1);
+    a *= clamp(0.3 + 0.9 * 0.5 - t * 0.55, 0, 1); // noise at its mean
+    return a;
+  }
+  function arcAlpha(x, y, tilt) {
+    const squash = 1 + (Math.max(tilt, 0.07) - 1) * sstep(0.15, 0.85, tilt);
+    const arcR = Math.hypot(x, y / squash);
+    const phi = Math.atan2(y, x);
+    const profile = Math.exp(-Math.max(arcR - HORIZON, 0) / (HORIZON * 0.40));
+    const weight = 0.35 + 0.65 * Math.pow(Math.abs(Math.sin(phi)), 1.2);
+    const arcTilt = Math.pow(clamp(1.05 - tilt, 0, 1), 1.3);
+    return profile * weight * arcTilt * (0.55 + 0.6 * 0.5)
+      * (1 - sstep(HORIZON * 1.55, HORIZON * 2.3, arcR));
+  }
+  // Radius along a ray where a field last crosses a threshold.
+  function outerCrossing(field, tilt, theta, thresh) {
+    let found = NaN, prev = field(0.01 * Math.cos(theta), 0.01 * Math.sin(theta), tilt);
+    for (let r = 0.02; r < 16; r += 0.01) {
+      const v = field(r * Math.cos(theta), r * Math.sin(theta), tilt);
+      if (prev >= thresh && v < thresh) found = r;
+      prev = v;
+    }
+    return found;
+  }
+  let prevArcTop = Infinity, arcMonotonic = true;
+  const widths = [];
+  for (const elev of [0, 20, 40, 60, 90]) {
+    const tilt = Math.sin(elev * Math.PI / 180);
+    // Disc outline is an ellipse: width fixed, height scales with
+    // tilt, diagonal matches the ellipse equation.
+    const w = outerCrossing(discAlpha, tilt, 0, 0.1);
+    const h = outerCrossing(discAlpha, tilt, Math.PI / 2, 0.1);
+    const diag = outerCrossing(discAlpha, tilt, Math.PI / 4, 0.1);
+    const ellipseDiag = 1 / Math.sqrt((Math.cos(Math.PI / 4) / w) ** 2
+      + (Math.sin(Math.PI / 4) / Math.max(h, 0.01)) ** 2);
+    check(`disc outline is an ellipse at ${elev} deg elevation`,
+      Math.abs(diag - ellipseDiag) < 0.35,
+      `width ${w.toFixed(2)}, height ${h.toFixed(2)}, diag ${diag.toFixed(2)} vs ellipse ${ellipseDiag.toFixed(2)}`);
+    widths.push([w, h]);
+    // Arc contour at the side (theta 0) stays finite and smooth
+    // into neighbouring angles: no pointed pinch.
+    const side = outerCrossing(arcAlpha, tilt, 0, 0.06);
+    const near = outerCrossing(arcAlpha, tilt, 0.12, 0.06);
+    // High up the arc has faded out entirely, which is the point.
+    const faded = !Number.isFinite(side) && !Number.isFinite(near);
+    check(`arc contour does not pinch at ${elev} deg elevation`,
+      faded || (Number.isFinite(side) && Math.abs(side - near) < 0.45),
+      faded ? 'arc faded out' : `side ${side.toFixed(2)}, 7 deg up ${near.toFixed(2)}`);
+    // Arc height over the top falls as elevation rises.
+    const arcTopRaw = outerCrossing(arcAlpha, tilt, Math.PI / 2, 0.06);
+    const arcTop = Number.isFinite(arcTopRaw) ? arcTopRaw : 0;
+    if (arcTop > prevArcTop + 0.01) arcMonotonic = false;
+    prevArcTop = arcTop;
+  }
+  check('arc height falls smoothly toward top-down', arcMonotonic,
+    `top crossing ends at ${prevArcTop.toFixed(2)}`);
+  check('disc width constant, height grows with elevation',
+    widths.every(([w]) => Math.abs(w - widths[0][0]) < 0.05)
+      && widths.every(([, h], i) => i === 0 || h > widths[i - 1][1]),
+    widths.map(([w, h]) => `${w.toFixed(1)}x${h.toFixed(1)}`).join(' '));
 }
 
 console.log(`\n${passed} passed, ${failed} failed`);

@@ -85,7 +85,9 @@ Write down what is off, fix it, then tick.
       repo copy itself has not had a browser render check.
 - [ ] Look mode: one finger orbits right round the hole, flick
       inertia feels right, disc thins edge-on and rounds out from
-      above. Zoom right in close, then Reset eases home.
+      above, staying a smooth ellipse at mid elevations with no
+      eye or diamond distortion. Zoom right in close, then Reset
+      eases home.
 - [ ] Portrait phone: whole disc fits the width, hole above the
       middle, counters and controls clear of the right edge, planet
       types readable on their strip.

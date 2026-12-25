@@ -107,19 +107,31 @@ void main() {
     discA *= 1.0 + uFlare * 0.35;
   }
 
-  // Lensed far side: an annulus hugging the shadow, strongest over
-  // the top and under the bottom, fading at the sides where the
-  // disc plane takes over. That fade is the join. No gap bands.
-  float arcProfile = exp(-max(rho - uHorizon, 0.0) / (uHorizon * 0.40));
-  float arcWeight = pow(abs(sin(phi)), 1.35);
+  // Lensed far side: a band hugging the shadow, strongest over the
+  // top and under the bottom, fading into the disc plane at the
+  // sides. That fade is the join. No gap bands.
+  //
+  // Two details keep it from distorting at mid elevations, which
+  // the preview got wrong: its disc collapsed into an eye shape
+  // with pointed sides. First, the arc is measured in ellipse
+  // coordinates like the disc, circular edge-on and squashing
+  // toward the disc ellipse as the camera rises, so its contours
+  // stay smooth ellipses. Second, the side weight has a floor.
+  // A weight that reaches zero at the sides makes the arc contour
+  // pinch into pointed lobes where it meets the disc.
+  float arcSquash = mix(1.0, tilt, smoothstep(0.15, 0.85, uTilt));
+  float arcR = length(vec2(p.x, p.y / arcSquash));
+  float arcProfile = exp(-max(arcR - uHorizon, 0.0) / (uHorizon * 0.40));
+  float arcWeight = 0.35 + 0.65 * pow(abs(sin(phi)), 1.2);
   float brightSide = step(0.0, -p.y * uFront);
   float arcSide = mix(0.55, 1.0, brightSide);
-  float arcTilt = clamp(1.12 - uTilt, 0.10, 1.0);
-  float arcN = streaks(phi, rho * 1.35, 0.55);
+  // Arc fades as elevation rises toward top-down, grows edge-on.
+  float arcTilt = pow(clamp(1.05 - uTilt, 0.0, 1.0), 1.3);
+  float arcN = streaks(phi, arcR * 1.35, 0.55);
   float arcA = arcProfile * arcWeight * arcSide * arcTilt
              * (0.55 + 0.6 * arcN) * (1.0 + uFlare * 0.5);
-  arcA *= smoothstep(uHorizon * 2.3, uHorizon * 1.55, rho);
-  vec3 arcCol = ramp(clamp((rho - uHorizon) / (uHorizon * 1.5), 0.0, 1.0))
+  arcA *= 1.0 - smoothstep(uHorizon * 1.55, uHorizon * 2.3, arcR);
+  vec3 arcCol = ramp(clamp((arcR - uHorizon) / (uHorizon * 1.5), 0.0, 1.0))
               * (0.75 + 0.65 * arcN) * arcSide;
 
   // Shadow. The near side of the disc crosses in front of its lower

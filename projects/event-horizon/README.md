@@ -59,7 +59,13 @@ and under the bottom, fading into the disc plane at both sides, and
 the near side crosses in front of the shadow. Streaks flow round the
 disc like brushed metal, inner material lapping the outer, one side
 brighter. The disc thins edge-on and rounds out as the camera orbits
-up. A second pass draws the warm glow with no depth write, so faint
+up, staying a true ellipse at every elevation, and the arc fades as
+the view rises toward top-down. The preview distorted at mid
+elevations, collapsing into an eye shape with pointed sides, because
+its arc brightness reached zero at the sides and pinched the contour.
+Here the arc is measured in ellipse coordinates with a weight floor
+at the sides, and the harness samples the field at five elevations
+to check the outline and the join. A second pass draws the warm glow with no depth write, so faint
 glow never hides a planet behind it. The main pass writes depth, so
 planets and trails behind the hole are cut by the shadow and ones in
 front draw over the disc. The starfield bends round the rim in its
