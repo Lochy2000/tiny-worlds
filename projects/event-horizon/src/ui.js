@@ -1,0 +1,49 @@
+// ui.js: the plain-text labels at the edges. Counters, captions, buttons.
+// No panels, no cards. It reports button presses through callbacks.
+
+import { TYPE_KEYS, TYPES, GRAVITY_MODES } from './config.js';
+import { inOrbitCount } from './sim.js';
+
+export function createUi(callbacks) {
+  const el = (id) => document.getElementById(id);
+  const counters = el('counters');
+  const caption = el('caption');
+  let captionTimer = null;
+
+  function showCaption(text) {
+    caption.textContent = text;
+    caption.style.opacity = '1';
+    clearTimeout(captionTimer);
+    captionTimer = setTimeout(() => { caption.style.opacity = '0'; }, 4200);
+  }
+
+  function update(sim, state) {
+    counters.innerHTML =
+      `Thrown ${sim.thrown} &middot; Eaten ${sim.eaten} &middot; In orbit ${inOrbitCount(sim)}<br>` +
+      `Best orbit ${sim.bestOrbit.toFixed(0)}s &middot; Gravity ${GRAVITY_MODES[sim.gravityIndex].name}` +
+      (state.paused ? ' &middot; Paused' : '') +
+      (state.timeScale !== 1 ? ` &middot; Time x${state.timeScale}` : '');
+  }
+
+  const typeButtons = [...document.querySelectorAll('#types button')];
+  function setType(key) {
+    typeButtons.forEach((b) => b.classList.toggle('active', b.dataset.type === key));
+  }
+  typeButtons.forEach((b, i) => {
+    b.innerHTML = `<span class="key">${i + 1}</span>${TYPES[TYPE_KEYS[i]].label}`;
+    b.addEventListener('click', () => callbacks.onType(TYPE_KEYS[i]));
+  });
+
+  el('pauseBtn').addEventListener('click', callbacks.onPause);
+  el('gravityBtn').addEventListener('click', callbacks.onGravity);
+  el('timeBtn').addEventListener('click', callbacks.onTime);
+  el('clearBtn').addEventListener('click', callbacks.onClear);
+  el('resetBtn').addEventListener('click', callbacks.onReset);
+  el('postcardBtn').addEventListener('click', callbacks.onPostcard);
+  const soundBtn = el('soundBtn');
+  soundBtn.addEventListener('click', () => {
+    soundBtn.textContent = callbacks.onSound() ? 'Sound off' : 'Sound on';
+  });
+
+  return { showCaption, update, setType };
+}

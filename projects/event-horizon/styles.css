@@ -1,0 +1,58 @@
+/* styles.css: page and plain-text UI labels on the dark sky. No cards. */
+:root { --paper: #F3EFE6; --brick: #A63A2A; --sky: #10141F; }
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { height: 100dvh; overflow: hidden; }
+body {
+  font-family: Archivo, Helvetica, Arial, sans-serif;
+  background: var(--sky); color: var(--paper);
+  -webkit-user-select: none; user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: none;
+}
+#scene { position: fixed; inset: 0; display: block; }
+.ui { position: fixed; z-index: 5; }
+#topbar {
+  top: 0; left: 0; right: 0;
+  display: flex; justify-content: space-between; align-items: flex-start;
+  gap: 16px;
+  padding: calc(14px + env(safe-area-inset-top)) 18px 0;
+  pointer-events: none;
+}
+#title { font-size: 22px; font-weight: 700; letter-spacing: 0.01em; line-height: 1.1; }
+#hint { font-family: "IBM Plex Mono", monospace; font-size: 12px; margin-top: 5px; opacity: 0.7; max-width: 340px; line-height: 1.5; }
+#topright { text-align: right; font-family: "IBM Plex Mono", monospace; font-size: 12px; line-height: 1.7; }
+#counters { font-variant-numeric: tabular-nums; }
+.linkrow { display: flex; gap: 14px; justify-content: flex-end; flex-wrap: wrap; }
+.linkrow button {
+  font: inherit; color: inherit; background: none; border: none;
+  border-bottom: 1px solid rgba(243, 239, 230, 0.45);
+  cursor: pointer; padding: 6px 0; pointer-events: auto;
+}
+.linkrow button:hover { border-bottom-color: var(--paper); }
+#caption {
+  left: 18px; bottom: calc(84px + env(safe-area-inset-bottom));
+  font-family: "IBM Plex Mono", monospace; font-size: 13px;
+  max-width: 60vw; pointer-events: none;
+  transition: opacity 0.6s ease;
+}
+#types {
+  left: 50%; transform: translateX(-50%);
+  bottom: calc(14px + env(safe-area-inset-bottom));
+  display: flex; gap: 24px; white-space: nowrap;
+}
+#types button {
+  font-family: "IBM Plex Mono", monospace; font-size: 15px;
+  color: inherit; background: none; border: none; cursor: pointer;
+  padding: 12px 4px; opacity: 0.6;
+}
+#types button.active { opacity: 1; border-bottom: 2px solid var(--brick); }
+#types button .key { opacity: 0.55; font-size: 11px; margin-right: 5px; }
+@media (max-width: 640px) {
+  #title { font-size: 19px; }
+  #hint { display: none; }
+  #topright { font-size: 11px; }
+  .linkrow { gap: 10px; }
+  #caption { bottom: calc(96px + env(safe-area-inset-bottom)); max-width: 78vw; }
+  #types { gap: 16px; }
+  #types button { font-size: 14px; padding: 14px 4px; }
+}

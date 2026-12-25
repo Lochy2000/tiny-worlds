@@ -1,0 +1,93 @@
+# Revisit checklist
+
+Five projects are live. Before building more, go back over each one
+and check it properly. The harness checks prove the logic. They do
+not prove the look or the feel. That needs eyes on a phone and a
+desktop.
+
+Work through one project at a time. Tick a box only after looking.
+Write down what is off, fix it, then tick.
+
+## Every project
+
+- [ ] Open it on a phone. Layout clean, labels readable, no scroll.
+- [ ] Open it on a desktop. Same check at a wide window.
+- [ ] First five seconds: is it clear what to do?
+- [ ] Ten minutes in: is there still something to do?
+- [ ] Every control in the hint text does what it says.
+- [ ] Sound on and off. Nothing harsh, mute works.
+- [ ] Screenshot for the docs, taken from the live page.
+- [ ] README matches the piece as it is now. Controls, limits, links.
+
+## Ink Tray
+
+- [ ] Drop, comb and stylus all feel right with mouse and touch.
+- [ ] Hold to grow a drop. Growth speed feels calm, not slow.
+- [ ] Undo and clear. No hang, no leftover ink.
+- [ ] Save print. PNG downloads with no interface in it.
+- [ ] Colours on paper still read as indigo, ochre and brick.
+
+## The Room
+
+- [ ] Orbit and zoom. Limits stop before the room breaks up.
+- [ ] Tap every pokeable. Found counter reaches 16 of 16.
+- [ ] Glass wall and balcony read well. Blind up and down.
+- [ ] Fish tanks, drawers, stool and both balcony chairs in place.
+- [ ] Pegboard tap toggles the edge lighting. No flash.
+- [ ] Day and night. Night is dim, not muddy.
+
+## Small Planet
+
+- [ ] Hold W for ten seconds, then after dragging the camera. The
+      character walks straight, no circling.
+- [ ] A and D go left and right on land and in the boat.
+- [ ] Wade in. The boat appears fast and sailing feels smooth.
+- [ ] Run aground, step off, get back in. Boat stays where left.
+- [ ] Walk to the far side. Sky fades through dusk, night is
+      readable, lamps and windows lit.
+- [ ] Houses and fences block with sliding. Trees walk through.
+- [ ] Backpack and scarf look right walking, sitting and sailing.
+- [ ] Plant, Raise and Rain tools. Refusals from the boat are clear.
+- [ ] Five stones collectable, fifth one by boat.
+- [ ] Screenshots: the five shots in
+      `projects/small-planet/docs/screenshots/README.md` are still
+      outstanding and the links in `features.md` are broken until
+      the PNGs land.
+
+## Endless Hills
+
+- [ ] Hold W for ten seconds, then after dragging the camera. No
+      circling, no heading drift.
+- [ ] Walk a long way. Terrain keeps generating, no seams, no
+      slowdown as chunks recycle.
+- [ ] Ponds sit in the dips. Shores and snow line look right.
+- [ ] Day to night over the full cycle. Dusk fades, night readable,
+      fireflies out.
+- [ ] Weather rolls in and clears. Rain, and snow up high.
+- [ ] Plant, Flag and Rain tools. Wet planting refusal is clear.
+- [ ] Finds: standing stone, cabin with lit window, message bottle.
+- [ ] Seed in the URL reproduces the same hills. Postcard saves.
+
+## Event Horizon
+
+- [ ] Drag and release to throw, mouse and touch. The dashed path
+      matches where the planet actually goes.
+- [ ] Orbits hold. Slingshot round the hole feels fast.
+- [ ] Planet types 1 to 4. Ringed planet reads as ringed.
+- [ ] Planets stretch as they fall in. Eating flares the disc and
+      the hole grows.
+- [ ] Collisions merge. Counters and captions fire when they should.
+- [ ] Disc, lensing arcs and bent stars look designed, not soup.
+- [ ] Character on the rock: hat, backpack, scarf streaming in.
+- [ ] Gravity and time speed toggles. Pause, clear, reset, mute.
+- [ ] Postcard saves the view as a PNG.
+
+## Repo level
+
+- [ ] About description and topics pasted in on GitHub.
+- [ ] Repo pinned on the profile.
+- [ ] Social preview image set.
+- [ ] README opens with a GIF or screenshot, not just text.
+- [ ] Live demo links all checked from the README table.
+- [ ] Root page is Small Planet, links to the other four projects.
+- [ ] Licence, contributing guide and writing style still accurate.

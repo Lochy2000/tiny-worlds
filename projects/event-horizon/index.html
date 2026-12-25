@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="description" content="Event Horizon - throw planets at a black hole, slingshot them into orbits, feed the accretion disc. Part of Tiny Worlds.">
+<title>Event Horizon - Tiny Worlds</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css">
+<script type="importmap">
+{ "imports": { "three": "https://unpkg.com/three@0.160.0/build/three.module.js" } }
+</script>
+</head>
+<body>
+<canvas id="scene"></canvas>
+
+<div class="ui" id="topbar">
+  <div>
+    <div id="title">Event Horizon</div>
+    <div id="hint">Drag to throw a planet. Right-drag or two fingers to orbit. Scroll to zoom.</div>
+  </div>
+  <div id="topright">
+    <div id="counters"></div>
+    <div class="linkrow">
+      <button id="pauseBtn" type="button">Pause</button>
+      <button id="gravityBtn" type="button">Gravity</button>
+      <button id="timeBtn" type="button">Time</button>
+      <button id="clearBtn" type="button">Clear</button>
+      <button id="resetBtn" type="button">Reset</button>
+      <button id="postcardBtn" type="button">Postcard</button>
+      <button id="soundBtn" type="button">Sound on</button>
+    </div>
+  </div>
+</div>
+
+<div class="ui" id="caption"></div>
+
+<div class="ui" id="types">
+  <button type="button" data-type="rocky"></button>
+  <button type="button" data-type="ocean"></button>
+  <button type="button" data-type="ringed"></button>
+  <button type="button" data-type="moon"></button>
+</div>
+
+<script type="module" src="src/main.js"></script>
+</body>
+</html>
