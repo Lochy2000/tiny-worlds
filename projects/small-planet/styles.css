@@ -27,8 +27,16 @@ body.night { color: var(--paper); }
   border-bottom: 1px solid currentColor; cursor: pointer; padding: 0;
   pointer-events: auto;
 }
-#skyjump { display: flex; gap: 14px; justify-content: flex-end; }
-#skyjump button { opacity: 0.8; padding: 4px 0; }
+#skyjump, #closeup, #closeviews {
+  display: flex; gap: 14px; justify-content: flex-end;
+}
+#skyjump button, #closeup button, #closeviews button {
+  opacity: 0.8; padding: 4px 0;
+}
+#closeviews[hidden] { display: none; }
+#topright button.active {
+  opacity: 1; border-bottom: 2px solid var(--brick);
+}
 #caption {
   left: 18px; bottom: calc(118px + env(safe-area-inset-bottom));
   font-family: "IBM Plex Mono", monospace; font-size: 13px;

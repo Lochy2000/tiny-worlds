@@ -63,6 +63,11 @@ export class Vector3 {
   }
 }
 
+export class Vector2 {
+  constructor(x = 0, y = 0) { this.x = x; this.y = y; }
+  set(x, y) { this.x = x; this.y = y; return this; }
+}
+
 export class Quaternion {
   constructor(x = 0, y = 0, z = 0, w = 1) {
     this.x = x; this.y = y; this.z = z; this.w = w;
@@ -99,6 +104,7 @@ export class Quaternion {
     return this;
   }
   copy(q) { this.x = q.x; this.y = q.y; this.z = q.z; this.w = q.w; return this; }
+  setFromRotationMatrix() { return this; }
 }
 
 export class Color {
@@ -240,6 +246,7 @@ export class CylinderGeometry extends Geo {}
 export class BoxGeometry extends Geo {}
 export class ConeGeometry extends Geo {}
 export class CapsuleGeometry extends Geo {}
+export class LatheGeometry extends Geo {}
 export class TorusGeometry extends Geo {}
 export class DodecahedronGeometry extends Geo {}
 export class OctahedronGeometry extends Geo {}

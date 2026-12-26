@@ -21,6 +21,17 @@ export function setSeedLabel(seed) {
 export function setStonesLabel(found, total) {
   document.getElementById('stones').textContent = 'Stones ' + found + ' / ' + total;
 }
+export function updateCloseUpUI() {
+  const btn = document.getElementById('closeUpBtn');
+  const views = document.getElementById('closeviews');
+  if (btn) {
+    btn.textContent = S.closeUp ? 'Close up: on' : 'Close up';
+    btn.classList.toggle('active', S.closeUp);
+  }
+  if (views) views.hidden = !S.closeUp;
+  document.querySelectorAll('#closeviews button').forEach(b =>
+    b.classList.toggle('active', b.dataset.view === S.closeView));
+}
 export function setTool(name) {
   S.tool = name;
   document.querySelectorAll('#tools button').forEach(b =>

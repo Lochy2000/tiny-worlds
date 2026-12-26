@@ -3,7 +3,7 @@
 // anything itself; character.js reads the input each frame.
 import * as THREE from 'three';
 import { S } from './state.js';
-import { setTool, caption } from './ui.js';
+import { setTool, caption, updateCloseUpUI } from './ui.js';
 import { ensureAudio } from './audio.js';
 
 export const keys = {};
@@ -48,6 +48,24 @@ document.querySelectorAll('#skyjump button').forEach(b => {
     if (actions.jumpToSky) actions.jumpToSky(b.dataset.sky);
   });
 });
+// Close up: camera moves in on the character, Front, Side or
+// Back, so the model can be inspected. Same plain text style.
+const closeUpBtn = document.getElementById('closeUpBtn');
+if (closeUpBtn) closeUpBtn.addEventListener('click', () => {
+  markInteracted();
+  S.closeUp = !S.closeUp;
+  updateCloseUpUI();
+  caption(S.closeUp ? 'Close up. Front, side or back.' : 'Back to the planet.');
+});
+document.querySelectorAll('#closeviews button').forEach(b => {
+  b.addEventListener('click', () => {
+    markInteracted();
+    S.closeUp = true;
+    S.closeView = b.dataset.view;
+    updateCloseUpUI();
+  });
+});
+updateCloseUpUI();
 document.getElementById('jumpBtn').addEventListener('pointerdown', e => {
   e.preventDefault(); markInteracted(); actions.jump();
 });

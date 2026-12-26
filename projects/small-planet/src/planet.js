@@ -422,7 +422,31 @@ export function initSky() {
 /* ---------- S.camera and sky ---------- */
 
 
+const camUp = new THREE.Vector3(0, 1, 0);
 export function updateCamera(dt, time) {
+  if (S.closeUp && S.interacted) {
+    // Inspection camera: sit off the character along the named
+    // side, close enough to read face, pack and boots.
+    const up = char.dir;
+    const groundR = R + Math.max(heightAt(char.dir), SEA);
+    const seatLift = S.sailing ? 0.3 : 0;
+    const target = up.clone()
+      .multiplyScalar(groundR + char.jumpH + seatLift + 0.72);
+    const side = new THREE.Vector3().crossVectors(up, char.heading)
+      .normalize();
+    const along = S.closeView === 'back' ? char.heading.clone().negate()
+      : S.closeView === 'side' ? side
+      : char.heading.clone();
+    const desired = target.clone()
+      .addScaledVector(along, 2.7)
+      .addScaledVector(up, 0.42);
+    if (desired.length() < R + 1.2) desired.setLength(R + 1.2);
+    S.camera.position.lerp(desired, 1 - Math.exp(-dt * 7));
+    camUp.lerp(up, 1 - Math.exp(-dt * 7)).normalize();
+    S.camera.up.copy(camUp);
+    S.camera.lookAt(target);
+    return;
+  }
   if (!S.interacted) {
     // Idle: slow orbit showing the whole planet. Stops for good
     // on first input, then the follow S.camera takes over.

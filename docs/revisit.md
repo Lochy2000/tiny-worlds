@@ -57,8 +57,16 @@ Write down what is off, fix it, then tick.
       reads soft. Far side melts into fog.
 - [ ] Repo copy has had no browser render check. The preview
       was screenshot-checked and approved 26 Dec 2026, so the
-      live page wants eyes on it against that memory. Character
-      and boat redesign are still to come.
+      live page wants eyes on it against that memory.
+- [ ] Character stage 2 (26 Dec 2026): Close up front, side
+      and back read well on phone. Face, hat, backpack straps,
+      bedroll and scarf tail clear of the pack.
+- [ ] Walk cycle mid-stride, idle sit after 9 seconds, jump
+      pose and seated sailing pose with hand on the tiller.
+      These could not be captured in the preview probe.
+- [ ] Poses blend without snapping: walk to idle, idle to
+      sit, boarding into the seated pose. Boat redesign is
+      still to come.
 - [ ] Plant, Raise and Rain tools. Refusals from the boat are clear.
 - [ ] Five stones collectable, fifth one by boat.
 - [ ] Screenshots: the five shots in

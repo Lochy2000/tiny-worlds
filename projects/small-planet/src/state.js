@@ -19,5 +19,7 @@ export const S = {
   raiseHeld: false, rainUntil: 0, rainCloud: null, rainDrops: null,
   activeBump: null, wakeTimer: 0,
   // camera state, written by input.js, read by planet.js
-  camYaw: 0, camPitch: 0.62, camDist: 7.5, idleAngle: 0
+  camYaw: 0, camPitch: 0.62, camDist: 7.5, idleAngle: 0,
+  // close-up inspection camera, written by input.js
+  closeUp: false, closeView: 'front'
 };

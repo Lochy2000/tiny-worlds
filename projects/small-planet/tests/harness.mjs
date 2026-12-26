@@ -27,7 +27,8 @@ const { S } = await import('../src/state.js');
 const { R, SUN_DIR, BOARD_H, STONE_COUNT } = await import('../src/config.js');
 const { makeNoise, mulberry32 } = await import('../src/noise.js');
 const planet = await import('../src/planet.js');
-const { char, moveCharacter, updateJump } = await import('../src/character.js');
+const charMod = await import('../src/character.js');
+const { char, moveCharacter, updateJump } = charMod;
 const input = await import('../src/input.js');
 const { applyCollision } = await import('../src/collision.js');
 const boatMod = await import('../src/boat.js');
@@ -265,6 +266,145 @@ function setChar(dir, heading) {
   check('five stones configured', STONE_COUNT === 5);
   check('sun direction is a unit vector',
     Math.abs(SUN_DIR.length() - 1) < 1e-6);
+}
+
+/* ---------- character redesign stage 2 ---------- */
+{
+  const land = findDir(h => h > 0.3 && h < 0.55);
+  setChar(land, new THREE.Vector3(0, 0, -1));
+  charMod.buildCharacter();
+  let meshes = 0, casters = 0;
+  char.group.traverse(o => {
+    if (o.geometry && o.material && o.children !== undefined &&
+        o.constructor.name === 'Mesh') {
+      meshes++;
+      if (o.castShadow) casters++;
+    }
+  });
+  check('character model built from many parts', meshes >= 45,
+    `${meshes} meshes`);
+  check('character parts cast shadows', casters >= 40,
+    `${casters} casters`);
+  check('jointed limbs present',
+    !!(char.elbowL && char.elbowR && char.kneeL && char.kneeR &&
+       char.hat && char.eyes.length === 2 && char.scarfSegs.length === 4));
+
+  // Pose targets: exactly one pose at a time, weights sum to 1.
+  const scenarios = [
+    [{ moving: true, sailing: false, sitting: false, grounded: true }, 'walk'],
+    [{ moving: false, sailing: false, sitting: false, grounded: true }, 'idle'],
+    [{ moving: false, sailing: false, sitting: true, grounded: true }, 'sit'],
+    [{ moving: true, sailing: true, sitting: false, grounded: true }, 'sail'],
+    [{ moving: true, sailing: false, sitting: false, grounded: false }, 'jump']
+  ];
+  let targetsOk = true;
+  for (const [state, name] of scenarios) {
+    const t = charMod.poseTargets(state);
+    const sum = Object.values(t).reduce((a, b) => a + b, 0);
+    if (Math.abs(sum - 1) > 1e-9 || t[name] !== 1) targetsOk = false;
+  }
+  check('pose targets pick one pose, sum to 1', targetsOk);
+
+  // Blending eases, does not snap, and converges.
+  const pose = { walk: 0, idle: 1, sit: 0, sail: 0, jump: 0 };
+  charMod.blendPose(pose, charMod.poseTargets(scenarios[0][0]), 1 / 60);
+  const firstStep = pose.walk;
+  for (let i = 0; i < 240; i++) {
+    charMod.blendPose(pose, charMod.poseTargets(scenarios[0][0]), 1 / 60);
+  }
+  check('pose blend eases then converges',
+    firstStep > 0 && firstStep < 0.2 && pose.walk > 0.99,
+    `first step ${firstStep.toFixed(3)}, settled ${pose.walk.toFixed(3)}`);
+
+  // Every pose, sampled round the walk cycle, finite angles.
+  let finite = true, maxAngle = 0;
+  for (const name of ['walk', 'idle', 'sit', 'sail', 'jump']) {
+    for (let phase = 0; phase < Math.PI * 2; phase += 0.31) {
+      const a = charMod.poseAngles(name, phase, phase * 1.7);
+      for (const v of Object.values(a)) {
+        if (!Number.isFinite(v)) finite = false;
+        maxAngle = Math.max(maxAngle, Math.abs(v));
+      }
+    }
+  }
+  check('all pose angles finite and bounded', finite && maxAngle < 1.6,
+    `max ${maxAngle.toFixed(2)} rad`);
+
+  // Walk signs: legs and arms oppose, knees and elbows bend
+  // the way joints bend.
+  let signsOk = true;
+  for (let phase = 0.2; phase < Math.PI * 2; phase += 0.43) {
+    const a = charMod.poseAngles('walk', phase, 0);
+    if (Math.sign(a.legL) === Math.sign(a.legR) &&
+        Math.abs(a.legL) > 0.05) signsOk = false;
+    if (Math.sign(a.armL) === Math.sign(a.legL) &&
+        Math.abs(a.armL) > 0.05) signsOk = false;
+    if (a.kneeL < 0 || a.kneeR < 0) signsOk = false;
+    if (a.elbowL > 0 || a.elbowR > 0) signsOk = false;
+    if (a.bob < 0) signsOk = false;
+  }
+  check('walk swing signs, knee and elbow bend direction', signsOk);
+
+  const sit = charMod.poseAngles('sit', 0, 0);
+  const sail = charMod.poseAngles('sail', 0, 0);
+  const jumpPose = charMod.poseAngles('jump', 0, 0);
+  check('sit pose drops and bends knees',
+    sit.drop > 0.25 && sit.kneeL > 1 && sit.legL < -1);
+  check('sail pose right hand back to tiller',
+    sail.armR > 0.7 && sail.armL < 0 && sail.drop > 0.3);
+  check('jump pose flares arms, splits legs',
+    jumpPose.flareL < -0.7 && jumpPose.flareR > 0.7 &&
+    Math.sign(jumpPose.legL) !== Math.sign(jumpPose.legR));
+
+  // Blink closes and opens.
+  let blinkMin = 1;
+  for (let t = 0; t < 3.4; t += 0.01) {
+    blinkMin = Math.min(blinkMin, charMod.blinkScale(t));
+  }
+  check('blink shuts then opens',
+    blinkMin < 0.2 && charMod.blinkScale(1.5) === 1,
+    `min scale ${blinkMin.toFixed(2)}`);
+
+  // placeCharacter drives real joints: idle, then sit after
+  // the timer, then sailing pose.
+  char.pose = { walk: 0, idle: 1, sit: 0, sail: 0, jump: 0 };
+  char.idleTime = 0; S.sailing = false;
+  for (let i = 0; i < 60; i++) charMod.placeCharacter(1 / 60, false);
+  check('idle pose held', char.pose.idle > 0.9);
+  char.idleTime = 10;
+  for (let i = 0; i < 180; i++) charMod.placeCharacter(1 / 60, false);
+  check('sits after idle timer', char.pose.sit > 0.95 &&
+    char.kneeL.rotation.x > 0.9,
+    `sit weight ${char.pose.sit.toFixed(3)}`);
+  S.sailing = true;
+  for (let i = 0; i < 180; i++) charMod.placeCharacter(1 / 60, false);
+  check('seated sailing pose, right arm back',
+    char.pose.sail > 0.95 && char.armR.rotation.x > 0.7,
+    `armR ${char.armR.rotation.x.toFixed(2)} rad`);
+  S.sailing = false;
+  char.idleTime = 0;
+  char.walkPhase = Math.PI / 2;
+  for (let i = 0; i < 180; i++) charMod.placeCharacter(1 / 60, true);
+  check('walk pose swings legs apart',
+    char.pose.walk > 0.95 &&
+    Math.sign(char.legL.rotation.x) !== Math.sign(char.legR.rotation.x));
+
+  // Close up controls in both shells, Day Dusk Night kept,
+  // build marker updated.
+  const rootHtml = readFileSync(new URL('../../../index.html', import.meta.url), 'utf8');
+  const projHtml = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+  const planetSrc2 = readFileSync(new URL('../src/planet.js', import.meta.url), 'utf8');
+  check('close up front side back in both shells',
+    [rootHtml, projHtml].every(h =>
+      h.includes('id="closeUpBtn"') && h.includes('data-view="front"') &&
+      h.includes('data-view="side"') && h.includes('data-view="back"') &&
+      h.includes('data-sky="dusk"')));
+  check('build marker is character stage in both shells',
+    [rootHtml, projHtml].every(h =>
+      h.includes('small-planet-character-2026-12-26')));
+  check('camera up vector defined, close up branch present',
+    planetSrc2.includes('const camUp') &&
+    planetSrc2.includes('S.closeUp'));
 }
 
 console.log(`\n${passed} passed, ${failed} failed`);

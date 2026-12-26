@@ -40,6 +40,9 @@ way.
   next to it. Same seed, same planet.
 - Day, Dusk and Night, top right, jump you round the planet to
   that light. Walking there does the same thing slower.
+- Close up, top right, moves the camera in on the character.
+  Front, Side and Back pick the angle. Tap Close up again to
+  go back to the planet.
 
 Houses and fences block you. You slide along them. Trees do not
 block you. That is on purpose.
@@ -53,11 +56,20 @@ There is a message bottle drifting near it.
   night by walking round.
 - Atmosphere redesign stage 1 (26 Dec 2026): gradient sky dome,
   dusk glow, fog, soft shadows, puffy shaded clouds, ocean with
-  sky reflection and sun glint. Character and boat redesign are
-  later stages.
+  sky reflection and sun glint.
+- Character redesign stage 2 (26 Dec 2026): bigger head, face
+  and hair under a tilted brimmed hat, tapered lathed coat,
+  jointed arms and legs with cuffs, mitten hands and toed
+  boots, soft backpack with straps, buckles, canteen and
+  bedroll, scarf trailing clear of the pack. Poses blend:
+  walk, idle with blinking and look-around, sit after 9
+  seconds alone, jump with hat lag, seated sailing with the
+  right hand back on the tiller. Boat redesign is the next
+  stage.
 - Village of three houses with paths, fences and lamps. Trees,
   bushes, rocks, flowers and grass, mostly instanced.
-- Character with walk, jump, idle look-around and sit-down.
+- Character with walk, jump, idle look-around, blink and
+  sit-down, plus a Close up camera to inspect the model.
 - Boat with instant boarding, sailing, mooring and a dock.
 - Tools: Plant, Raise, Rain. Five stones to collect.
 - House and fence collision with sliding. Quiet sound after your

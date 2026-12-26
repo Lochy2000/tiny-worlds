@@ -148,3 +148,54 @@ Known limits: the preview was screenshot-checked and approved
 26 Dec 2026. The repo copy has no browser render check in this
 environment, so the live page wants eyes on it. Screenshots for
 this entry are outstanding, same as the others.
+
+## Redesign stage 2: character (26 Dec 2026)
+
+Second stage of the staged redesign. The character read as a
+capsule with block arms. The boat is the next stage and did
+not change here.
+
+- Bigger head: eyes with brows, cheeks, nose, smile, ears,
+  hair and a fringe under a tilted brimmed brick hat with an
+  ochre band. The hat lags behind jumps, then settles.
+- Tapered lathed coat: flared hem, pinched waist, rounded
+  shoulders, placket with buttons, belt and buckle, angled
+  hip pockets. No more cylinder body.
+- Jointed limbs: shoulders and elbows with cream cuffs and
+  mitten hands with thumbs; hips and knees with toed boots
+  and soles. Knees bend one way, elbows the other, checked
+  in the harness.
+- Soft ochre backpack: rounded body, brick flap and pocket,
+  strap buckles, canteen on the side, cream bedroll with
+  spiral ring ends and ties. Shoulder straps join at a chest
+  strap over the coat.
+- Scarf wraps the neck with a knot and trails in four
+  segments offset to the side, clear of the backpack.
+- Pose blending: walk, idle, sit, sail and jump are weights
+  that ease toward the current state, so nothing snaps.
+  Walk has swing, knee and elbow bend, bob, lean and torso
+  twist. Idle breathes, looks around and blinks. Sit after
+  9 seconds alone. Jump flares the arms and splits the legs.
+  Sailing sits with the right hand back on the tiller.
+- Close up button top right, with Front, Side and Back
+  views, moves the camera in on the character. Day, Dusk and
+  Night stay where they were.
+- Small fix found on the way: the camera up vector in
+  `src/planet.js` was used but never defined. It is defined
+  now, and the harness checks for it.
+
+Code: `src/character.js` (model and poses), `src/planet.js`
+(close up camera), `src/input.js`, `src/ui.js`, `src/state.js`,
+`styles.css`, both index shells. Tests: `tests/harness.mjs`,
+47 checks, including pose targets summing to 1, blend easing,
+finite bounded angles for every pose, walk swing signs, sit
+timer, seated sailing arm, blink, and the close up controls
+in both shells.
+
+Known limits: the preview was screenshot-checked front, back,
+side and jump, and approved 26 Dec 2026. Walk mid-stride, the
+idle sit and the seated boat pose could not be captured by
+the preview probe, and the repo copy has no browser render
+check in this environment, so the live page wants eyes on
+those poses. Screenshots for this entry are outstanding,
+same as the others.
