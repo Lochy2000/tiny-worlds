@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="build" content="parcel-island-2026-12-26">
+<meta name="description" content="Parcel Island - drive a delivery trike round a small island village, parcels against the clock, fourteen secrets to find. Part of Tiny Worlds.">
+<title>Parcel Island - Tiny Worlds</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css">
+<script type="importmap">
+{ "imports": { "three": "https://unpkg.com/three@0.160.0/build/three.module.js" } }
+</script>
+</head>
+<body>
+<canvas id="scene"></canvas>
+
+<div class="ui" id="topbar">
+  <div id="topleft">
+    <div id="title">Parcel Island</div>
+    <div id="hint">WASD to drive. Space handbrake. R reset. Drag to look.</div>
+    <div id="objective">Pick up a parcel at the depot</div>
+    <div id="timerWrap"><div id="timerBar"></div><span id="timerText"></span></div>
+  </div>
+  <div id="topright">
+    <div id="counters">Delivered 0&nbsp;&nbsp; Streak 0&nbsp;&nbsp; Best 0&nbsp;&nbsp; Secrets 0/14</div>
+    <div class="btnrow">
+      <button type="button" id="startBtn">Start the round</button>
+      <button type="button" data-action="auto">Auto lap</button>
+    </div>
+    <div class="btnrow">
+      <button type="button" data-sky="day">Day</button>
+      <button type="button" data-sky="dusk">Dusk</button>
+      <button type="button" data-sky="night">Night</button>
+    </div>
+    <div class="btnrow">
+      <button type="button" data-action="secrets">Secrets</button>
+      <button type="button" data-action="postcard">Postcard</button>
+      <button type="button" data-action="sound">Sound on</button>
+      <button type="button" data-action="reset">Reset</button>
+    </div>
+    <div class="btnrow" id="views"></div>
+  </div>
+</div>
+
+<div class="ui" id="speed">0 km/h</div>
+<div class="ui" id="caption"></div>
+<div class="ui" id="toast"></div>
+
+<div id="secretsPanel" hidden>
+  <div id="secretHead">
+    <span id="secretTitle">Secrets 0/14</span>
+    <button type="button" data-action="secrets">Close</button>
+  </div>
+  <div id="secretList"></div>
+</div>
+
+<div class="ui" id="touchLeft">
+  <button type="button" data-touch="left">Left</button>
+  <button type="button" data-touch="right">Right</button>
+</div>
+<div class="ui" id="touchRight">
+  <button type="button" data-touch="drift">Drift</button>
+  <button type="button" data-touch="brake">Brake</button>
+  <button type="button" data-touch="pedal">Pedal</button>
+</div>
+
+<script type="module" src="src/main.js"></script>
+</body>
+</html>

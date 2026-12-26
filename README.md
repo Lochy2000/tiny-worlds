@@ -2,8 +2,8 @@
 
 Small interactive Three.js, WebGL and canvas projects that run in the
 browser. A marbling tray, a pokeable 3D room, a tiny planet,
-endless hills, a black hole, a village that builds itself and
-more. Six projects so far.
+endless hills, a black hole, a village that builds itself, a
+delivery trike and more. Seven projects so far.
 Each one is built one at a time, with notes on how it works.
 
 Every project is one idea taken as far as it goes. There is a lot to do
@@ -21,7 +21,7 @@ project folder has a write-up.
 | [Endless Hills](projects/endless-hills/) | Procedural hills that generate as you walk. Ponds, trees, weather that rolls in, day turning to night. Plant trees, drop flags, call the rain, save a postcard. | Three.js, noise, instancing | Ready |
 | [Event Horizon](projects/event-horizon/) | Throw planets at a black hole. Drag to aim, the dashed line is the path they will take. Slingshot them into orbits or feed the hole and watch the disc flare. | Three.js, WebGL shaders, physics | Ready |
 | [Collapse Village](projects/collapse-village/) | A wave-function-collapse town builder. Tap ghost tiles and a village resolves around your choices. Force rivers and roads, lock what you love, re-roll the rest, save a postcard. | Canvas, WFC algorithm | Ready |
-| Parcel Island | Drive a delivery trike around a small island with arcade physics. | Three.js, physics | Planned |
+| [Parcel Island](projects/parcel-island/) | Drive a delivery trike round an island village. Parcels against the clock, drift, ramps, knockable cones, fourteen secrets. | Three.js, arcade physics | Ready |
 | Portal Room | Place two portals on walls and throw things, then yourself, through them. | Three.js, render targets | Planned |
 | Cartridge | A 3D handheld console. Swap cartridges to play tiny games on its screen. | Three.js, canvas | Planned |
 
@@ -33,7 +33,8 @@ places on the planet. Each project also has its own path: [Ink Tray](https://loc
 [Small Planet](https://lochy2000.github.io/tiny-worlds/projects/small-planet/),
 [Endless Hills](https://lochy2000.github.io/tiny-worlds/projects/endless-hills/),
 [Event Horizon](https://lochy2000.github.io/tiny-worlds/projects/event-horizon/)
-and [Collapse Village](https://lochy2000.github.io/tiny-worlds/projects/collapse-village/).
+[Collapse Village](https://lochy2000.github.io/tiny-worlds/projects/collapse-village/)
+and [Parcel Island](https://lochy2000.github.io/tiny-worlds/projects/parcel-island/).
 
 ## Design rules
 
@@ -65,9 +66,10 @@ python3 -m http.server 8000
 # then visit http://localhost:8000/projects/the-room/
 ```
 
-The Room, Small Planet, Endless Hills and Event Horizon load
-Three.js from a CDN, so they need a network connection. Small
-Planet, Endless Hills, Event Horizon and Collapse Village are
+The Room, Small Planet, Endless Hills, Event Horizon and
+Parcel Island load Three.js from a CDN, so they need a
+network connection. Small Planet, Endless Hills, Event
+Horizon, Collapse Village and Parcel Island are
 ES modules, so serve the repo root rather than opening their
 files directly. Ink Tray and Collapse Village have no
 dependencies at all.

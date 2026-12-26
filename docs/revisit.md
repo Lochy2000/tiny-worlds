@@ -1,6 +1,6 @@
 # Revisit checklist
 
-Six projects are live. Before building more, go back over each one
+Seven projects are live. Before building more, go back over each one
 and check it properly. The harness checks prove the logic. They do
 not prove the look or the feel. That needs eyes on a phone and a
 desktop.
@@ -157,6 +157,28 @@ Write down what is off, fix it, then tick.
       was screenshot-checked and approved 26 Dec 2026, so the
       live page wants eyes on it against that memory.
 
+## Parcel Island
+
+- [ ] Hold W and steer. A goes left, D goes right, driving
+      feels right at speed and in corners. Space drifts.
+- [ ] Pick up at the depot, follow beacon and chevron,
+      deliver in time. Combo time banks onto the next parcel.
+- [ ] Fourth parcel goes to the lighthouse keeper.
+- [ ] Ramps launch, air tilt and landing squash read well.
+      Crates, cones and barrels knock over.
+- [ ] Harbour quay and dock drive as decks. Shallows splash
+      and drag. Houses and fences slide, jumps clear fences.
+- [ ] Secrets trigger: bell, gulls, bottle, golden parcel,
+      cones, big air, drift, splash, night delivery, streaks.
+      Hints list and counter update, toasts show.
+- [ ] Day, Dusk and Night cross-fade. Windows and lamps lit,
+      lighthouse beam turning, grass dark at night.
+- [ ] Phone HUD: counters, buttons, speed and touch pedals
+      clear of each other and the edges. Postcard saves.
+- [ ] Repo copy has had no browser render check. The preview
+      was screenshot-checked, reviewed and approved 26 Dec
+      2026, so the live page wants eyes on it.
+
 ## Repo level
 
 - [ ] About description and topics pasted in on GitHub.
@@ -164,5 +186,5 @@ Write down what is off, fix it, then tick.
 - [ ] Social preview image set.
 - [ ] README opens with a GIF or screenshot, not just text.
 - [ ] Live demo links all checked from the README table.
-- [ ] Root page is Small Planet, links to the other five projects.
+- [ ] Root page is Small Planet, links to the other six projects.
 - [ ] Licence, contributing guide and writing style still accurate.

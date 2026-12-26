@@ -1,0 +1,118 @@
+/* Parcel Island: full-bleed canvas, plain text labels at the
+   edges, compact HUD that stays inside a phone frame. */
+* { box-sizing: border-box; }
+html, body {
+  margin: 0; padding: 0; height: 100%; overflow: hidden;
+  background: #F2E3C2; color: #1A1714;
+  font-family: "Archivo", sans-serif;
+  -webkit-user-select: none; user-select: none;
+  touch-action: none;
+}
+#scene { display: block; width: 100%; height: 100%; }
+.ui { position: fixed; z-index: 5; }
+#topbar {
+  top: 0; left: 0; right: 0;
+  display: flex; justify-content: space-between; align-items: flex-start;
+  gap: 12px;
+  padding: calc(12px + env(safe-area-inset-top)) 14px 0;
+  pointer-events: none;
+}
+#topleft { min-width: 0; }
+#title { font-size: 22px; font-weight: 700; letter-spacing: 0.01em; }
+#hint {
+  font-family: "IBM Plex Mono", monospace; font-size: 12px;
+  opacity: 0.78; margin-top: 2px;
+}
+#objective {
+  font-family: "IBM Plex Mono", monospace; font-size: 14px;
+  font-weight: 500; margin-top: 10px;
+}
+#timerWrap {
+  position: relative; width: min(280px, 52vw); height: 16px;
+  margin-top: 5px; border: 1.5px solid rgba(26, 23, 20, 0.55);
+  opacity: 0.25;
+}
+#timerBar { height: 100%; width: 100%; background: #C98A1B; }
+#timerText {
+  position: absolute; right: 5px; top: 0; line-height: 15px;
+  font-family: "IBM Plex Mono", monospace; font-size: 11px;
+}
+#topright {
+  text-align: right; pointer-events: auto; flex-shrink: 0;
+  max-width: 58vw;
+}
+#counters {
+  font-family: "IBM Plex Mono", monospace; font-size: 12px;
+  margin-bottom: 6px; white-space: nowrap;
+}
+.btnrow {
+  display: flex; gap: 10px; justify-content: flex-end;
+  flex-wrap: wrap; margin-bottom: 4px;
+}
+button {
+  font-family: "IBM Plex Mono", monospace; font-size: 12.5px;
+  background: none; border: none; color: inherit; cursor: pointer;
+  padding: 3px 1px; text-decoration: underline;
+  text-underline-offset: 3px; opacity: 0.82;
+}
+button:hover, button:focus-visible { color: #A63A2A; opacity: 1; }
+button.active { color: #A63A2A; opacity: 1; font-weight: 500; }
+#speed {
+  left: 14px; bottom: calc(14px + env(safe-area-inset-bottom));
+  font-family: "IBM Plex Mono", monospace; font-size: 15px;
+}
+#caption {
+  left: 50%; bottom: 12%; transform: translateX(-50%);
+  max-width: min(560px, 88vw); text-align: center;
+  font-family: "IBM Plex Mono", monospace; font-size: 13.5px;
+  opacity: 0; transition: opacity 0.35s; pointer-events: none;
+}
+#caption.show { opacity: 1; }
+#toast {
+  left: 50%; top: 16%; transform: translateX(-50%);
+  max-width: min(520px, 88vw); text-align: center;
+  font-size: 17px; font-weight: 700;
+  opacity: 0; transition: opacity 0.3s; pointer-events: none;
+}
+#toast.show { opacity: 1; }
+#secretsPanel {
+  position: fixed; z-index: 9;
+  top: 50%; left: 50%; transform: translate(-50%, -50%);
+  width: min(460px, 92vw); max-height: 82vh; overflow-y: auto;
+  background: #F3EFE6; border: 1.5px solid #1A1714;
+  padding: 14px 16px;
+}
+#secretHead {
+  display: flex; justify-content: space-between; align-items: center;
+  font-weight: 700; font-size: 16px; margin-bottom: 8px;
+}
+.secretRow {
+  font-family: "IBM Plex Mono", monospace; font-size: 12.5px;
+  padding: 4px 0; border-top: 1px solid rgba(26, 23, 20, 0.18);
+  opacity: 0.75;
+}
+.secretRow.found { opacity: 1; color: #A63A2A; }
+#touchLeft, #touchRight {
+  bottom: calc(52px + env(safe-area-inset-bottom));
+  display: none; gap: 14px;
+}
+#touchLeft { left: 14px; }
+#touchRight { right: 14px; }
+#touchLeft button, #touchRight button {
+  font-size: 15px; padding: 14px 8px; opacity: 0.9;
+}
+#touchLeft button.down, #touchRight button.down { color: #A63A2A; }
+@media (pointer: coarse) {
+  #touchLeft, #touchRight { display: flex; }
+  #speed { bottom: calc(118px + env(safe-area-inset-bottom)); }
+}
+@media (max-width: 560px) {
+  #title { font-size: 18px; }
+  #hint { display: none; }
+  #objective { font-size: 12.5px; margin-top: 6px; }
+  #counters { font-size: 10.5px; white-space: normal; }
+  button { font-size: 11.5px; }
+  .btnrow { gap: 7px; }
+  #views { display: none; }
+  #toast { font-size: 15px; top: 20%; }
+}
