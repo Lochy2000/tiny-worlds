@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="build" content="collapse-village-2026-12-26">
+<meta name="description" content="Collapse Village - a wave-function-collapse town builder. Tap tiles, force rivers and roads, lock what you love, re-roll the rest. Part of Tiny Worlds.">
+<title>Collapse Village - Tiny Worlds</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<canvas id="scene"></canvas>
+
+<div class="ui" id="topbar">
+  <div>
+    <div id="title">Collapse Village</div>
+    <div id="hint">Tap a ghost tile to collapse it. Force a river, lock what you love, re-roll the rest.</div>
+  </div>
+  <div id="topright">
+    <div id="counters"></div>
+    <div id="seedLabel"></div>
+  </div>
+</div>
+
+<div class="ui" id="caption"></div>
+
+<div class="ui" id="bottombar">
+<div class="strip" id="tools">
+  <button type="button" data-tool="collapse"><span class="key">1</span>Collapse</button>
+  <button type="button" data-tool="river"><span class="key">2</span>River</button>
+  <button type="button" data-tool="road"><span class="key">3</span>Road</button>
+  <button type="button" data-tool="house"><span class="key">4</span>House</button>
+  <button type="button" data-tool="trees"><span class="key">5</span>Trees</button>
+  <button type="button" data-tool="lock"><span class="key">6</span>Lock</button>
+</div>
+
+<div class="ui strip" id="actions">
+  <button type="button" data-action="auto">Auto</button>
+  <button type="button" data-action="speed">Speed 1x</button>
+  <button type="button" data-action="undo">Undo</button>
+  <button type="button" data-action="reroll">Re-roll</button>
+  <button type="button" data-action="season">Spring</button>
+  <button type="button" data-action="night">Night</button>
+  <button type="button" data-action="reseed">Reseed</button>
+  <button type="button" data-action="postcard">Postcard</button>
+  <button type="button" data-action="sound">Sound on</button>
+</div>
+</div>
+
+<script type="module" src="src/main.js"></script>
+</body>
+</html>

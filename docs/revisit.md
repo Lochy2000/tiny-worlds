@@ -1,6 +1,6 @@
 # Revisit checklist
 
-Five projects are live. Before building more, go back over each one
+Six projects are live. Before building more, go back over each one
 and check it properly. The harness checks prove the logic. They do
 not prove the look or the feel. That needs eyes on a phone and a
 desktop.
@@ -104,6 +104,27 @@ Write down what is off, fix it, then tick.
 - [ ] Gravity and time speed toggles. Pause, clear, reset, mute.
 - [ ] Postcard saves the view as a PNG.
 
+## Collapse Village
+
+- [ ] Tap ghost tiles on a phone. Picking lands on the tile
+      tapped, ripples show, board fits portrait with margins.
+- [ ] Force River, Road, House and Trees. Banks, bridges and
+      front doors facing roads appear. Refusals read clearly
+      and never corrupt the board.
+- [ ] Lock tiles, re-roll the rest. Locked tiles stay put.
+- [ ] Undo steps back cleanly, including after a re-roll.
+- [ ] Auto at each speed, pause mid-run. Village completes.
+- [ ] Four seasons and night. Windows and lamps lit, ghost
+      dots still readable at night.
+- [ ] Character wanders the streets and survives a re-roll.
+- [ ] Reseed changes the URL seed and the same seed rebuilds
+      the same arrival village. Postcard PNG has no interface.
+- [ ] Counters and both control strips clear of the right edge
+      on a narrow phone.
+- [ ] Repo copy has had no browser render check. The preview
+      was screenshot-checked and approved 26 Dec 2026, so the
+      live page wants eyes on it against that memory.
+
 ## Repo level
 
 - [ ] About description and topics pasted in on GitHub.
@@ -111,5 +132,5 @@ Write down what is off, fix it, then tick.
 - [ ] Social preview image set.
 - [ ] README opens with a GIF or screenshot, not just text.
 - [ ] Live demo links all checked from the README table.
-- [ ] Root page is Small Planet, links to the other four projects.
+- [ ] Root page is Small Planet, links to the other five projects.
 - [ ] Licence, contributing guide and writing style still accurate.
