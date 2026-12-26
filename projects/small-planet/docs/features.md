@@ -199,3 +199,66 @@ the preview probe, and the repo copy has no browser render
 check in this environment, so the live page wants eyes on
 those poses. Screenshots for this entry are outstanding,
 same as the others.
+
+## Redesign stage 3: boat and props (26 Dec 2026)
+
+Third stage of the staged redesign. The boat read as a crate
+with a plain sail. Atmosphere and character were already done
+in stages 1 and 2 and did not change here.
+
+- Dinghy hull lofted from seven stations, stern to bow: wide
+  amidships, pinched bow, flat transom. Painted brick stripe
+  along the topsides, gunwale rail following the sheer line,
+  two plank seams a side, pale interior skin, floorboards
+  with gaps and three thwart benches. The aft bench height
+  matches the seated pose lift, so he sits on it, not in it.
+  The boat is 1.58 units long. The oceans are small, so the
+  boat stays small.
+- Billowing striped mainsail on a grid, boom swung out to
+  starboard so the sail clears his head, plus a jib. Rigging:
+  forestay, backstays, shrouds, mainsheet. Pennant at the
+  masthead. Tiller reaches forward to the seated right hand,
+  rudder blade behind the transom.
+- Cargo: crate with battens, barrel with hoops, coiled rope,
+  shipped oar along the port side.
+- Caged stern lantern with a warm halo and point light at
+  night, same glow curve as the house windows and lamps.
+- Water: fading foam wake dropped behind the stern, bow foam
+  that grows with speed, heel into turns eased frame to
+  frame, gentle bob and yaw while moored. Boarding is still
+  near-instant and A and D still steer left and right.
+- Dock rebuilt: planks with gaps, side beams, capped posts
+  in pairs, rope swags down one side, a cleat at the water
+  end and a sagging mooring line redrawn each frame from
+  cleat to bow while moored. It hides when you sail.
+- Houses: layered tile roofs with ridge caps, window frames
+  with mullions and sills front and side, door frame, lintel
+  and knob, stone foundation, chimney pot with the smoke
+  starting above it.
+- Fences have two rails between capped posts. Lamps have
+  cage bars, a tray, a base and a night halo. Trees gained
+  a second smaller crown, instanced for the scattered ones
+  so it stays one extra draw call.
+- Sail button top right puts you straight in the boat on
+  deep water near where you stand, reading Step ashore while
+  sailing. The search walks rings outward from where you are,
+  so it finds water or land if any exists within reach.
+  Close up and Day, Dusk, Night stay where they were.
+
+Code: `src/boat.js` (dinghy, dock, mooring, Sail button),
+`src/settlement.js` (houses, fences, lamps), `src/scatter.js`
+(second crown), `src/planet.js` (lamp and lantern halos),
+`src/main.js`, `src/input.js`, `src/ui.js`, `src/state.js`,
+`styles.css`, both index shells. Tests: `tests/harness.mjs`,
+69 checks, including dinghy part count, heel sign and clamp,
+dock mooring and line sag, Sail button boarding on deep
+water, sailing distance, wake, Step ashore landing on land,
+house and tree part counts, and the Sail button in both
+shells.
+
+Known limits: the preview was screenshot-checked at phone
+width and approved 26 Dec 2026. Desktop framing, held-key
+steering and the repo copy have no browser render check in
+this environment, so the live page wants eyes on those. The
+boat can still sail through the rock islet. Screenshots for
+this entry are outstanding, same as the others.

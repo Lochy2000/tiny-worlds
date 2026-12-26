@@ -525,13 +525,18 @@ export function updateSky() {
     house.windowMat.emissiveIntensity = glow(house.dir) * 1.5;
   }
   for (const lamp of S.lamps) {
-    lamp.bulbMat.emissiveIntensity = glow(lamp.dir) * 1.6;
+    const lampGlow = glow(lamp.dir);
+    lamp.bulbMat.emissiveIntensity = lampGlow * 1.6;
+    if (lamp.haloMat) lamp.haloMat.opacity = lampGlow * 0.30;
   }
   if (boat.group) {
     const boatNight = glow(boat.dir);
     boat.group.userData.lanternMat.emissiveIntensity = boatNight * 1.5;
     if (boat.group.userData.lanternLight) {
       boat.group.userData.lanternLight.intensity = boatNight * 2.2;
+    }
+    if (boat.group.userData.lanternHaloMat) {
+      boat.group.userData.lanternHaloMat.opacity = boatNight * 0.32;
     }
   }
   if (S.oceanMat) {

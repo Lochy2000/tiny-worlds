@@ -40,6 +40,9 @@ export class Vector3 {
     const d = this.dot(v) / (this.length() * v.length() || 1);
     return Math.acos(Math.min(1, Math.max(-1, d)));
   }
+  distanceTo(v) {
+    return Math.hypot(this.x - v.x, this.y - v.y, this.z - v.z);
+  }
   lerp(v, t) {
     this.x += (v.x - this.x) * t;
     this.y += (v.y - this.y) * t;
@@ -165,14 +168,26 @@ class Obj {
       },
       rotateX() {}, rotateY() {}, scale() {}, translate() {},
       computeVertexNormals() {}, dispose() {},
-      setAttribute() {}
+      setAttribute() {}, setIndex() {}
     };
   }
-  add(...objs) { this.children.push(...objs); return this; }
+  add(...objs) {
+    for (const o of objs) { o.parent = this; this.children.push(o); }
+    return this;
+  }
   remove() {}
   traverse(fn) { fn(this); this.children.forEach(c => c.traverse && c.traverse(fn)); }
   rotateX() {} rotateY() {} rotateZ() {}
   lookAt() {}
+  updateMatrixWorld() {}
+  getWorldPosition(v) {
+    // Position-only world transform. Rotation is identity in the
+    // stub, which is enough for distance and sag checks.
+    v.copy(this.position);
+    let p = this.parent;
+    while (p) { v.add(p.position); p = p.parent; }
+    return v;
+  }
   translateY() {}
   setMatrixAt() {}
   setColorAt() {}
@@ -195,6 +210,13 @@ export class InstancedMesh extends Mesh {
   setColorAt() { this.instanceColor = { needsUpdate: false }; }
 }
 export class Points extends Mesh {}
+export class Line extends Obj {
+  constructor(geometry, material) {
+    super();
+    if (geometry) this.geometry = geometry;
+    if (material) this.material = material;
+  }
+}
 export class Scene extends Obj {}
 export class PerspectiveCamera extends Obj {}
 export class DirectionalLight extends Obj {
@@ -236,7 +258,8 @@ class Geo {
   rotateX() { return this; } rotateY() { return this; }
   scale() { return this; } translate() { return this; }
   computeVertexNormals() {} dispose() {}
-  setAttribute() {}
+  setAttribute(name, attr) { this.attributes[name] = attr; }
+  setIndex() {}
   toNonIndexed() { return this; }
 }
 export class IcosahedronGeometry extends Geo {}
@@ -253,7 +276,17 @@ export class OctahedronGeometry extends Geo {}
 export class ShapeGeometry extends Geo {}
 export class BufferGeometry extends Geo {}
 export class BufferAttribute {
-  constructor(array, itemSize) { this.array = array; this.itemSize = itemSize; }
+  constructor(array, itemSize) {
+    this.array = array; this.itemSize = itemSize;
+    this.count = array.length / itemSize;
+    this.needsUpdate = false;
+  }
+  setXYZ(i, x, y, z) {
+    this.array[i * 3] = x; this.array[i * 3 + 1] = y;
+    this.array[i * 3 + 2] = z;
+  }
+  getY(i) { return this.array[i * this.itemSize + 1]; }
+  setY(i, y) { this.array[i * this.itemSize + 1] = y; }
 }
 export class Shape {
   moveTo() {} lineTo() {} closePath() {}
@@ -266,6 +299,7 @@ export class MeshStandardMaterial extends Mat {}
 export class MeshBasicMaterial extends Mat {}
 export class PointsMaterial extends Mat {}
 export class ShaderMaterial extends Mat {}
+export class LineBasicMaterial extends Mat {}
 export const SRGBColorSpace = 'srgb';
 export const BackSide = 1;
 export const DoubleSide = 2;

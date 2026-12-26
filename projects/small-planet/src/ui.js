@@ -37,3 +37,10 @@ export function setTool(name) {
   document.querySelectorAll('#tools button').forEach(b =>
     b.classList.toggle('active', b.dataset.tool === name));
 }
+
+export function updateSailUI() {
+  const btn = document.getElementById('sailBtn');
+  if (!btn) return;
+  btn.textContent = S.sailing ? 'Step ashore' : 'Sail';
+  btn.classList.toggle('active', S.sailing);
+}

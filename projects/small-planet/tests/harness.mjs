@@ -399,13 +399,138 @@ function setChar(dir, heading) {
       h.includes('id="closeUpBtn"') && h.includes('data-view="front"') &&
       h.includes('data-view="side"') && h.includes('data-view="back"') &&
       h.includes('data-sky="dusk"')));
-  check('build marker is character stage in both shells',
+  check('build marker is boat stage in both shells',
     [rootHtml, projHtml].every(h =>
-      h.includes('small-planet-character-2026-12-26')));
+      h.includes('small-planet-boat-2026-12-26')));
   check('camera up vector defined, close up branch present',
     planetSrc2.includes('const camUp') &&
     planetSrc2.includes('S.closeUp'));
 }
+
+/* ---------- boat and props redesign stage 3 ---------- */
+{
+  const settlement = await import('../src/settlement.js');
+  const scatterMod = await import('../src/scatter.js');
+  // Dinghy model: many parts, lantern, halo, bow foam, sails.
+  boatMod.buildBoat();
+  let meshes = 0, casters = 0;
+  boatMod.boat.group.traverse(o => {
+    if (o.constructor.name === 'Mesh') {
+      meshes++;
+      if (o.castShadow) casters++;
+    }
+  });
+  check('dinghy built from many parts', meshes >= 55, `${meshes} meshes`);
+  check('dinghy parts cast shadows', casters >= 25, `${casters} casters`);
+  check('lantern, halo and bow foam wired',
+    !!(boatMod.boat.group.userData.lanternMat &&
+       boatMod.boat.group.userData.lanternHaloMat &&
+       boatMod.boat.group.userData.bowFoamMats.length === 2));
+  check('boat stays small for small oceans',
+    boatMod.BOAT_LENGTH > 1.3 && boatMod.BOAT_LENGTH < 1.8,
+    `${boatMod.BOAT_LENGTH} units`);
+  const stations = boatMod.HULL_STATIONS;
+  check('hull loft pinches at the bow, wide amidships',
+    stations[stations.length - 1][1] < 0.06 &&
+    Math.max(...stations.map(st => st[1])) > 0.34);
+
+  // Heel: opposite turns heel opposite ways, clamped.
+  const up = new THREE.Vector3(0, 1, 0);
+  const fwd = new THREE.Vector3(0, 0, 1);
+  const heelR = boatMod.heelFor(new THREE.Vector3(2, 0, 2), fwd, up);
+  const heelL = boatMod.heelFor(new THREE.Vector3(-2, 0, 2), fwd, up);
+  check('heel sign flips with turn direction',
+    Math.sign(heelR) === -Math.sign(heelL) && heelR !== 0,
+    `right ${heelR.toFixed(3)}, left ${heelL.toFixed(3)}`);
+  check('heel clamped', Math.abs(
+    boatMod.heelFor(new THREE.Vector3(50, 0, 0), fwd, up)) <= 0.20);
+
+  // Dock and mooring from a coastal spawn.
+  const coast = findDir(h => h > 0.05 && h < 0.35);
+  setChar(coast, new THREE.Vector3(0, 0, -1));
+  S.placed = []; S.houses = []; S.lamps = []; S.colliders = [];
+  S.fenceSegs = [];
+  boatMod.buildDock();
+  check('dock found water and moored the boat',
+    !!S.dockDir && boatMod.boat.group.visible &&
+    planet.heightAt(boatMod.boat.dir) < -0.3,
+    `boat water depth ${planet.heightAt(boatMod.boat.dir).toFixed(2)}`);
+  boatMod.placeBoat(0.016, 1000);
+  check('mooring line shown while moored',
+    !!S.mooringLine && S.mooringLine.visible === true);
+  const attr = S.mooringLine.geometry.attributes.position;
+  const midR = Math.hypot(attr.array[18], attr.array[19], attr.array[20]);
+  const endR = Math.hypot(attr.array[0], attr.array[1], attr.array[2]);
+  check('mooring line sags', midR < endR,
+    `mid radius ${midR.toFixed(2)} under cleat ${endR.toFixed(2)}`);
+
+  // Sail button: into deep water, then back ashore.
+  boatMod.toggleSail();
+  check('Sail button boards on deep water',
+    S.sailing === true && planet.heightAt(boatMod.boat.dir) < -0.3,
+    `depth ${planet.heightAt(boatMod.boat.dir).toFixed(2)}`);
+  boatMod.placeBoat(0.016, 2000);
+  check('mooring line hidden while sailing',
+    S.mooringLine.visible === false);
+  const beforeSail = boatMod.boat.dir.clone();
+  input.keys.KeyW = true;
+  camFwd = char.heading.clone();
+  for (let i = 0; i < 180; i++) moveCharacter(1 / 60);
+  check('sailing from the button moves',
+    beforeSail.angleTo(boatMod.boat.dir) * R > 1,
+    `moved ${(beforeSail.angleTo(boatMod.boat.dir) * R).toFixed(2)} units`);
+  check('wake dropped behind the boat', boatMod.wake.length > 0,
+    `${boatMod.wake.length} wake quads`);
+  const w0 = boatMod.wake[0];
+  check('wake carries fading opacity',
+    w0.base > 0 && w0.base < 0.5 && w0.life <= 1);
+  // Back to deep water first: the long sail may have run
+  // aground and stepped off already, which is its own feature.
+  const deepAgain = boatMod.findNear(
+    boatMod.boat.dir, h => h < -0.4, 3.0);
+  boatMod.boat.dir.copy(deepAgain);
+  boatMod.boat.lastDeepDir = deepAgain.clone();
+  char.dir.copy(deepAgain);
+  S.sailing = true;
+  boatMod.toggleSail();
+  check('Step ashore lands on land',
+    S.sailing === false && planet.heightAt(char.dir) > 0.15,
+    `shore height ${planet.heightAt(char.dir).toFixed(2)}`);
+
+  // Props: house detail, tree second crown, source checks for
+  // fence rails and lamp cages.
+  const houseDir = findDir(h => h > 0.25 && h < 0.55);
+  const house = settlement.makeHouse(houseDir);
+  let houseMeshes = 0;
+  house.traverse(o => { if (o.constructor.name === 'Mesh') houseMeshes++; });
+  check('house rebuilt with roof tiers, frames, foundation',
+    houseMeshes >= 22, `${houseMeshes} meshes`);
+  const tree = scatterMod.makeTree(1);
+  let treeMeshes = 0;
+  tree.traverse(o => { if (o.constructor.name === 'Mesh') treeMeshes++; });
+  check('tree has trunk and two crowns', treeMeshes === 3);
+  const settleSrc = readFileSync(
+    new URL('../src/settlement.js', import.meta.url), 'utf8');
+  const scatterSrc = readFileSync(
+    new URL('../src/scatter.js', import.meta.url), 'utf8');
+  check('fence rails and capped posts in source',
+    settleSrc.includes('Two rails to the previous post') &&
+    settleSrc.includes('ConeGeometry(0.065'));
+  check('lamp cage and halo in source',
+    settleSrc.includes('Cage bars round the bulb') &&
+    settleSrc.includes('haloMat'));
+  check('instanced second crown in source',
+    scatterSrc.includes('crowns2'));
+  const rootHtml3 = readFileSync(
+    new URL('../../../index.html', import.meta.url), 'utf8');
+  const projHtml3 = readFileSync(
+    new URL('../index.html', import.meta.url), 'utf8');
+  check('Sail button in both shells beside Close up',
+    [rootHtml3, projHtml3].every(h =>
+      h.includes('id="sailBtn"') && h.includes('id="closeUpBtn"') &&
+      h.includes('data-sky="night"')));
+}
+
 
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

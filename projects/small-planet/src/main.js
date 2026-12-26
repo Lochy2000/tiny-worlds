@@ -11,7 +11,7 @@ import { heightAt, slopeAt, alignToNormal, initSky, updateCamera, updateSky, fir
 import { FOG_DENSITY, SKY_JUMPS } from './atmosphere.js';
 import { buildPlanet } from './world.js';
 import { char, buildCharacter, moveCharacter, updateJump, placeCharacter } from './character.js';
-import { boat, wake, buildBoat, placeBoat, boardBoat } from './boat.js';
+import { boat, wake, buildBoat, placeBoat, boardBoat, toggleSail } from './boat.js';
 import { jump, useToolStart, useToolEnd, updateRaise, finishRain } from './tools.js';
 import { initInput, clearDesiredLock } from './input.js';
 import { caption, setStonesLabel } from './ui.js';
@@ -121,7 +121,7 @@ function jumpToSky(name) {
 }
 
 initInput(canvas, {
-  jump, useToolStart, useToolEnd, jumpToSky,
+  jump, useToolStart, useToolEnd, jumpToSky, toggleSail,
   newPlanet() {
     buildPlanet(Math.floor(Math.random() * 900000) + 100000);
     caption('New planet. Seed ' + S.seed + '.');
@@ -157,7 +157,7 @@ function animate() {
   for (let i = wake.length - 1; i >= 0; i--) {
     const w = wake[i];
     w.life -= dt * 0.55;
-    w.quad.material.opacity = Math.max(0, w.life) * 0.3;
+    w.quad.material.opacity = Math.max(0, w.life) * (w.base || 0.3);
     w.quad.scale.multiplyScalar(1 + dt * 0.7);
     if (w.life <= 0) {
       S.scene.remove(w.quad);
@@ -212,7 +212,7 @@ function animate() {
   for (const house of S.houses) {
     for (const puff of house.smoke) {
       const phase = (time * 0.00012 + puff.userData.phase) % 1;
-      puff.position.y = 1.3 + phase * 0.9;
+      puff.position.y = 1.58 + phase * 0.9;
       puff.position.x = 0.28 + phase * 0.25;
       puff.scale.setScalar(0.6 + phase * 1.1);
     }

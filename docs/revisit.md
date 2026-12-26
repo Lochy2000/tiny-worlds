@@ -65,8 +65,20 @@ Write down what is off, fix it, then tick.
       pose and seated sailing pose with hand on the tiller.
       These could not be captured in the preview probe.
 - [ ] Poses blend without snapping: walk to idle, idle to
-      sit, boarding into the seated pose. Boat redesign is
-      still to come.
+      sit, boarding into the seated pose.
+- [ ] Boat stage 3 (26 Dec 2026): dinghy hull, stripe,
+      benches, billowing sails clear of his head, rigging,
+      tiller to the seated hand, cargo. Reads as a boat at
+      gameplay distance and close up, phone and desktop.
+- [ ] Wake and bow foam at speed, heel in turns, bob and
+      yaw while moored. Lantern halo at night.
+- [ ] Dock planks, posts, rope swags and the mooring line
+      to the bow. Line hides when sailing.
+- [ ] Sail button boards on deep water, Step ashore lands
+      on land. Held-key steering A left, D right.
+- [ ] House tile roofs, window frames, foundations and
+      chimney pots. Fence rails, lamp cages and halos,
+      second tree crowns.
 - [ ] Plant, Raise and Rain tools. Refusals from the boat are clear.
 - [ ] Five stones collectable, fifth one by boat.
 - [ ] Screenshots: the five shots in

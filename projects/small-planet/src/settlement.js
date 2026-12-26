@@ -8,47 +8,107 @@ import { heightAt, slopeAt, groundPoint, randomDir, findLand, randomTangent, ali
 
 export function makeHouse(dir) {
   const g = new THREE.Group();
+  const wallMat = new THREE.MeshStandardMaterial({
+    color: '#EDE8DE', roughness: 1 });
+  const trimMat = new THREE.MeshStandardMaterial({
+    color: COL.trunk, roughness: 1 });
+  const stoneMat = new THREE.MeshStandardMaterial({
+    color: COL.stone, flatShading: true, roughness: 1 });
+  // Stone foundation, slightly wider than the walls.
+  const foundation = new THREE.Mesh(
+    new THREE.BoxGeometry(1.0, 0.16, 0.9), stoneMat);
+  foundation.position.y = 0.05;
+  foundation.castShadow = true; foundation.receiveShadow = true;
   const walls = new THREE.Mesh(
-    new THREE.BoxGeometry(0.9, 0.65, 0.8),
-    new THREE.MeshStandardMaterial({ color: '#EDE8DE', roughness: 1 }));
-  walls.position.y = 0.33; walls.castShadow = true; walls.receiveShadow = true;
-  const roof = new THREE.Mesh(
-    new THREE.ConeGeometry(0.78, 0.5, 4),
-    new THREE.MeshStandardMaterial({ color: COL.brick, flatShading: true, roughness: 1 }));
-  roof.position.y = 0.9; roof.rotation.y = Math.PI / 4; roof.castShadow = true;
-  roof.receiveShadow = true;
+    new THREE.BoxGeometry(0.9, 0.65, 0.8), wallMat);
+  walls.position.y = 0.42; walls.castShadow = true;
+  walls.receiveShadow = true;
+  g.add(foundation, walls);
+  // Layered tile roof: three shrinking pyramid tiers with a
+  // ridge cap, so the roof reads as tiles, not one cone.
+  const roofMat = new THREE.MeshStandardMaterial({
+    color: COL.brick, flatShading: true, roughness: 1 });
+  const tiers = [
+    [0.86, 0.30, 0.86], [0.68, 0.28, 1.03], [0.48, 0.26, 1.19]
+  ];
+  for (const [r, h, y] of tiers) {
+    const tier = new THREE.Mesh(new THREE.ConeGeometry(r, h, 4), roofMat);
+    tier.position.y = y; tier.rotation.y = Math.PI / 4;
+    tier.castShadow = true; tier.receiveShadow = true;
+    g.add(tier);
+  }
+  const ridge = new THREE.Mesh(
+    new THREE.BoxGeometry(0.34, 0.07, 0.12), trimMat);
+  ridge.position.y = 1.34; ridge.castShadow = true;
+  g.add(ridge);
+  // Windows with frames and mullions, front and side. One shared
+  // emissive material so planet.js lights them all at night.
   const windowMat = new THREE.MeshStandardMaterial({
     color: '#3A3630', emissive: '#FFC46B', emissiveIntensity: 0 });
-  const win = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.2, 0.03), windowMat);
-  win.position.set(0.18, 0.38, 0.41);
+  function windowUnit(x, y, z, rotY) {
+    const u = new THREE.Group();
+    const frame = new THREE.Mesh(
+      new THREE.BoxGeometry(0.27, 0.27, 0.035), trimMat);
+    const glass = new THREE.Mesh(
+      new THREE.BoxGeometry(0.21, 0.21, 0.045), windowMat);
+    const mullV = new THREE.Mesh(
+      new THREE.BoxGeometry(0.025, 0.21, 0.05), trimMat);
+    const mullH = new THREE.Mesh(
+      new THREE.BoxGeometry(0.21, 0.025, 0.05), trimMat);
+    const sill = new THREE.Mesh(
+      new THREE.BoxGeometry(0.32, 0.04, 0.08), stoneMat);
+    sill.position.set(0, -0.16, 0.02);
+    u.add(frame, glass, mullV, mullH, sill);
+    u.position.set(x, y, z); u.rotation.y = rotY;
+    return u;
+  }
+  g.add(windowUnit(0.20, 0.50, 0.405, 0));
+  g.add(windowUnit(0.455, 0.50, -0.05, Math.PI / 2));
+  // Door with frame, lintel, knob and stone step.
+  const doorFrame = new THREE.Mesh(
+    new THREE.BoxGeometry(0.28, 0.50, 0.04), trimMat);
+  doorFrame.position.set(-0.20, 0.37, 0.405);
   const door = new THREE.Mesh(
-    new THREE.BoxGeometry(0.2, 0.4, 0.03),
-    new THREE.MeshStandardMaterial({ color: COL.trunk, roughness: 1 }));
-  door.position.set(-0.2, 0.2, 0.41);
+    new THREE.BoxGeometry(0.21, 0.44, 0.05),
+    new THREE.MeshStandardMaterial({ color: '#7A4A2E', roughness: 1 }));
+  door.position.set(-0.20, 0.35, 0.41);
+  const lintel = new THREE.Mesh(
+    new THREE.BoxGeometry(0.36, 0.06, 0.09), stoneMat);
+  lintel.position.set(-0.20, 0.65, 0.42);
+  const knob = new THREE.Mesh(
+    new THREE.SphereGeometry(0.025, 8, 6),
+    new THREE.MeshStandardMaterial({ color: '#C98A1B', roughness: 0.5 }));
+  knob.position.set(-0.13, 0.35, 0.45);
   const step = new THREE.Mesh(
-    new THREE.BoxGeometry(0.34, 0.07, 0.2),
-    new THREE.MeshStandardMaterial({ color: COL.stone, roughness: 1 }));
-  step.position.set(-0.2, 0.035, 0.5);
+    new THREE.BoxGeometry(0.38, 0.08, 0.24), stoneMat);
+  step.position.set(-0.20, 0.04, 0.52); step.receiveShadow = true;
+  g.add(doorFrame, door, lintel, knob, step);
   const flowerBox = new THREE.Mesh(
-    new THREE.BoxGeometry(0.3, 0.09, 0.1),
-    new THREE.MeshStandardMaterial({ color: COL.trunk, roughness: 1 }));
-  flowerBox.position.set(0.18, 0.24, 0.46);
+    new THREE.BoxGeometry(0.32, 0.10, 0.11), trimMat);
+  flowerBox.position.set(0.20, 0.30, 0.46);
   const boxFlowers = new THREE.Mesh(
-    new THREE.IcosahedronGeometry(0.11, 0),
-    new THREE.MeshStandardMaterial({ color: '#A63A2A', flatShading: true, roughness: 1 }));
-  boxFlowers.position.set(0.18, 0.32, 0.46); boxFlowers.scale.y = 0.6;
+    new THREE.IcosahedronGeometry(0.12, 0),
+    new THREE.MeshStandardMaterial({
+      color: '#A63A2A', flatShading: true, roughness: 1 }));
+  boxFlowers.position.set(0.20, 0.38, 0.46); boxFlowers.scale.y = 0.6;
+  g.add(flowerBox, boxFlowers);
+  // Chimney with a pot on top. Smoke starts above the pot.
   const chimney = new THREE.Mesh(
-    new THREE.BoxGeometry(0.14, 0.35, 0.14),
-    new THREE.MeshStandardMaterial({ color: COL.stone, roughness: 1 }));
-  chimney.position.set(0.28, 1.05, -0.15);
-  g.add(walls, roof, win, door, chimney, step, flowerBox, boxFlowers);
+    new THREE.BoxGeometry(0.16, 0.42, 0.16), stoneMat);
+  chimney.position.set(0.28, 1.18, -0.15); chimney.castShadow = true;
+  const pot = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.055, 0.07, 0.14, 8),
+    new THREE.MeshStandardMaterial({
+      color: COL.brick, flatShading: true, roughness: 1 }));
+  pot.position.set(0.28, 1.45, -0.15); pot.castShadow = true;
+  g.add(chimney, pot);
   // Smoke: a few soft spheres looping up the local Y axis.
   const smoke = [];
   const smokeMat = new THREE.MeshStandardMaterial({
     color: '#FBF7EE', transparent: true, opacity: 0.35, roughness: 1 });
   for (let i = 0; i < 4; i++) {
     const puff = new THREE.Mesh(new THREE.IcosahedronGeometry(0.11, 0), smokeMat);
-    puff.position.set(0.28, 1.3, -0.15);
+    puff.position.set(0.28, 1.58, -0.15);
     puff.userData.phase = i / 4;
     g.add(puff); smoke.push(puff);
   }
@@ -70,10 +130,11 @@ export function buildPath(a, b) {
   const pathMat = new THREE.MeshStandardMaterial({ color: '#C9B08A', roughness: 1 });
   const fenceMat = new THREE.MeshStandardMaterial({ color: COL.trunk, roughness: 1 });
   let fenceStart = null;
+  let lastPost = null;
   for (let i = 0; i <= steps; i++) {
     const t = i / steps;
     const dir = slerpDir(a, b, t);
-    if (heightAt(dir) < SEA + 0.04) { fenceStart = null; continue; }
+    if (heightAt(dir) < SEA + 0.04) { fenceStart = null; lastPost = null; continue; }
     if (i > 1 && i < steps - 1) {
       const disc = new THREE.Mesh(new THREE.CircleGeometry(0.24, 10), pathMat);
       disc.position.copy(groundPoint(dir, 0.025));
@@ -85,10 +146,32 @@ export function buildPath(a, b) {
     const side = dir.clone().cross(travel).normalize();
     const fenceDir = dir.clone().addScaledVector(side, 0.045).normalize();
     if (i % 2 === 0 && heightAt(fenceDir) > SEA + 0.04) {
-      const post = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.34, 0.05), fenceMat);
-      post.position.copy(groundPoint(fenceDir, 0.17));
+      const post = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.38, 0.06), fenceMat);
+      post.position.copy(groundPoint(fenceDir, 0.19));
       alignToNormal(post, fenceDir); post.castShadow = true;
       S.world.add(post);
+      const capTop = new THREE.Mesh(
+        new THREE.ConeGeometry(0.065, 0.08, 4), fenceMat);
+      capTop.position.copy(groundPoint(fenceDir, 0.42));
+      alignToNormal(capTop, fenceDir); capTop.rotateY(Math.PI / 4);
+      capTop.castShadow = true;
+      S.world.add(capTop);
+      // Two rails to the previous post, following the ground.
+      if (lastPost && lastPost.dir.angleTo(fenceDir) < 0.09) {
+        for (const lift of [0.30, 0.16]) {
+          const a = groundPoint(lastPost.dir, lift);
+          const b = groundPoint(fenceDir, lift);
+          const len = a.distanceTo(b);
+          const rail = new THREE.Mesh(
+            new THREE.BoxGeometry(0.035, 0.05, len), fenceMat);
+          rail.position.copy(a).lerp(b, 0.5);
+          alignToNormal(rail, fenceDir);
+          rail.lookAt(b); rail.rotateX(Math.PI / 2);
+          rail.castShadow = true;
+          S.world.add(rail);
+        }
+      }
+      lastPost = { dir: fenceDir.clone() };
       if (!fenceStart) fenceStart = fenceDir.clone();
       if (i % 6 === 0 && i > 0) {
         S.fenceSegs.push({ a: fenceStart, b: fenceDir.clone() });
@@ -99,18 +182,38 @@ export function buildPath(a, b) {
       const lampDir = dir.clone().addScaledVector(side, -0.04).normalize();
       if (heightAt(lampDir) > SEA + 0.04) {
         const g = new THREE.Group();
-        const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.62, 6), fenceMat);
+        const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.035, 0.62, 6), fenceMat);
         pole.position.y = 0.31; pole.castShadow = true;
+        const lampBase = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.09, 0.11, 0.08, 8), fenceMat);
+        lampBase.position.y = 0.04;
         const bulbMat = new THREE.MeshStandardMaterial({
           color: '#E8D9B0', emissive: '#FFC46B', emissiveIntensity: 0 });
-        const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.09, 10, 8), bulbMat);
-        bulb.position.y = 0.68;
-        const cap = new THREE.Mesh(new THREE.ConeGeometry(0.14, 0.12, 8), fenceMat);
-        cap.position.y = 0.8;
-        g.add(pole, bulb, cap);
+        const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.085, 10, 8), bulbMat);
+        bulb.position.y = 0.70;
+        const haloMat = new THREE.MeshBasicMaterial({
+          color: '#FFC46B', transparent: true, opacity: 0,
+          depthWrite: false });
+        const halo = new THREE.Mesh(
+          new THREE.SphereGeometry(0.24, 12, 10), haloMat);
+        halo.position.y = 0.70;
+        const cap = new THREE.Mesh(new THREE.ConeGeometry(0.15, 0.13, 8), fenceMat);
+        cap.position.y = 0.85; cap.castShadow = true;
+        const tray = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.11, 0.09, 0.035, 8), fenceMat);
+        tray.position.y = 0.58;
+        g.add(pole, lampBase, bulb, halo, cap, tray);
+        // Cage bars round the bulb.
+        for (let k = 0; k < 4; k++) {
+          const a = k * Math.PI / 2 + 0.4;
+          const barMesh = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.008, 0.008, 0.22, 5), fenceMat);
+          barMesh.position.set(Math.cos(a) * 0.105, 0.70, Math.sin(a) * 0.105);
+          g.add(barMesh);
+        }
         g.userData = { dir: lampDir, lift: 0, spin: 0 };
         S.placed.push(g); S.world.add(g);
-        S.lamps.push({ bulbMat, dir: lampDir });
+        S.lamps.push({ bulbMat, haloMat, dir: lampDir });
       }
     }
   }

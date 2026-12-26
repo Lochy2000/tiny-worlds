@@ -3,7 +3,7 @@
 // anything itself; character.js reads the input each frame.
 import * as THREE from 'three';
 import { S } from './state.js';
-import { setTool, caption, updateCloseUpUI } from './ui.js';
+import { setTool, caption, updateCloseUpUI, updateSailUI } from './ui.js';
 import { ensureAudio } from './audio.js';
 
 export const keys = {};
@@ -55,6 +55,12 @@ if (closeUpBtn) closeUpBtn.addEventListener('click', () => {
   markInteracted();
   S.closeUp = !S.closeUp;
   updateCloseUpUI();
+const sailBtn = document.getElementById('sailBtn');
+if (sailBtn) sailBtn.addEventListener('click', () => {
+  markInteracted();
+  if (actions.toggleSail) actions.toggleSail();
+});
+updateSailUI();
   caption(S.closeUp ? 'Close up. Front, side or back.' : 'Back to the planet.');
 });
 document.querySelectorAll('#closeviews button').forEach(b => {

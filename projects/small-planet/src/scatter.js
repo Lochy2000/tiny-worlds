@@ -81,7 +81,14 @@ export function makeTree(scale = 1) {
     new THREE.IcosahedronGeometry(0.42, 0),
     new THREE.MeshStandardMaterial({ color: COL.grassA, flatShading: true, roughness: 1 }));
   top.position.y = 0.85; top.castShadow = true;
-  g.add(trunk, top);
+  // Second, smaller crown offset to one side. One ball on a
+  // stick reads as a lollipop; two reads as a tree.
+  const crown2 = new THREE.Mesh(
+    new THREE.IcosahedronGeometry(0.28, 0),
+    new THREE.MeshStandardMaterial({
+      color: COL.grassB, flatShading: true, roughness: 1 }));
+  crown2.position.set(0.20, 1.14, 0.10); crown2.castShadow = true;
+  g.add(trunk, top, crown2);
   g.scale.setScalar(scale);
   return g;
 }
@@ -145,7 +152,29 @@ canopies.receiveShadow = true;
 const canopyEntry = { mesh: canopies, items: trees.items };
 S.instanced.push(canopyEntry);
 seatInstanced(canopyEntry);
-S.world.add(trees.mesh, canopies);
+// Second crown, same placements, smaller and offset in the
+// geometry so the instancing stays one extra draw call.
+const crown2Geo = new THREE.IcosahedronGeometry(0.28, 0);
+crown2Geo.translate(0.20, 1.14, 0.10);
+const crowns2 = new THREE.InstancedMesh(crown2Geo,
+  new THREE.MeshStandardMaterial({
+    color: '#FFFFFF', flatShading: true, roughness: 1 }),
+  trees.items.length);
+crowns2.castShadow = true;
+crowns2.receiveShadow = true;
+{
+  const c = new THREE.Color();
+  trees.items.forEach((item, i) => {
+    const v = varyColour(hexColour('#71915A'), S.rand);
+    c.setRGB(v[0], v[1], v[2], THREE.SRGBColorSpace);
+    crowns2.setColorAt(i, c);
+  });
+  if (crowns2.instanceColor) crowns2.instanceColor.needsUpdate = true;
+}
+const crown2Entry = { mesh: crowns2, items: trees.items };
+S.instanced.push(crown2Entry);
+seatInstanced(crown2Entry);
+S.world.add(trees.mesh, canopies, crowns2);
 
 const rockGeo = new THREE.DodecahedronGeometry(0.22, 0);
 rockGeo.translate(0, 0.1, 0);

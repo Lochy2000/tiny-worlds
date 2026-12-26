@@ -12,7 +12,8 @@ export const S = {
   world: null, terrain: null, terrainBase: null,
   instanced: [], placed: [], stones: [], houses: [], clouds: [],
   colliders: [], fenceSegs: [], lamps: [],
-  foam: null, bottle: null, dockDir: null, oceanMat: null,
+  foam: null, bottle: null, dockDir: null, dockCleat: null,
+  mooringLine: null, oceanMat: null,
   popAnims: [], stonesFound: 0, flag: null,
   // play state
   sailing: false, tool: 'plant', interacted: false,

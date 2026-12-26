@@ -43,6 +43,9 @@ way.
 - Close up, top right, moves the camera in on the character.
   Front, Side and Back pick the angle. Tap Close up again to
   go back to the planet.
+- Sail, top right, puts you straight in the boat on deep water
+  near where you stand. It reads Step ashore while sailing and
+  puts you back on land. Wading in still works the same.
 
 Houses and fences block you. You slide along them. Trees do not
 block you. That is on purpose.
@@ -64,8 +67,20 @@ There is a message bottle drifting near it.
   bedroll, scarf trailing clear of the pack. Poses blend:
   walk, idle with blinking and look-around, sit after 9
   seconds alone, jump with hat lag, seated sailing with the
-  right hand back on the tiller. Boat redesign is the next
-  stage.
+  right hand back on the tiller.
+- Boat and props redesign stage 3 (26 Dec 2026): lofted plank
+  dinghy with painted stripe, gunwale rail, floorboards and
+  thwart benches, billowing striped mainsail swung clear of
+  his head plus a jib, rigging and pennant, tiller to the
+  seated hand, caged stern lantern with a warm night halo,
+  crate, barrel, coiled rope and a shipped oar. Foam wake and
+  bow foam, heel in turns, gentle bob and yaw while moored.
+  The dock has plank gaps, side beams, capped posts, rope
+  swags, a cleat and a sagging mooring line to the bow.
+  Houses gained layered tile roofs with ridge caps, window
+  frames with mullions, door frames, stone foundations and
+  chimney pots. Fences have rails and capped posts, lamps
+  have cages and night halos, trees a second crown.
 - Village of three houses with paths, fences and lamps. Trees,
   bushes, rocks, flowers and grass, mostly instanced.
 - Character with walk, jump, idle look-around, blink and
