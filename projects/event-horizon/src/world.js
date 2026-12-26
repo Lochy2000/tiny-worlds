@@ -2,21 +2,32 @@
 // the character on his rock, flashes. Reads the sim, never changes it.
 
 import * as THREE from 'three';
-import { COL, TYPES, DISC_INNER, DISC_OUTER, CHARACTER_POS, CHARACTER_SCALE } from './config.js';
+import { COL, TYPES, CHARACTER_POS, CHARACTER_SCALE } from './config.js';
 import { FOV_DEG } from './framing.js';
 import { stretchAt } from './physics.js';
 import { horizonOf } from './sim.js';
 
 // The hole, disc and lensed arcs are one camera-facing billboard
 // shader, not separate meshes. The mesh version read as two rings
-// with a dark gap where they should merge: a flat disc, two arc
-// segments and particles never connect at the sides. In one field
-// they do. The far side of the disc bends over the top of the shadow
-// and under the bottom, fading into the disc plane at both sides,
-// the way the reference images look. Streaks flow tangentially,
-// inner disc faster than outer, like brushed metal. The disc
-// ellipse thins edge-on and rounds out as the camera orbits up,
-// driven by uTilt, the cosine between disc axis and view direction.
+// with a dark gap where they should merge. This is the two-field
+// version from the approved preview, ported with its exact
+// formulas and constants: a direct disc field in ellipse
+// coordinates, and a lensed arc field composited over it. The far
+// side of the disc bends over the top of the shadow and under the
+// bottom, merging into the disc plane at both sides, and the near
+// side crosses in front of the shadow. The arc has no strength
+// fade at any elevation: edge-on it is a dome over and under,
+// top-down it becomes a bright ring hugging the shadow inside the
+// disc. Bent light wraps the hole from every viewpoint, so the
+// arcs are always there. An earlier port faded the arc out as the
+// camera rose and lost the signature part of the look, and a
+// single warped field before that pinched the disc into an eye
+// shape at mid elevations. Two fields fix both: the disc outline
+// is a pure ellipse at every elevation, and the arc only changes
+// shape, never presence.
+//
+// Coordinates in the shader are shadow radii: shadow r = 1, disc
+// outer edge near rho 5.45, billboard extent 6.65.
 const HOLE_VERT = `
 varying vec2 vPos;
 void main() {
@@ -30,37 +41,29 @@ varying vec2 vPos;
 uniform float uTime;
 uniform float uFlare;
 uniform float uHorizon;   // shadow radius in billboard units
-uniform float uInner;
-uniform float uOuter;
-uniform float uTilt;      // 0 edge-on, 1 looking down the axis
-uniform float uFront;     // -1 camera above disc, +1 below
+uniform float uTilt;      // b = clamp(|sin(elevation)|, 0.07, 1)
+uniform float uSide;      // sign of sin(elevation), -1 from below
 uniform float uGlowOnly;  // 1 for the depth-free glow pass
 
-float hash2(vec2 p) {
-  return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+// Standard value noise in 3D. The preview shader calls noise3
+// with this signature; the repo had no 3D noise, so this is the
+// one piece of plumbing added around the exact formulas.
+float hash3(vec3 p) {
+  return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453);
 }
-// Value noise, periodic in x so streaks wrap round the disc with
-// no seam where the angle jumps.
-float noiseP(vec2 p, float period) {
-  vec2 i = floor(p), f = fract(p);
+float noise3(vec3 p) {
+  vec3 i = floor(p), f = fract(p);
   f = f * f * (3.0 - 2.0 * f);
-  float a = hash2(vec2(mod(i.x, period), i.y));
-  float b = hash2(vec2(mod(i.x + 1.0, period), i.y));
-  float c = hash2(vec2(mod(i.x, period), i.y + 1.0));
-  float d = hash2(vec2(mod(i.x + 1.0, period), i.y + 1.0));
-  return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+  return mix(
+    mix(mix(hash3(i), hash3(i + vec3(1, 0, 0)), f.x),
+        mix(hash3(i + vec3(0, 1, 0)), hash3(i + vec3(1, 1, 0)), f.x), f.y),
+    mix(mix(hash3(i + vec3(0, 0, 1)), hash3(i + vec3(1, 0, 1)), f.x),
+        mix(hash3(i + vec3(0, 1, 1)), hash3(i + vec3(1, 1, 1)), f.x), f.y),
+    f.z);
 }
-// Tangential streaks: cells stretched round the disc, sheared by
-// radius because the inner material laps the outer.
-float streaks(float ang, float r, float speed) {
-  float u = ang / 6.28318 * 28.0 - uTime * speed * 28.0 / 6.28318;
-  float v = r * 2.6;
-  float n = 0.55 * noiseP(vec2(u, v), 28.0)
-          + 0.30 * noiseP(vec2(u * 2.0, v * 2.3), 56.0)
-          + 0.15 * noiseP(vec2(u * 4.0, v * 4.6), 112.0);
-  return n;
-}
-vec3 ramp(float t) {
+
+// Palette ramp, cream at the inner edge out to dark brick.
+vec3 discRamp(float t) {
   vec3 c = vec3(0.953, 0.918, 0.851);                    // cream
   c = mix(c, vec3(0.851, 0.765, 0.639), smoothstep(0.05, 0.35, t));  // sand
   c = mix(c, vec3(0.788, 0.541, 0.106), smoothstep(0.32, 0.62, t));  // ochre
@@ -69,93 +72,108 @@ vec3 ramp(float t) {
   return c;
 }
 
+// Tangential streaks, brushed bands and the brighter approaching
+// side. arcMix picks the arc streak weights over the disc ones.
+// Returns vec3(streak, bands, doppler).
+vec3 streakTerms(float rho, float theta, float arcMix) {
+  float omega = 0.55 / pow(max(rho, 1.0), 1.5);
+  float th = theta + uTime * omega * uSide;
+  vec2 ring = vec2(cos(th), sin(th));
+  float n1 = noise3(vec3(ring * 2.6, rho * 2.6));
+  float n2 = noise3(vec3(ring * 5.0, rho * 6.5) + 7.3);
+  float discStreak = 0.48 + 0.72 * n1 + 0.38 * n2 + 0.65 * pow(n2, 4.0);
+  float arcStreak = 0.52 + 0.68 * n1 + 0.36 * n2 + 0.60 * pow(n2, 4.0);
+  float streak = mix(discStreak, arcStreak, arcMix);
+  float bands = 0.96 + 0.04 * sin(26.0 * rho + 5.0 * n1);
+  float doppler = 1.0 - 0.27 * cos(theta) * uSide;
+  return vec3(streak, bands, doppler);
+}
+
+// Direct disc field. Premultiplied colour and alpha.
+vec4 discField(float rho, float theta, float dim) {
+  vec3 st = streakTerms(rho, theta, 0.0);
+  float bright = (1.25 * exp(-max(rho - 1.08, 0.0) * 0.82) + 0.05)
+    * st.x * st.y * st.z * dim * (1.0 + 0.7 * uFlare);
+  float alpha = clamp(1.25 * exp(-max(rho - 1.08, 0.0) * 0.60), 0.0, 1.0)
+    * smoothstep(0.96, 1.10, rho)
+    * (1.0 - smoothstep(4.85, 5.65, rho));
+  vec3 colour = discRamp(clamp((rho - 1.08) / 4.37, 0.0, 1.0));
+  return vec4(colour * bright * alpha, alpha);
+}
+
+// Lensed arc field. d is distance out from the shadow edge in
+// units of the arc height. Premultiplied colour and alpha.
+vec4 arcField(float d, float theta, float dim) {
+  float rho = 1.08 + 3.4 * d;
+  vec3 st = streakTerms(rho, theta, 1.0);
+  float bright = (1.65 * exp(-2.35 * d) + 0.08)
+    * st.x * st.y * st.z * dim * (1.0 + 0.7 * uFlare);
+  float alpha = clamp(1.18 * exp(-1.85 * d), 0.0, 1.0)
+    * (1.0 - smoothstep(0.62, 0.92, d))
+    * smoothstep(-0.015, 0.045, d);
+  vec3 colour = discRamp(clamp(0.85 * d, 0.0, 1.0));
+  return vec4(colour * bright * alpha, alpha);
+}
+
 void main() {
-  vec2 p = vPos;
-  float rho = length(p);
+  vec2 p = vPos / uHorizon;
+  p.y *= uSide;
+  float r = length(p);
   float phi = atan(p.y, p.x);
 
   // Warm glow round the shadow. Separate pass with no depth write,
   // so faint glow never hides a planet or trail behind it.
-  float glow = exp(-rho / (uHorizon * 2.4)) * 0.38 * (1.0 + uFlare * 0.8);
+  float glow = exp(-r / 2.4) * 0.38 * (1.0 + uFlare * 0.8);
   if (uGlowOnly > 0.5) {
     gl_FragColor = vec4(vec3(0.85, 0.58, 0.24) * glow, glow);
     return;
   }
 
-  // Disc in ellipse coordinates. Dividing y by the tilt un-squashes
-  // the ellipse back to a circle, so radius and angle are disc-local.
-  float tilt = clamp(uTilt, 0.07, 1.0);
-  vec2 q = vec2(p.x, p.y / tilt);
-  float r = length(q);
-  float ang = atan(q.y, q.x);
-  float t = (r - uInner) / (uOuter - uInner);
+  float b = clamp(uTilt, 0.07, 1.0);
 
-  float discA = 0.0;
-  vec3 discCol = vec3(0.0);
-  if (t > -0.05 && t < 1.05) {
-    float omega = 1.9 / pow(max(r, 1.2), 1.5);
-    float n = streaks(ang, r, omega);
-    float bright = pow(1.0 - clamp(t, 0.0, 1.0), 1.35) * 1.25 + 0.12;
-    // Side turning toward us is brighter.
-    float doppler = 0.78 + 0.5 * clamp(-q.x / max(r, 0.001) * 0.5 + 0.5, 0.0, 1.0);
-    discCol = ramp(clamp(t, 0.0, 1.0)) * bright * (0.62 + 0.62 * n) * doppler;
-    discCol *= 0.96 + 0.04 * sin(r * 26.0);   // fine brushed bands
-    discA = smoothstep(uInner - 0.12, uInner + 0.3, r)
-          * (1.0 - smoothstep(uOuter * 0.66, uOuter, r));
-    // Wispy outer edge: alpha follows the streaks as it fades.
-    discA *= clamp(0.3 + 0.9 * n - clamp(t, 0.0, 1.0) * 0.55, 0.0, 1.0);
-    discA *= 1.0 + uFlare * 0.35;
+  // Direct disc: a pure ellipse at every elevation. Dividing y
+  // by b un-squashes it back to a circle for radius and angle.
+  float q = length(vec2(p.x, p.y / b));
+  float thetaD = atan(p.y / b, p.x);
+  vec4 disc = discField(q, thetaD, 1.0);
+
+  // Lensed arc. No strength fade at any elevation. Low down the
+  // envelope makes domes over and under the shadow; rising toward
+  // top-down it opens into a full ring hugging the shadow. The
+  // underside arc is shorter and dimmer until the view is high.
+  float rise = smoothstep(0.25, 0.95, b);
+  float env = mix(pow(abs(sin(phi)), 0.70), 1.0, smoothstep(0.38, 0.92, b));
+  float height = mix(1.08, 0.66, rise);
+  float dim = mix(1.12, 1.55, rise);
+  if (p.y < 0.0) {
+    height *= mix(0.82, 1.0, rise);
+    dim *= mix(0.55, 1.0, rise);
   }
+  float d = max(r - 1.0, 0.0) / height;
+  float thetaA = abs(phi);
+  vec4 arc = arcField(d, thetaA, dim);
+  arc *= env;
 
-  // Lensed far side: a band hugging the shadow, strongest over the
-  // top and under the bottom, fading into the disc plane at the
-  // sides. That fade is the join. No gap bands.
-  //
-  // Two details keep it from distorting at mid elevations, which
-  // the preview got wrong: its disc collapsed into an eye shape
-  // with pointed sides. First, the arc is measured in ellipse
-  // coordinates like the disc, circular edge-on and squashing
-  // toward the disc ellipse as the camera rises, so its contours
-  // stay smooth ellipses. Second, the side weight has a floor.
-  // A weight that reaches zero at the sides makes the arc contour
-  // pinch into pointed lobes where it meets the disc.
-  float arcSquash = mix(1.0, tilt, smoothstep(0.15, 0.85, uTilt));
-  float arcR = length(vec2(p.x, p.y / arcSquash));
-  float arcProfile = exp(-max(arcR - uHorizon, 0.0) / (uHorizon * 0.40));
-  float arcWeight = 0.35 + 0.65 * pow(abs(sin(phi)), 1.2);
-  float brightSide = step(0.0, -p.y * uFront);
-  float arcSide = mix(0.55, 1.0, brightSide);
-  // Arc fades as elevation rises toward top-down, grows edge-on.
-  float arcTilt = pow(clamp(1.05 - uTilt, 0.0, 1.0), 1.3);
-  float arcN = streaks(phi, arcR * 1.35, 0.55);
-  float arcA = arcProfile * arcWeight * arcSide * arcTilt
-             * (0.55 + 0.6 * arcN) * (1.0 + uFlare * 0.5);
-  arcA *= 1.0 - smoothstep(uHorizon * 1.55, uHorizon * 2.3, arcR);
-  vec3 arcCol = ramp(clamp((arcR - uHorizon) / (uHorizon * 1.5), 0.0, 1.0))
-              * (0.75 + 0.65 * arcN) * arcSide;
+  // Composite arc over disc, then mask the shadow black.
+  vec4 field = vec4(arc.rgb + disc.rgb * (1.0 - arc.a),
+                    arc.a + disc.a * (1.0 - arc.a));
+  float shadow = 1.0 - smoothstep(0.99, 1.02, r);
+  vec3 rgb = field.rgb * (1.0 - shadow);
+  float alpha = mix(field.a, 1.0, shadow);
 
-  // Shadow. The near side of the disc crosses in front of its lower
-  // part, so that band is allowed over the black.
-  float shadow = 1.0 - smoothstep(uHorizon - 0.035, uHorizon + 0.035, rho);
-  float frontBand = step(0.0, p.y * uFront)
-                  * step(-uHorizon * 0.78, p.y * uFront);
-  float discVisible = discA * max(1.0 - shadow, frontBand * shadow);
-  float arcVisible = arcA * (1.0 - shadow);
+  // Near side of the disc crossing in front of the lower shadow.
+  vec4 front = discField(q, thetaD, 0.95);
+  float mask = (1.0 - smoothstep(-0.04, 0.04, p.y)) * shadow
+    * clamp(front.a * 1.4, 0.0, 1.0) * smoothstep(1.0, 1.5, q);
+  rgb = mix(rgb, front.rgb, mask);
 
   // Hairline photon ring.
-  float ring = exp(-pow((rho - uHorizon * 1.045) / (uHorizon * 0.022), 2.0));
-
-  vec3 col = vec3(0.0);
-  float alpha = shadow;
-  col = mix(col, arcCol, arcVisible);
-  alpha = max(alpha, arcVisible);
-  col = mix(col, discCol, clamp(discVisible, 0.0, 1.0));
-  alpha = max(alpha, discVisible);
-  col += vec3(0.953, 0.918, 0.851) * ring * 0.85;
+  float ring = exp(-pow((r - 1.045) / 0.022, 2.0));
+  rgb += vec3(0.953, 0.918, 0.851) * ring * 0.85;
   alpha = max(alpha, ring * 0.9);
 
   if (alpha < 0.03) discard;
-  gl_FragColor = vec4(col, clamp(alpha, 0.0, 1.0));
+  gl_FragColor = vec4(rgb, clamp(alpha, 0.0, 1.0));
 }`;
 
 const STAR_VERT = `
@@ -225,11 +243,13 @@ function holeMaterial(glowOnly) {
     vertexShader: HOLE_VERT, fragmentShader: HOLE_FRAG,
     uniforms: {
       uTime: { value: 0 }, uFlare: { value: 0 },
-      uHorizon: { value: 2.2 }, uInner: { value: DISC_INNER },
-      uOuter: { value: DISC_OUTER }, uTilt: { value: 0.35 },
-      uFront: { value: -1 }, uGlowOnly: { value: glowOnly ? 1 : 0 }
+      uHorizon: { value: 2.2 }, uTilt: { value: 0.35 },
+      uSide: { value: 1 }, uGlowOnly: { value: glowOnly ? 1 : 0 }
     },
     transparent: true,
+    blending: glowOnly ? THREE.NormalBlending : THREE.CustomBlending,
+    blendSrc: THREE.OneFactor,
+    blendDst: THREE.OneMinusSrcAlphaFactor,
     // The main pass writes depth so planets and trails behind the
     // hole are hidden by the shadow and disc, and ones in front
     // draw over it. The glow pass writes none.
@@ -379,10 +399,10 @@ export function createWorld(canvas, onResize = () => {}) {
   const holeGroup = new THREE.Group();
   scene.add(holeGroup);
   const glowMat = holeMaterial(true);
-  const glowPlane = new THREE.Mesh(new THREE.PlaneGeometry(27, 27), glowMat);
+  const glowPlane = new THREE.Mesh(new THREE.PlaneGeometry(29.3, 29.3), glowMat);
   glowPlane.renderOrder = 1;
   const holeMat = holeMaterial(false);
-  const holePlane = new THREE.Mesh(new THREE.PlaneGeometry(27, 27), holeMat);
+  const holePlane = new THREE.Mesh(new THREE.PlaneGeometry(29.3, 29.3), holeMat);
   holePlane.renderOrder = 2;
   holeGroup.add(glowPlane, holePlane);
 
@@ -508,7 +528,6 @@ export function createWorld(canvas, onResize = () => {}) {
     holeGroup.scale.setScalar(holeScale);
     // Face the camera, rolled so local x follows the disc major axis.
     const viewDir = camera.position.clone().normalize();
-    const axisDot = DISC_AXIS.dot(viewDir);
     const major = new THREE.Vector3().crossVectors(DISC_AXIS, viewDir);
     let roll = 0;
     if (major.lengthSq() > 1e-6) {
@@ -519,12 +538,17 @@ export function createWorld(canvas, onResize = () => {}) {
     }
     holeGroup.quaternion.copy(camera.quaternion);
     holeGroup.rotateZ(roll);
+    // Elevation from the view direction, not the camera position:
+    // elevSin is sin(elevation) of the disc plane to the camera.
+    const forward = new THREE.Vector3();
+    camera.getWorldDirection(forward);
+    const elevSin = -forward.y;
     for (const mat of [holeMat, glowMat]) {
       mat.uniforms.uTime.value = elapsed;
       mat.uniforms.uFlare.value = sim.flare;
       mat.uniforms.uHorizon.value = horizon / holeScale;
-      mat.uniforms.uTilt.value = Math.abs(axisDot);
-      mat.uniforms.uFront.value = axisDot >= 0 ? -1 : 1;
+      mat.uniforms.uTilt.value = Math.min(1, Math.max(0.07, Math.abs(elevSin)));
+      mat.uniforms.uSide.value = elevSin >= 0 ? 1 : -1;
     }
     discLight.intensity = 260 + sim.flare * 900;
 

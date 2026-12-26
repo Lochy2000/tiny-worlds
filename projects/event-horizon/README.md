@@ -53,19 +53,32 @@ curves instead of straight chords.
 
 The hole is one camera-facing shader, not separate meshes. Earlier
 versions drew a flat disc ring plus two arc segments, and they read
-as two rings with a dark gap where they should join. In one field
-they join: the far side of the disc bends over the top of the shadow
-and under the bottom, fading into the disc plane at both sides, and
-the near side crosses in front of the shadow. Streaks flow round the
-disc like brushed metal, inner material lapping the outer, one side
-brighter. The disc thins edge-on and rounds out as the camera orbits
-up, staying a true ellipse at every elevation, and the arc fades as
-the view rises toward top-down. The preview distorted at mid
-elevations, collapsing into an eye shape with pointed sides, because
-its arc brightness reached zero at the sides and pinched the contour.
-Here the arc is measured in ellipse coordinates with a weight floor
-at the sides, and the harness samples the field at five elevations
-to check the outline and the join. A second pass draws the warm glow with no depth write, so faint
+as two rings with a dark gap where they should join. The current
+shader composites two fields: a direct disc field in ellipse
+coordinates, and a lensed arc field over it. The far side of the
+disc bends over the top of the shadow and under the bottom, merging
+into the disc plane at both sides, and the near side crosses in
+front of the shadow. Streaks flow round the disc like brushed
+metal, inner material lapping the outer, one side brighter. The
+disc thins edge-on and rounds out as the camera orbits up, staying
+a true ellipse at every elevation.
+
+The arc has no strength fade at any elevation. Low down it is a
+dome over and under the shadow. Rising toward top-down it opens
+into a bright ring hugging the shadow inside the disc. Bent light
+wraps the hole from every viewpoint, so the arcs are always there,
+only their shape changes. Two earlier attempts got this wrong in
+opposite ways. A single warped field pinched the disc into an eye
+shape with pointed sides at mid elevations. The next port kept the
+ellipse but faded the arc out as the camera rose, and lost the arc
+over the top at normal viewing angles. The two-field version was
+built as a preview, screenshot-checked against reference images at
+default, mid, edge-on, top-down, below and zoomed views, and
+approved from a phone on 26 Dec 2026 before its exact formulas
+were ported here. The harness mirrors the shader alpha formulas
+and checks the disc outline is an ellipse and the arc is present
+over and under the shadow at 2, 13, 34 and 77 degrees elevation.
+A second pass draws the warm glow with no depth write, so faint
 glow never hides a planet behind it. The main pass writes depth, so
 planets and trails behind the hole are cut by the shadow and ones in
 front draw over the disc. The starfield bends round the rim in its
@@ -110,12 +123,15 @@ loads from a CDN, so it needs a network connection.
 
 ## Known limits
 
-- The disc went through three looks on 25 Dec 2026: blended bands
-  that read as soup on a phone, flat bands with separate arc rings,
-  then this continuous shader. The shader version was built and
-  screenshot-checked as a preview and approved from a phone before
-  being ported here. This repo copy has no browser render check in
-  the build environment, so the live page still wants eyes on it.
+- The disc went through several looks on 25 and 26 Dec 2026:
+  blended bands that read as soup on a phone, flat bands with
+  separate arc rings, a continuous shader that pinched into an eye
+  shape at mid elevations, and a port that faded the arc out. The
+  two-field shader here was screenshot-checked as a preview against
+  reference images at six viewing angles and approved from a phone
+  before its exact formulas were ported. This repo copy itself has
+  no browser render check in the build environment, so the live
+  page still wants eyes on it, mid elevations especially.
 - Throws happen in the plane facing the camera. You cannot throw a
   planet toward or away from you. Orbit the camera first instead.
 - The lensing is one billboard shader. It always faces the camera

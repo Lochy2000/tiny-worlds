@@ -80,9 +80,17 @@ Write down what is off, fix it, then tick.
 - [ ] Collisions merge. Counters and captions fire when they should.
 - [ ] Disc and arcs read as one connected shape, merging at the
       sides with no dark gap bands. Streaks flow, shadow stays clean
-      black, bent stars round the rim. Continuous shader ported
-      25 Dec 2026 after the preview was approved from a phone. The
-      repo copy itself has not had a browser render check.
+      black, bent stars round the rim. Two-field shader ported with
+      exact preview formulas 26 Dec 2026. The preview was
+      screenshot-checked against the reference at default, mid,
+      edge-on, top-down, below and zoomed views and approved from a
+      phone. The repo copy itself has not had a browser render
+      check, so the live page wants eyes on it.
+- [ ] Arcs at every viewing angle: dome over the top and under the
+      bottom at the default view, still there at mid elevations,
+      bright ring hugging the shadow top-down, mirrored from below.
+      The arc never fades out. That was the fault in the 25 Dec
+      live build.
 - [ ] Look mode: one finger orbits right round the hole, flick
       inertia feels right, disc thins edge-on and rounds out from
       above, staying a smooth ellipse at mid elevations with no

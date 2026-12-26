@@ -21,14 +21,18 @@ body {
   top: 0; left: 0; right: 0;
   display: flex; justify-content: space-between; align-items: flex-start;
   gap: 12px;
-  padding: calc(12px + env(safe-area-inset-top)) 16px 0;
+  padding: calc(12px + env(safe-area-inset-top))
+    calc(16px + env(safe-area-inset-right)) 0
+    calc(16px + env(safe-area-inset-left));
   pointer-events: none;
 }
 #title { font-size: 20px; font-weight: 700; letter-spacing: 0.01em; line-height: 1.1; white-space: nowrap; }
 #hint { font-family: "IBM Plex Mono", monospace; font-size: 11px; margin-top: 4px; opacity: 0.72; max-width: 300px; line-height: 1.45; }
-#topright { text-align: right; font-family: "IBM Plex Mono", monospace; font-size: 12px; line-height: 1.55; }
-#counters { font-variant-numeric: tabular-nums; white-space: nowrap; }
-.linkrow { display: flex; gap: 16px; justify-content: flex-end; flex-wrap: nowrap; }
+#topright { text-align: right; font-family: "IBM Plex Mono", monospace; font-size: 12px; line-height: 1.55; min-width: 0; }
+/* Counters wrap instead of running off the right edge. They
+   clipped there on a phone when the control row was wide. */
+#counters { font-variant-numeric: tabular-nums; white-space: normal; overflow-wrap: break-word; }
+.linkrow { display: flex; gap: 16px; justify-content: flex-end; flex-wrap: wrap; }
 .linkrow button {
   font: inherit; color: inherit; background: none; border: none;
   border-bottom: 1px solid rgba(243, 239, 230, 0.45);
@@ -104,4 +108,17 @@ body {
   #modebar button { font-size: 14px; min-height: 48px; }
   #types button { font-size: 14px; padding: 8px 6px; min-height: 52px; }
   #types button .key { display: none; }
+}
+
+/* Narrow phones: shrink the top labels and controls so nothing
+   clips the right edge. */
+@media (max-width: 400px) {
+  #title { font-size: 15px; }
+  #hint { font-size: 9px; max-width: 118px; }
+  #topright { font-size: 10px; }
+  .linkrow { gap: 9px; }
+  .linkrow button { min-height: 36px; }
+  #modebar button { font-size: 13px; padding: 8px 10px; }
+  #zoomctl button { padding: 8px 10px; }
+  #types button { font-size: 13px; padding: 8px 4px; }
 }
