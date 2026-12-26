@@ -2,9 +2,10 @@
 // Height is a pure function of direction; everything else asks here.
 // Does not own the character, boat, tools or settlement objects.
 import * as THREE from 'three';
-import { R, SEA, SUN_DIR, COL } from './config.js';
+import { R, SEA, SUN_DIR } from './config.js';
 import { S } from './state.js';
 import { mulberry32 } from './noise.js';
+import { skyState, terrainColour, CLOUD_COUNT, FOG_DENSITY } from './atmosphere.js';
 import { boat } from './boat.js';
 import { char } from './character.js';
 
@@ -41,13 +42,8 @@ export function slopeAt(dir) {
 }
 
 export function colourFor(h, slope, jitter) {
-  let c;
-  if (h < SEA + 0.10) c = COL.sand.clone();
-  else if (h > 1.05) c = COL.snow.clone();
-  else if (slope > 0.55 || h > 0.82) c = COL.rock.clone();
-  else c = COL.grassA.clone().lerp(COL.grassB, jitter);
-  if (h < SEA - 0.25) c.lerp(COL.ocean, 0.45);   // seabed tint
-  return c;
+  const c = terrainColour(h, slope, jitter);
+  return new THREE.Color().setRGB(c[0], c[1], c[2], THREE.SRGBColorSpace);
 }
 
 export const UP_Y = new THREE.Vector3(0, 1, 0);
@@ -85,6 +81,7 @@ export function buildTerrain() {
   const mat = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 1 });
   S.terrain = new THREE.Mesh(geo, mat);
   S.terrain.receiveShadow = true;
+  S.terrain.castShadow = true;
   updateTerrain();
   return S.terrain;
 }
@@ -138,21 +135,28 @@ export function randomTangent(dir) {
 
 export function buildOceanAndFoam() {
   const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _s = new THREE.Vector3();
-// Ocean: custom shader, vertices bob along their normal and the
-// fragment mixes two flat teals by a moving band pattern. No
-// textures, just sines of position and time.
+// Ocean: custom shader. Waves move the surface and tilt a fake
+// normal, fresnel mixes in sky reflection at grazing angles, and
+// a tight specular term gives the sun glint. Fog is applied by
+// hand to match the scene FogExp2, because ShaderMaterial does
+// not get fog chunks for free.
 S.oceanMat = new THREE.ShaderMaterial({
   transparent: true,
   uniforms: {
     uTime: { value: 0 },
-    uDeep: { value: new THREE.Color('#2E6E7E') },
+    uDeep: { value: new THREE.Color('#25606F') },
     uLight: { value: new THREE.Color('#4E97A6') },
+    uSky: { value: new THREE.Color('#A8CCDC') },
+    uSunColour: { value: new THREE.Color('#FFF1D6') },
+    uFogColour: { value: new THREE.Color('#DCE8DC') },
+    uFogDensity: { value: FOG_DENSITY },
     uSun: { value: SUN_DIR },
-    uDay: { value: 1 }
+    uDay: { value: 1 },
+    uDusk: { value: 0 }
   },
   vertexShader: `
     uniform float uTime;
-    varying vec3 vDir; varying float vWave;
+    varying vec3 vDir; varying float vWave; varying vec3 vWorld;
     void main() {
       vDir = normalize(position);
       float w = sin(position.x * 2.1 + uTime * 1.4)
@@ -160,36 +164,66 @@ S.oceanMat = new THREE.ShaderMaterial({
               + sin(position.z * 1.8 + uTime * 0.9);
       vWave = w / 3.0;
       vec3 p = position + vDir * w * 0.022;
-      gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
+      vec4 world = modelMatrix * vec4(p, 1.0);
+      vWorld = world.xyz;
+      gl_Position = projectionMatrix * viewMatrix * world;
     }`,
   fragmentShader: `
-    uniform vec3 uDeep; uniform vec3 uLight; uniform vec3 uSun;
-    uniform float uDay;
-    varying vec3 vDir; varying float vWave;
+    uniform vec3 uDeep; uniform vec3 uLight; uniform vec3 uSky;
+    uniform vec3 uSunColour; uniform vec3 uFogColour;
+    uniform vec3 uSun;
+    uniform float uDay; uniform float uDusk; uniform float uFogDensity;
+    uniform float uTime;
+    varying vec3 vDir; varying float vWave; varying vec3 vWorld;
     void main() {
+      vec3 viewDir = normalize(cameraPosition - vWorld);
+      // Fake normal: surface direction nudged by two moving sines.
+      vec3 tangent = normalize(cross(vDir, vec3(0.0, 1.0, 0.0)) +
+        vec3(0.001));
+      vec3 bitangent = cross(vDir, tangent);
+      float n1 = sin(vWorld.x * 3.1 + uTime * 1.6) +
+                 sin(vWorld.z * 2.6 - uTime * 1.2);
+      float n2 = sin(vWorld.y * 3.4 - uTime * 1.4) +
+                 sin(vWorld.x * 2.2 + uTime);
+      vec3 normal = normalize(vDir + tangent * n1 * 0.045 +
+        bitangent * n2 * 0.045);
+      float fresnel = pow(1.0 - max(dot(viewDir, normal), 0.0), 3.0);
       float band = smoothstep(0.25, 0.75, vWave * 0.5 + 0.5);
-      vec3 c = mix(uDeep, uLight, band * 0.55);
-      float day = clamp(dot(vDir, uSun) * 0.5 + 0.72, 0.42, 1.0);
-      gl_FragColor = vec4(c * day * (0.62 + 0.38 * uDay), 0.94);
+      vec3 c = mix(uDeep, uLight, band * 0.5);
+      c = mix(c, uSky, 0.18 + fresnel * 0.55);
+      float day = clamp(dot(vDir, uSun) * 0.5 + 0.72, 0.40, 1.0);
+      c *= day * (0.60 + 0.40 * uDay);
+      vec3 halfVec = normalize(viewDir + uSun);
+      float glint = pow(max(dot(normal, halfVec), 0.0), 140.0);
+      c += uSunColour * glint * (0.35 + uDay * 0.9 + uDusk * 0.8);
+      float depth = length(cameraPosition - vWorld);
+      float fogFactor = 1.0 - exp(-uFogDensity * uFogDensity *
+        depth * depth);
+      c = mix(c, uFogColour, fogFactor);
+      gl_FragColor = vec4(c, 0.94);
+      #include <tonemapping_fragment>
+      #include <colorspace_fragment>
     }`
 });
 const ocean = new THREE.Mesh(
   new THREE.SphereGeometry(R + SEA + 0.02, 96, 64), S.oceanMat);
+ocean.receiveShadow = true;
 S.world.add(ocean);
 
-// Foam ring: small white discs sampled where S.terrain height is
-// near sea level. One S.instanced mesh, opacity pulses in the loop.
-const foamGeo = new THREE.CircleGeometry(0.16, 8);
+// Foam: small soft discs sampled where terrain height is near sea
+// level, plus the sand blend in terrainColour, so the shoreline
+// reads as a soft edge instead of a hard line.
+const foamGeo = new THREE.CircleGeometry(0.13, 10);
 foamGeo.rotateX(-Math.PI / 2);
 const foamMat = new THREE.MeshBasicMaterial({
-  color: '#F3EFE6', transparent: true, opacity: 0.55, depthWrite: false });
-S.foam = new THREE.InstancedMesh(foamGeo, foamMat, 320);
+  color: '#F7F1E2', transparent: true, opacity: 0.42, depthWrite: false });
+S.foam = new THREE.InstancedMesh(foamGeo, foamMat, 420);
 let foamCount = 0, foamGuard = 0;
-while (foamCount < 320 && foamGuard++ < 20000) {
+while (foamCount < 420 && foamGuard++ < 26000) {
   const dir = randomDir();
-  if (Math.abs(heightAt(dir) - SEA) > 0.05) continue;
+  if (Math.abs(heightAt(dir) - SEA) > 0.045) continue;
   _q.setFromUnitVectors(UP_Y, dir);
-  _s.setScalar(0.7 + S.rand() * 1.1);
+  _s.setScalar(0.7 + S.rand() * 1.2);
   _m.compose(dir.clone().multiplyScalar(R + SEA + 0.045), _q, _s);
   S.foam.setMatrixAt(foamCount++, _m);
 }
@@ -199,30 +233,50 @@ S.world.add(S.foam);
 }
 
 export function buildClouds() {
-// Clouds: flattened sphere clusters drifting above the surface.
+// Clouds: puffy clusters of squashed spheres with a shaded
+// underside layer, drifting above the surface. Kept smaller and
+// higher than the old blocks, and kept off the sun-facing spawn
+// sky, so one cannot fill the frame edge when you arrive.
 const cloudMat = new THREE.MeshStandardMaterial({
-  color: '#FFFFFF', flatShading: true, roughness: 1, transparent: true, opacity: 0.92 });
-for (let i = 0; i < 9; i++) {
+  color: '#FBF7EE', flatShading: true, roughness: 1,
+  transparent: true, opacity: 0.94 });
+const cloudLowMat = new THREE.MeshStandardMaterial({
+  color: '#B9C6CF', flatShading: true, roughness: 1,
+  transparent: true, opacity: 0.9 });
+S.cloudMats = { top: cloudMat, low: cloudLowMat };
+for (let i = 0; i < CLOUD_COUNT; i++) {
   const g = new THREE.Group();
-  const n = 3 + Math.floor(S.rand() * 3);
+  const n = 5 + Math.floor(S.rand() * 4);
+  let spread = 0;
   for (let k = 0; k < n; k++) {
-    const puff = new THREE.Mesh(new THREE.IcosahedronGeometry(0.55 + S.rand() * 0.5, 0), cloudMat);
-    puff.position.set(k * 0.7 - n * 0.35, S.rand() * 0.2, S.rand() * 0.4 - 0.2);
-    puff.scale.y = 0.55;
+    const r = 0.34 + S.rand() * 0.34;
+    const puff = new THREE.Mesh(new THREE.IcosahedronGeometry(r, 1), cloudMat);
+    const px = (k - (n - 1) / 2) * 0.42 + (S.rand() - 0.5) * 0.2;
+    puff.position.set(px, S.rand() * 0.22, (S.rand() - 0.5) * 0.55);
+    puff.scale.y = 0.62;
+    spread = Math.max(spread, Math.abs(px) + r);
     g.add(puff);
+    const under = new THREE.Mesh(new THREE.IcosahedronGeometry(r * 0.92, 1), cloudLowMat);
+    under.position.set(px, puff.position.y - r * 0.34, puff.position.z);
+    under.scale.y = 0.42;
+    g.add(under);
   }
-  const dir = randomDir();
-  g.position.copy(dir).multiplyScalar(R + 2.4 + S.rand() * 0.8);
+  let dir = randomDir();
+  for (let tries = 0; tries < 40 && dir.dot(SUN_DIR) > 0.90; tries++) {
+    dir = randomDir();
+  }
+  g.position.copy(dir).multiplyScalar(R + 3.1 + S.rand() * 0.9);
   alignToNormal(g, dir);
   const blob = new THREE.Mesh(
-    new THREE.CircleGeometry(1.15, 18),
+    new THREE.CircleGeometry(1, 20),
     new THREE.MeshBasicMaterial({
-      color: '#1A1714', transparent: true, opacity: 0.13, depthWrite: false }));
+      color: '#1A1714', transparent: true, opacity: 0.10, depthWrite: false }));
   blob.geometry.rotateX(-Math.PI / 2);
+  blob.scale.setScalar(spread * 1.15);
   S.world.add(blob);
   g.userData.blob = blob;
   g.userData.axis = randomDir();
-  g.userData.speed = 0.008 + S.rand() * 0.012;
+  g.userData.speed = 0.006 + S.rand() * 0.010;
   S.clouds.push(g);
   S.world.add(g);
 }
@@ -242,7 +296,7 @@ export function makePoints(count, radiusFn, colour, size) {
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
   const mat = new THREE.PointsMaterial({
-    color: colour, size, transparent: true, opacity: 0, depthWrite: false });
+    color: colour, size, transparent: true, opacity: 0, depthWrite: false, fog: false });
   const points = new THREE.Points(geo, mat);
   S.scene.add(points);
   return points;
@@ -257,7 +311,8 @@ export function makeDisc(dir, colour, radius, haloOpacity) {
     new THREE.MeshBasicMaterial({ color: colour, transparent: true, fog: false }));
   const halo = new THREE.Mesh(new THREE.CircleGeometry(radius * 2.1, 32),
     new THREE.MeshBasicMaterial({
-      color: colour, transparent: true, opacity: haloOpacity, depthWrite: false }));
+      color: colour, transparent: true, opacity: haloOpacity,
+      depthWrite: false, fog: false }));
   halo.position.z = -0.1;
   g.add(halo, disc);
   g.position.copy(dir).multiplyScalar(85);
@@ -269,8 +324,96 @@ export let sunDisc = null;
 export let moonDisc = null;
 
 // Sky objects need the scene, so main.js calls this once at boot.
+function srgb(c) {
+  return new THREE.Color().setRGB(c[0], c[1], c[2], THREE.SRGBColorSpace);
+}
+
+// Sky dome: one big inside-out sphere with a gradient shader.
+// The gradient runs from the character local horizon to the
+// zenith overhead, with a warm glow toward the sun at dusk, so
+// the sky is never flat white and the horizon sits where the
+// character stands, not where the world Y axis points.
+export function buildSkyDome() {
+  const mat = new THREE.ShaderMaterial({
+    side: THREE.BackSide, depthWrite: false, fog: false,
+    uniforms: {
+      uZenith: { value: new THREE.Color('#7FB2D9') },
+      uHorizon: { value: new THREE.Color('#F2E3C2') },
+      uBelow: { value: new THREE.Color('#C9D8CE') },
+      uSunColour: { value: new THREE.Color('#FFB066') },
+      uUp: { value: new THREE.Vector3(0, 1, 0) },
+      uSun: { value: SUN_DIR },
+      uDuskGlow: { value: 0 }
+    },
+    vertexShader: `
+      varying vec3 vDir;
+      void main() {
+        vDir = normalize(position);
+        vec4 mv = modelViewMatrix * vec4(position, 1.0);
+        gl_Position = projectionMatrix * mv;
+      }`,
+    fragmentShader: `
+      uniform vec3 uZenith; uniform vec3 uHorizon; uniform vec3 uBelow;
+      uniform vec3 uSunColour; uniform vec3 uUp; uniform vec3 uSun;
+      uniform float uDuskGlow;
+      varying vec3 vDir;
+      void main() {
+        float h = dot(vDir, uUp);
+        vec3 c = mix(uHorizon, uZenith, smoothstep(0.0, 0.55, h));
+        c = mix(uBelow, c, smoothstep(-0.35, 0.02, h));
+        float towardSun = pow(max(dot(vDir, uSun), 0.0), 6.0);
+        c += uSunColour * towardSun * uDuskGlow * 0.55 *
+          (1.0 - smoothstep(0.0, 0.6, abs(h)));
+        gl_FragColor = vec4(c, 1.0);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`
+  });
+  const dome = new THREE.Mesh(new THREE.SphereGeometry(140, 32, 20), mat);
+  dome.renderOrder = -10;
+  dome.frustumCulled = false;
+  S.scene.add(dome);
+  S.skyDome = dome;
+  return dome;
+}
+
+// Contact blob shadows under the character and boat. Real shadow
+// maps ground trees and houses, but the ocean cannot receive
+// shadows and a soft blob reads better at this scale anyway.
+export function buildContactShadows() {
+  const make = radius => {
+    const mesh = new THREE.Mesh(
+      new THREE.CircleGeometry(radius, 20),
+      new THREE.MeshBasicMaterial({
+        color: '#14201C', transparent: true, opacity: 0.22,
+        depthWrite: false }));
+    mesh.geometry.rotateX(-Math.PI / 2);
+    mesh.renderOrder = 2;
+    S.scene.add(mesh);
+    return mesh;
+  };
+  S.contactShadows = { character: make(0.34), boat: make(0.72) };
+}
+
+export function updateContactShadows(day) {
+  if (!S.contactShadows) return;
+  const cs = S.contactShadows;
+  const groundR = R + Math.max(heightAt(char.dir), SEA);
+  cs.character.position.copy(char.dir).multiplyScalar(groundR + 0.04);
+  alignToNormal(cs.character, char.dir);
+  const liftFade = Math.max(0, 1 - char.jumpH * 0.55);
+  cs.character.material.opacity = 0.24 * (0.35 + 0.65 * day) * liftFade;
+  cs.character.visible = !S.sailing;
+  cs.boat.position.copy(boat.dir).multiplyScalar(R + SEA + 0.05);
+  alignToNormal(cs.boat, boat.dir);
+  cs.boat.material.opacity = 0.20 * (0.35 + 0.65 * day);
+  cs.boat.visible = !!(boat.group && boat.group.visible);
+}
+
 export function initSky() {
-  stars = makePoints(900, () => 90, '#F3EFE6', 0.55);
+  buildSkyDome();
+  buildContactShadows();
+  stars = makePoints(900, () => 110, '#F3EFE6', 0.55);
   fireflies = makePoints(140, r => R + 0.4 + r() * 0.9, '#FFD98A', 0.09);
   sunDisc = makeDisc(SUN_DIR, '#FFDF9E', 3.2, 0.22);
   moonDisc = makeDisc(SUN_DIR.clone().negate(), '#E8E4D8', 2.2, 0.12);
@@ -278,14 +421,6 @@ export function initSky() {
 
 /* ---------- S.camera and sky ---------- */
 
-const skyDay = new THREE.Color('#E8EFEA');
-const skyDusk = new THREE.Color('#EBC9A3');
-const skyNight = new THREE.Color('#22304A');
-const camUp = new THREE.Vector3(0, 1, 0);
-const hemiDaySky = new THREE.Color('#EAF2EE');
-const hemiNightSky = new THREE.Color('#8FA3C8');
-const hemiDayGround = new THREE.Color('#8A7A5F');
-const hemiNightGround = new THREE.Color('#4A5468');
 
 export function updateCamera(dt, time) {
   if (!S.interacted) {
@@ -323,20 +458,36 @@ export function updateCamera(dt, time) {
 // dusk. Sky, lights, stars, windows and UI all read the same value.
 export function updateSky() {
   const sunFace = char.dir.dot(SUN_DIR);
-  // One smooth day factor and a dusk band centred on the horizon.
-  // Everything lerps from these, so there is no switch anywhere:
-  // walking through dusk takes as long as walking through it.
-  const day = THREE.MathUtils.smoothstep(sunFace, -0.28, 0.38);
-  const night = 1 - day;
-  const dusk = Math.exp(-Math.pow(sunFace / 0.20, 2));
-  const sky = skyNight.clone().lerp(skyDay, day).lerp(skyDusk, dusk * 0.45);
-  S.scene.background.copy(sky);
-  S.sun.intensity = 0.35 + day * 2.25;
-  if (S.moon) S.moon.intensity = night * 1.05;
-  S.hemi.intensity = 0.72 + day * 0.16;
-  S.hemi.color.copy(hemiNightSky).lerp(hemiDaySky, day);
-  S.hemi.groundColor.copy(hemiNightGround).lerp(hemiDayGround, day);
-  stars.material.opacity = Math.pow(night, 1.6) * 0.95;
+  // One smooth state from atmosphere.js. Sky dome, fog, lights,
+  // clouds, ocean, stars, windows and UI all read the same
+  // values, so there is no switch anywhere: walking through
+  // dusk takes as long as walking through it.
+  const sky = skyState(sunFace);
+  const { day, night } = sky;
+  if (S.skyDome) {
+    const u = S.skyDome.material.uniforms;
+    u.uZenith.value.copy(srgb(sky.zenith));
+    u.uHorizon.value.copy(srgb(sky.horizon));
+    u.uBelow.value.copy(srgb(sky.below));
+    u.uSunColour.value.copy(srgb(sky.sunColour));
+    u.uUp.value.copy(char.dir);
+    u.uDuskGlow.value = sky.duskGlow;
+    S.skyDome.position.copy(S.camera.position);
+  }
+  if (S.scene.fog) S.scene.fog.color.copy(srgb(sky.fog));
+  if (S.scene.background) S.scene.background.copy(srgb(sky.horizon));
+  S.sun.intensity = sky.sunIntensity;
+  S.sun.color.copy(srgb(sky.sunColour));
+  if (S.moon) S.moon.intensity = sky.moonIntensity;
+  if (S.fill) S.fill.intensity = sky.fillIntensity;
+  S.hemi.intensity = sky.hemiIntensity;
+  S.hemi.color.copy(srgb(sky.hemiSky));
+  S.hemi.groundColor.copy(srgb(sky.hemiGround));
+  if (S.cloudMats) {
+    S.cloudMats.top.color.copy(srgb(sky.cloud));
+    S.cloudMats.low.color.copy(srgb(sky.cloudLow));
+  }
+  stars.material.opacity = sky.starOpacity;
   fireflies.material.opacity = night * (0.55 + 0.35 * Math.sin(performance.now() * 0.003));
   if (sunDisc) {
     sunDisc.children.forEach(c => { c.material.opacity =
@@ -359,8 +510,21 @@ export function updateSky() {
       boat.group.userData.lanternLight.intensity = boatNight * 2.2;
     }
   }
-  if (S.oceanMat) S.oceanMat.uniforms.uDay.value = day;
-  S.foamDay = 0.35 + 0.65 * day;
+  if (S.oceanMat) {
+    const u = S.oceanMat.uniforms;
+    u.uDay.value = sky.oceanDay;
+    u.uDusk.value = sky.duskGlow;
+    u.uSky.value.copy(srgb(sky.oceanSky));
+    u.uSunColour.value.copy(srgb(sky.sunColour));
+    u.uFogColour.value.copy(srgb(sky.fog));
+  }
+  S.foamDay = sky.foamDay;
+  for (const cloud of S.clouds) {
+    if (cloud.userData.blob) {
+      cloud.userData.blob.material.opacity = 0.03 + 0.08 * day;
+    }
+  }
+  updateContactShadows(day);
   document.body.classList.toggle('night', night > 0.55);
   return night;
 }

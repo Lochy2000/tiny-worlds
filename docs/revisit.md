@@ -47,6 +47,18 @@ Write down what is off, fix it, then tick.
       readable, lamps and windows lit.
 - [ ] Houses and fences block with sliding. Trees walk through.
 - [ ] Backpack and scarf look right walking, sitting and sailing.
+- [ ] Atmosphere stage 1 (26 Dec 2026): sky is a gradient, never
+      flat white. Day, Dusk and Night buttons land somewhere
+      sensible. Dusk glows toward the sun, night stays readable.
+- [ ] Clouds are puffy with shaded undersides and do not fill
+      the frame edge at spawn. Blob shadows drift with them.
+- [ ] Soft shadows ground the character, trees and houses.
+      Ocean has sky reflection and sun glint, foam shoreline
+      reads soft. Far side melts into fog.
+- [ ] Repo copy has had no browser render check. The preview
+      was screenshot-checked and approved 26 Dec 2026, so the
+      live page wants eyes on it against that memory. Character
+      and boat redesign are still to come.
 - [ ] Plant, Raise and Rain tools. Refusals from the boat are clear.
 - [ ] Five stones collectable, fifth one by boat.
 - [ ] Screenshots: the five shots in

@@ -5,14 +5,16 @@ import * as THREE from 'three';
 import { COL, SEA } from './config.js';
 import { S } from './state.js';
 import { heightAt, slopeAt, groundPoint, randomDir, findLand, randomTangent, alignToNormal, UP_Y } from './planet.js';
+import { varyColour, hexColour } from './atmosphere.js';
 
 // Instancing: hundreds of trees in two draw calls. Each instance
 // matrix is position on the sphere, rotation from local up to the
 // surface normal, random spin and scale. Items are kept so Raise
 // can re-seat them on the new ground height.
-export function scatter(geometry, material, count, accept, scaleRange, lift = 0) {
+export function scatter(geometry, material, count, accept, scaleRange, lift = 0, tint = null) {
   const mesh = new THREE.InstancedMesh(geometry, material, count);
   mesh.castShadow = true;
+  mesh.receiveShadow = true;
   const items = [];
   let placedCount = 0, guard = 0;
   while (placedCount < count && guard++ < count * 40) {
@@ -27,6 +29,19 @@ export function scatter(geometry, material, count, accept, scaleRange, lift = 0)
     placedCount++;
   }
   mesh.count = placedCount;
+  if (tint) {
+    // Per-instance colour so a field of trees is not one stamp.
+    // Material colour is white where tint is used; the instance
+    // colour carries the base, varied per item.
+    const base = Array.isArray(tint) ? tint : hexColour(tint);
+    const c = new THREE.Color();
+    items.forEach((item, i) => {
+      const v = varyColour(base, S.rand);
+      c.setRGB(v[0], v[1], v[2], THREE.SRGBColorSpace);
+      mesh.setColorAt(i, c);
+    });
+    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+  }
   const entry = { mesh, items };
   S.instanced.push(entry);
   seatInstanced(entry);
@@ -114,9 +129,19 @@ const trees = scatter(trunkGeo,
   new THREE.MeshStandardMaterial({ color: COL.trunk, roughness: 1 }),
   130, treeRule, [0.7, 1.5]);
 const canopies = new THREE.InstancedMesh(topGeo,
-  new THREE.MeshStandardMaterial({ color: COL.grassA, flatShading: true, roughness: 1 }),
+  new THREE.MeshStandardMaterial({ color: '#FFFFFF', flatShading: true, roughness: 1 }),
   trees.items.length);
 canopies.castShadow = true;
+canopies.receiveShadow = true;
+{
+  const c = new THREE.Color();
+  trees.items.forEach((item, i) => {
+    const v = varyColour(hexColour('#4A6B3F'), S.rand);
+    c.setRGB(v[0], v[1], v[2], THREE.SRGBColorSpace);
+    canopies.setColorAt(i, c);
+  });
+  if (canopies.instanceColor) canopies.instanceColor.needsUpdate = true;
+}
 const canopyEntry = { mesh: canopies, items: trees.items };
 S.instanced.push(canopyEntry);
 seatInstanced(canopyEntry);
@@ -125,32 +150,32 @@ S.world.add(trees.mesh, canopies);
 const rockGeo = new THREE.DodecahedronGeometry(0.22, 0);
 rockGeo.translate(0, 0.1, 0);
 S.world.add(scatter(rockGeo,
-  new THREE.MeshStandardMaterial({ color: COL.stone, flatShading: true, roughness: 1 }),
-  70, (h, s) => h > 0.05 && h < 1.15, [0.5, 1.6]).mesh);
+  new THREE.MeshStandardMaterial({ color: '#FFFFFF', flatShading: true, roughness: 1 }),
+  70, (h, s) => h > 0.05 && h < 1.15, [0.5, 1.6], 0, '#8A8178').mesh);
 
 const tuftGeo = new THREE.ConeGeometry(0.09, 0.3, 5);
 tuftGeo.translate(0, 0.15, 0);
 S.world.add(scatter(tuftGeo,
-  new THREE.MeshStandardMaterial({ color: COL.grassB, flatShading: true, roughness: 1 }),
-  320, (h, s) => h > 0.12 && h < 0.8 && s < 0.7, [0.7, 1.4]).mesh);
+  new THREE.MeshStandardMaterial({ color: '#FFFFFF', flatShading: true, roughness: 1 }),
+  320, (h, s) => h > 0.12 && h < 0.8 && s < 0.7, [0.7, 1.4], 0, '#71915A').mesh);
 
 const flowerGeo = new THREE.IcosahedronGeometry(0.08, 0);
 flowerGeo.translate(0, 0.22, 0);
 S.world.add(scatter(flowerGeo,
-  new THREE.MeshStandardMaterial({ color: '#C98A1B', flatShading: true, roughness: 1 }),
-  90, (h, s) => h > 0.14 && h < 0.7 && s < 0.5, [0.8, 1.3]).mesh);
+  new THREE.MeshStandardMaterial({ color: '#FFFFFF', flatShading: true, roughness: 1 }),
+  90, (h, s) => h > 0.14 && h < 0.7 && s < 0.5, [0.8, 1.3], 0, '#C98A1B').mesh);
 
 // Bushes and mossy rocks, S.instanced like the trees.
 const bushGeo = new THREE.IcosahedronGeometry(0.3, 0);
 bushGeo.translate(0, 0.2, 0); bushGeo.scale(1, 0.75, 1);
 S.world.add(scatter(bushGeo,
-  new THREE.MeshStandardMaterial({ color: '#55703F', flatShading: true, roughness: 1 }),
-  80, (h, s) => h > 0.14 && h < 0.8 && s < 0.6, [0.7, 1.5]).mesh);
+  new THREE.MeshStandardMaterial({ color: '#FFFFFF', flatShading: true, roughness: 1 }),
+  80, (h, s) => h > 0.14 && h < 0.8 && s < 0.6, [0.7, 1.5], 0, '#55703F').mesh);
 const mossGeo = new THREE.DodecahedronGeometry(0.24, 0);
 mossGeo.translate(0, 0.1, 0);
 S.world.add(scatter(mossGeo,
-  new THREE.MeshStandardMaterial({ color: '#6E7A5E', flatShading: true, roughness: 1 }),
-  45, (h, s) => h > 0.1 && h < 1.0, [0.6, 1.5]).mesh);
+  new THREE.MeshStandardMaterial({ color: '#FFFFFF', flatShading: true, roughness: 1 }),
+  45, (h, s) => h > 0.1 && h < 1.0, [0.6, 1.5], 0, '#6E7A5E').mesh);
 // Flower patches: clustered, not evenly spread.
 for (let patch = 0; patch < 14; patch++) {
   const centre = findLand(0.16, 0.65, 0.45, 120);

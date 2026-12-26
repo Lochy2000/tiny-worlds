@@ -6,7 +6,7 @@ export const R = 10;                 // planet radius before terrain
 export const SEA = 0;                // terrain height of sea level
 export const SUN_DIR = new THREE.Vector3(1, 0.45, 0.35).normalize();
 export const COL = {
-  grassA: new THREE.Color('#4A6B3F'), grassB: new THREE.Color('#6E8B57'),
+  grassA: new THREE.Color('#4A6B3F'), grassB: new THREE.Color('#71915A'),
   sand: new THREE.Color('#D9C3A3'), rock: new THREE.Color('#7A6F63'),
   snow: new THREE.Color('#F3EFE6'), ocean: new THREE.Color('#2E6E7E'),
   brick: new THREE.Color('#A63A2A'), trunk: new THREE.Color('#6B4A2E'),

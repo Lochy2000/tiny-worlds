@@ -112,3 +112,39 @@ Code: `src/input.js`, `src/character.js`, `src/boat.js`,
 
 Known limits: still no boat collision with the rock islet.
 Screenshots for this entry are outstanding, same as the others.
+
+## Redesign stage 1: atmosphere (26 Dec 2026)
+
+First stage of a staged redesign. The look felt off: flat white
+sky, harsh shading, hard block clouds. Character and boat are
+later stages and did not change here.
+
+- Sky dome shader: soft blue zenith to warm cream horizon by day,
+  amber dusk with glow toward the sun, deep blue night. The
+  gradient runs from the character horizon, and every colour
+  cross-fades from one sun-facing value in `src/atmosphere.js`.
+  Largest measured sky step is 0.025 per 0.01 of sun facing.
+- Fog matched to the horizon colour, so the far side of the
+  planet melts into haze instead of ending at a hard edge.
+- ACES tone mapping, hemisphere bounce, cool fill light, soft
+  shadow map, contact blob shadows under character and boat.
+- Terrain colours blend between sand, grass, rock and snow.
+  Instanced trees, rocks, tufts, flowers and bushes get
+  per-instance colour variation.
+- Clouds are puffy clusters with shaded undersides, smaller and
+  higher, kept off the spawn sky. Blob shadows drift with them.
+- Ocean shader gained fresnel sky reflection, sun glint and
+  hand-applied fog. Foam shoreline is smaller and softer.
+- Day, Dusk and Night buttons top right jump round the planet
+  to that light, landing on gentle ground or water when sailing.
+
+Code: `src/atmosphere.js` (new, pure maths), `src/planet.js`,
+`src/main.js`, `src/scatter.js`, `src/input.js`, `styles.css`,
+both index shells. Tests: `tests/harness.mjs`, 29 checks,
+including held-W, A/D signs, jump, house collision, boarding,
+sailing and tools against a small three.js stub.
+
+Known limits: the preview was screenshot-checked and approved
+26 Dec 2026. The repo copy has no browser render check in this
+environment, so the live page wants eyes on it. Screenshots for
+this entry are outstanding, same as the others.

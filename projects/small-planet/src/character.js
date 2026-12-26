@@ -27,11 +27,11 @@ export function buildCharacter() {
   const coat = new THREE.Mesh(
     new THREE.CapsuleGeometry(0.21, 0.34, 4, 10),
     new THREE.MeshStandardMaterial({ color: '#3E6B7E', roughness: 1 }));
-  coat.position.y = 0.52; coat.castShadow = true;
+  coat.position.y = 0.52; coat.castShadow = true; coat.receiveShadow = true;
   const head = new THREE.Mesh(
     new THREE.SphereGeometry(0.19, 16, 12),
     new THREE.MeshStandardMaterial({ color: '#E8C39A', roughness: 1 }));
-  head.position.y = 0.98; head.castShadow = true;
+  head.position.y = 0.98; head.castShadow = true; head.receiveShadow = true;
   const hat = new THREE.Mesh(
     new THREE.ConeGeometry(0.24, 0.34, 12),
     new THREE.MeshStandardMaterial({ color: COL.brick, flatShading: true, roughness: 1 }));

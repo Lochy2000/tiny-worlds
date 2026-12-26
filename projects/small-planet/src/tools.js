@@ -51,7 +51,7 @@ export function startRain() {
   const mat = new THREE.MeshStandardMaterial({
     color: '#5E6B72', flatShading: true, roughness: 1 });
   for (let k = 0; k < 4; k++) {
-    const puff = new THREE.Mesh(new THREE.IcosahedronGeometry(0.5 + S.rand() * 0.3, 0), mat);
+    const puff = new THREE.Mesh(new THREE.IcosahedronGeometry(0.5 + S.rand() * 0.3, 1), mat);
     puff.position.set(k * 0.55 - 0.8, S.rand() * 0.15, S.rand() * 0.3 - 0.15);
     puff.scale.y = 0.55;
     S.rainCloud.add(puff);

@@ -11,11 +11,12 @@ export function makeHouse(dir) {
   const walls = new THREE.Mesh(
     new THREE.BoxGeometry(0.9, 0.65, 0.8),
     new THREE.MeshStandardMaterial({ color: '#EDE8DE', roughness: 1 }));
-  walls.position.y = 0.33; walls.castShadow = true;
+  walls.position.y = 0.33; walls.castShadow = true; walls.receiveShadow = true;
   const roof = new THREE.Mesh(
     new THREE.ConeGeometry(0.78, 0.5, 4),
     new THREE.MeshStandardMaterial({ color: COL.brick, flatShading: true, roughness: 1 }));
   roof.position.y = 0.9; roof.rotation.y = Math.PI / 4; roof.castShadow = true;
+  roof.receiveShadow = true;
   const windowMat = new THREE.MeshStandardMaterial({
     color: '#3A3630', emissive: '#FFC46B', emissiveIntensity: 0 });
   const win = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.2, 0.03), windowMat);
@@ -44,7 +45,7 @@ export function makeHouse(dir) {
   // Smoke: a few soft spheres looping up the local Y axis.
   const smoke = [];
   const smokeMat = new THREE.MeshStandardMaterial({
-    color: '#FFFFFF', transparent: true, opacity: 0.35, roughness: 1 });
+    color: '#FBF7EE', transparent: true, opacity: 0.35, roughness: 1 });
   for (let i = 0; i < 4; i++) {
     const puff = new THREE.Mesh(new THREE.IcosahedronGeometry(0.11, 0), smokeMat);
     puff.position.set(0.28, 1.3, -0.15);

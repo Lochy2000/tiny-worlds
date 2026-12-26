@@ -33,10 +33,10 @@ export function buildBoat() {
   // the upper point, so it reads as a small open boat, not a blob.
   const hull = new THREE.Mesh(new THREE.OctahedronGeometry(0.5, 0), hullMat);
   hull.scale.set(0.62, 0.42, 1.55);
-  hull.position.y = 0.08; hull.castShadow = true;
+  hull.position.y = 0.08; hull.castShadow = true; hull.receiveShadow = true;
   const deck = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.05, 1.05),
     new THREE.MeshStandardMaterial({ color: '#C9A876', roughness: 1 }));
-  deck.position.y = 0.24;
+  deck.position.y = 0.24; deck.receiveShadow = true;
   // Gunwale rails along both sides, angled in at the ends.
   for (const sx of [-1, 1]) {
     const rail = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.06, 1.15), darkWood);

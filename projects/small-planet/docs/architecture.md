@@ -13,6 +13,7 @@ Everything else is in `src/`.
 | `src/config.js` | Palette, sizes, speeds, thresholds | State, behaviour |
 | `src/state.js` | The shared mutable state object `S` | Logic |
 | `src/noise.js` | Seeded random, 3D value noise | Planet knowledge |
+| `src/atmosphere.js` | Pure sky and terrain colour maths | three.js, DOM |
 | `src/planet.js` | Terrain maths and mesh, ocean, foam, clouds, sky, camera | Character, boat, tools |
 | `src/scatter.js` | Instanced nature and re-seating it after Raise | Collision |
 | `src/settlement.js` | Houses, paths, fences, lamps, stones, islet, bottle | Movement |

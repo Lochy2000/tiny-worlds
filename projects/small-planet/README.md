@@ -38,6 +38,8 @@ way.
   on the right, tap a tool name to pick it.
 - New planet, top right, rolls a fresh world. The seed is shown
   next to it. Same seed, same planet.
+- Day, Dusk and Night, top right, jump you round the planet to
+  that light. Walking there does the same thing slower.
 
 Houses and fences block you. You slide along them. Trees do not
 block you. That is on purpose.
@@ -49,6 +51,10 @@ There is a message bottle drifting near it.
 
 - Seeded procedural planet: terrain, ocean, foam, clouds, day and
   night by walking round.
+- Atmosphere redesign stage 1 (26 Dec 2026): gradient sky dome,
+  dusk glow, fog, soft shadows, puffy shaded clouds, ocean with
+  sky reflection and sun glint. Character and boat redesign are
+  later stages.
 - Village of three houses with paths, fences and lamps. Trees,
   bushes, rocks, flowers and grass, mostly instanced.
 - Character with walk, jump, idle look-around and sit-down.

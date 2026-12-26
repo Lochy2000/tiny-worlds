@@ -7,12 +7,13 @@
 import * as THREE from 'three';
 import { R, SEA, SUN_DIR, BOARD_H } from './config.js';
 import { S } from './state.js';
-import { heightAt, alignToNormal, initSky, updateCamera, updateSky, fireflies } from './planet.js';
+import { heightAt, slopeAt, alignToNormal, initSky, updateCamera, updateSky, fireflies } from './planet.js';
+import { FOG_DENSITY, SKY_JUMPS } from './atmosphere.js';
 import { buildPlanet } from './world.js';
 import { char, buildCharacter, moveCharacter, updateJump, placeCharacter } from './character.js';
 import { boat, wake, buildBoat, placeBoat, boardBoat } from './boat.js';
 import { jump, useToolStart, useToolEnd, updateRaise, finishRain } from './tools.js';
-import { initInput } from './input.js';
+import { initInput, clearDesiredLock } from './input.js';
 import { caption, setStonesLabel } from './ui.js';
 import { blip } from './audio.js';
 
@@ -23,27 +24,44 @@ S.renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
 S.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 S.renderer.shadowMap.enabled = true;
 S.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+// ACES tone mapping rolls highlights off gently instead of
+// clipping to white, which was half the washed-out look.
+S.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+S.renderer.toneMappingExposure = 1.08;
 
 S.scene = new THREE.Scene();
-S.scene.background = new THREE.Color('#E8EFEA');
-S.camera = new THREE.PerspectiveCamera(42, 1, 0.1, 300);
+// Fallback behind the sky dome, and haze that matches the sky
+// horizon so the far side of the planet melts into it.
+S.scene.background = new THREE.Color('#F2E3C2');
+S.scene.fog = new THREE.FogExp2('#DCE8DC', FOG_DENSITY);
+S.camera = new THREE.PerspectiveCamera(42, 1, 0.1, 400);
 
 S.sun = new THREE.DirectionalLight('#FFF1D6', 2.6);
 S.sun.position.copy(SUN_DIR).multiplyScalar(40);
 S.sun.castShadow = true;
 S.sun.shadow.mapSize.set(2048, 2048);
-S.sun.shadow.camera.left = -16; S.sun.shadow.camera.right = 16;
-S.sun.shadow.camera.top = 16; S.sun.shadow.camera.bottom = -16;
-S.sun.shadow.camera.far = 90;
-S.sun.shadow.bias = -0.0005;
+S.sun.shadow.camera.left = -15; S.sun.shadow.camera.right = 15;
+S.sun.shadow.camera.top = 15; S.sun.shadow.camera.bottom = -15;
+S.sun.shadow.camera.near = 12;
+S.sun.shadow.camera.far = 80;
+S.sun.shadow.bias = -0.0002;
+S.sun.shadow.normalBias = 0.03;
+S.sun.shadow.radius = 4;
 S.scene.add(S.sun);
 // Moonlight from the opposite side, so the night side is lit
 // enough to read terrain, water and the boat. No shadows.
 S.moon = new THREE.DirectionalLight('#B9C8E8', 0);
 S.moon.position.copy(SUN_DIR).multiplyScalar(-40);
 S.scene.add(S.moon);
-S.hemi = new THREE.HemisphereLight('#EAF2EE', '#8A7A5F', 0.85);
+S.hemi = new THREE.HemisphereLight('#BFD9EA', '#8A7A5F', 1.0);
 S.scene.add(S.hemi);
+// Cool fill from the opposite side, no shadows. It lifts the
+// shadow side of trees and houses so shading reads soft, not
+// black on one side and blown out on the other.
+S.fill = new THREE.DirectionalLight('#B9D2E8', 0.45);
+S.fill.position.copy(SUN_DIR).multiplyScalar(-30);
+S.fill.position.y += 18;
+S.scene.add(S.fill);
 
 function resize() {
   S.renderer.setSize(window.innerWidth, window.innerHeight);
@@ -56,8 +74,54 @@ resize();
 initSky();
 buildCharacter();
 buildBoat();
+// Day, Dusk and Night buttons: move the character round the
+// planet to a spot facing the sun by the named amount, so the
+// three lights can be compared without walking half the world.
+// Searches round the sun axis for gentle land (or water, when
+// sailing) nearest the current azimuth.
+function jumpToSky(name) {
+  const target = SKY_JUMPS[name];
+  if (target === undefined) return;
+  S.interacted = true;
+  clearDesiredLock();
+  const s = SUN_DIR;
+  let u = char.dir.clone().addScaledVector(s, -char.dir.dot(s));
+  if (u.lengthSq() < 0.001) u = new THREE.Vector3(0, 1, 0)
+    .addScaledVector(s, -s.y);
+  u.normalize();
+  const w = s.clone().cross(u).normalize();
+  const ring = Math.sqrt(Math.max(0, 1 - target * target));
+  let best = null, bestScore = -1e9;
+  for (let i = 0; i < 72; i++) {
+    const a = (i / 72) * Math.PI * 2;
+    const dir = s.clone().multiplyScalar(target)
+      .addScaledVector(u, Math.cos(a) * ring)
+      .addScaledVector(w, Math.sin(a) * ring).normalize();
+    const h = heightAt(dir);
+    const ok = S.sailing ? h < -0.3
+      : h > 0.15 && h < 0.65 && slopeAt(dir) < 0.45;
+    if (!ok) continue;
+    const score = -Math.abs(Math.atan2(Math.sin(a), Math.cos(a)));
+    if (score > bestScore) { bestScore = score; best = dir; }
+  }
+  if (!best) {
+    best = s.clone().multiplyScalar(target).addScaledVector(u, ring).normalize();
+  }
+  const q = new THREE.Quaternion().setFromUnitVectors(char.dir, best);
+  char.dir.copy(best);
+  char.heading.applyQuaternion(q);
+  char.heading.addScaledVector(char.dir, -char.heading.dot(char.dir)).normalize();
+  if (S.sailing) {
+    boat.dir.copy(best);
+    boat.heading.copy(char.heading);
+    boat.vel.set(0, 0, 0);
+    boat.lastDeepDir = best.clone();
+  }
+  caption(name === 'day' ? 'Day side.' : name === 'dusk' ? 'Dusk. The horizon band.' : 'Night side. Lamps on.');
+}
+
 initInput(canvas, {
-  jump, useToolStart, useToolEnd,
+  jump, useToolStart, useToolEnd, jumpToSky,
   newPlanet() {
     buildPlanet(Math.floor(Math.random() * 900000) + 100000);
     caption('New planet. Seed ' + S.seed + '.');

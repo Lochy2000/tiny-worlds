@@ -4,7 +4,7 @@
 html, body { height: 100dvh; overflow: hidden; }
 body {
   font-family: Archivo, Helvetica, Arial, sans-serif;
-  background: #E8EFEA; color: var(--ink);
+  background: linear-gradient(#7FB2D9, #F2E3C2); color: var(--ink);
   -webkit-user-select: none; user-select: none;
   -webkit-tap-highlight-color: transparent;
   touch-action: none;
@@ -27,6 +27,8 @@ body.night { color: var(--paper); }
   border-bottom: 1px solid currentColor; cursor: pointer; padding: 0;
   pointer-events: auto;
 }
+#skyjump { display: flex; gap: 14px; justify-content: flex-end; }
+#skyjump button { opacity: 0.8; padding: 4px 0; }
 #caption {
   left: 18px; bottom: calc(118px + env(safe-area-inset-bottom));
   font-family: "IBM Plex Mono", monospace; font-size: 13px;

@@ -42,6 +42,12 @@ document.getElementById('newPlanet').addEventListener('click', () => {
   markInteracted();
   actions.newPlanet();
 });
+document.querySelectorAll('#skyjump button').forEach(b => {
+  b.addEventListener('click', () => {
+    markInteracted();
+    if (actions.jumpToSky) actions.jumpToSky(b.dataset.sky);
+  });
+});
 document.getElementById('jumpBtn').addEventListener('pointerdown', e => {
   e.preventDefault(); markInteracted(); actions.jump();
 });
