@@ -5,6 +5,11 @@ export const SIZE = 9;              // board is SIZE by SIZE tiles
 export const START_SETTLED = 40;    // about half the board on arrival
 export const SPEEDS = [1, 2, 4];    // auto-collapse speed steps
 export const SEASONS = ['Spring', 'Summer', 'Autumn', 'Winter'];
+export const DAY_CYCLE = 240;       // seconds, sunrise to sunrise
+export const DAY_START_PHASE = 0.14; // mid-morning on arrival
+export const SEASON_HOLD = 90;      // seconds per season
+export const SEASON_FADE = 12;      // automatic crossfade
+export const SEASON_JUMP_FADE = 1.2; // manual jump from the menu
 
 export const COL = {
   paper: '#F3EFE6', ink: '#1A1714', brick: '#A63A2A',

@@ -160,8 +160,12 @@ Write down what is off, fix it, then tick.
 - [ ] Lock tiles, re-roll the rest. Locked tiles stay put.
 - [ ] Undo steps back cleanly, including after a re-roll.
 - [ ] Auto at each speed, pause mid-run. Village completes.
-- [ ] Four seasons and night. Windows and lamps lit, ghost
-      dots still readable at night.
+- [x] Declutter, 27 Dec 2026. One tool row and one Menu, day
+      and seasons cycle on their own, walker steering eased.
+      Marker collapse-declutter-2026-12-27.
+- [ ] Four seasons and night on a phone. Windows and lamps
+      lit, ghost dots still readable at night, season fade
+      smooth with no snap.
 - [ ] Character wanders the streets and survives a re-roll.
 - [ ] Reseed changes the URL seed and the same seed rebuilds
       the same arrival village. Postcard PNG has no interface.

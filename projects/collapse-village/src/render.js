@@ -1,5 +1,8 @@
 // render.js: isometric canvas drawing. Owns geometry, tile art,
-// seasons, night, ghost hints, ripples and the character sprite.
+// season palettes, night blend, ghost hints, ripples and the
+// character sprite. Day and season timing lives in cycle.js;
+// main passes nightF (0 day to 1 night), the blended season
+// palette and winterF in the view.
 // No game state lives here; main passes a view object in.
 //
 // Geometry: tile (x, y) centre sits at
@@ -57,6 +60,28 @@ function shade(hex, f) {
   return 'rgb(' + r + ',' + g + ',' + b + ')';
 }
 
+function mix(a, b, t) { return a + (b - a) * t; }
+
+function hexRgb(colour) {
+  // Palettes start as hex, snapshots come back as rgb() strings.
+  if (colour.startsWith('rgb')) {
+    return colour.match(/\d+/g).slice(0, 3).map(Number);
+  }
+  const n = parseInt(colour.slice(1), 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+
+export function lerpColour(a, b, t) {
+  const ca = hexRgb(a), cb = hexRgb(b);
+  return 'rgb(' + ca.map((v, i) => Math.round(mix(v, cb[i], t))).join(',') + ')';
+}
+
+// Window and lamp warmth over nightF 0.2 to 0.65.
+function lampT(nightF) {
+  const t = Math.min(1, Math.max(0, (nightF - 0.2) / 0.45));
+  return t * t * (3 - 2 * t);
+}
+
 // Deterministic per-cell jitter, so trees and flowers sit in the
 // same place every frame and every visit.
 function hash(x, y, salt) {
@@ -71,6 +96,25 @@ const SEASON_GROUND = [
   { grass: '#9A8B52', meadow: '#A8945A', forest: '#7A6238', field: '#A63A2A', tree: '#B45A28', sky: '#F0E7D8' },
   { grass: '#E4E7DC', meadow: '#E9EBE0', forest: '#C9D2C4', field: '#D9C3A3', tree: '#5C7263', sky: '#E8ECEE' }
 ];
+
+export function seasonPalette(i) {
+  return { ...SEASON_GROUND[i] };
+}
+
+export function blendPalette(a, b, t) {
+  const out = {};
+  for (const k of Object.keys(b)) out[k] = lerpColour(a[k], b[k], t);
+  return out;
+}
+
+// Palette on screen for a season blend state from cycle.js.
+// fromPalette, when set, is the snapshot taken as the fade
+// started, so a jump mid-fade blends from what was showing.
+export function paletteForBlend(blend) {
+  const from = blend.fromPalette || SEASON_GROUND[blend.fromIdx];
+  if (blend.t >= 1) return { ...SEASON_GROUND[blend.toIdx] };
+  return blendPalette(from, SEASON_GROUND[blend.toIdx], blend.t);
+}
 
 function diamond(ctx, cx, cy, tw, th) {
   ctx.beginPath();
@@ -106,34 +150,34 @@ function arms(ctx, geom, cx, cy, sockets, letter, colour, width) {
   }
 }
 
-function drawTree(ctx, geom, cx, cy, season, night, scale) {
+function drawTree(ctx, geom, cx, cy, palette, nightF, winterF, scale) {
   const tw = geom.tw * scale;
-  ctx.strokeStyle = shade(COL.roofDark, night ? 0.6 : 1);
+  ctx.strokeStyle = shade(COL.roofDark, mix(1, 0.6, nightF));
   ctx.lineWidth = Math.max(1.5, tw * 0.06);
   ctx.beginPath();
   ctx.moveTo(cx, cy);
   ctx.lineTo(cx, cy - tw * 0.34);
   ctx.stroke();
-  const leaf = SEASON_GROUND[season].tree;
-  ctx.fillStyle = shade(leaf, night ? 0.55 : 1);
+  ctx.fillStyle = shade(palette.tree, mix(1, 0.55, nightF));
   for (const [ox, oy, r] of [[0, -0.52, 0.30], [-0.16, -0.38, 0.21], [0.16, -0.38, 0.21]]) {
     ctx.beginPath();
     ctx.arc(cx + ox * tw, cy + oy * tw, r * tw, 0, Math.PI * 2);
     ctx.fill();
   }
-  if (season === 3) {
-    ctx.fillStyle = 'rgba(243,239,230,0.9)';
+  if (winterF > 0.5) {
+    ctx.fillStyle = 'rgba(243,239,230,' +
+      (0.9 * Math.min(1, (winterF - 0.5) * 2)).toFixed(3) + ')';
     ctx.beginPath();
     ctx.arc(cx, cy - tw * 0.62, tw * 0.16, 0, Math.PI * 2);
     ctx.fill();
   }
 }
 
-function drawBuilding(ctx, geom, cx, cy, variant, x, y, night) {
+function drawBuilding(ctx, geom, cx, cy, variant, x, y, nightF, winterF) {
   const tw = geom.tw, th = geom.th;
   const tall = variant.kind === 'church' ? 1.5 : variant.kind === 'shop' ? 0.95 : 1;
   const bw = tw * 0.52, bh = th * 0.52, wall = tw * 0.40 * tall;
-  const dim = night ? 0.72 : 1;
+  const dim = mix(1, 0.72, nightF);
   const wallCol = variant.kind === 'church' ? COL.paper
     : variant.kind === 'shop' ? '#E8D9B8' : COL.cream;
   const roofCol = variant.kind === 'church' ? COL.teal
@@ -172,6 +216,17 @@ function drawBuilding(ctx, geom, cx, cy, variant, x, y, night) {
   ctx.lineTo(cx + bw / 2 + 2, cy - wall - rh);
   ctx.closePath(); ctx.fill();
 
+  if (winterF > 0.5) {
+    ctx.fillStyle = 'rgba(243,239,230,' +
+      (0.85 * Math.min(1, (winterF - 0.5) * 2)).toFixed(3) + ')';
+    ctx.beginPath();
+    ctx.moveTo(cx - bw / 2 - 2, cy - wall - rh);
+    ctx.lineTo(cx, cy + bh / 2 - wall - rh);
+    ctx.lineTo(cx + bw / 2 + 2, cy - wall - rh);
+    ctx.lineTo(cx, cy - wall - rh - tw * 0.06);
+    ctx.closePath(); ctx.fill();
+  }
+
   if (variant.kind === 'church') {
     // Tower and spire at the back corner.
     const tx = cx - bw * 0.28, ty = cy - wall - rh * 0.4;
@@ -199,13 +254,14 @@ function drawBuilding(ctx, geom, cx, cy, variant, x, y, night) {
     ctx.fillStyle = shade(COL.brick, dim);
     ctx.fillRect(doorX - tw * 0.16, doorY - tw * 0.27, tw * 0.32, tw * 0.07);
   }
-  const winCol = night ? '#F2C14E' : shade(COL.teal, 1.15);
+  const winCol = lerpColour('#4E93A4', '#F2C14E', lampT(nightF));
   ctx.fillStyle = winCol;
   for (const s of [-1, 1]) {
     const wx = cx + s * bw * 0.26, wy = cy + bh * 0.10 - wall * 0.55;
     ctx.fillRect(wx - tw * 0.045, wy, tw * 0.09, tw * 0.11);
-    if (night) {
-      ctx.fillStyle = 'rgba(242,193,78,0.25)';
+    if (nightF > 0.05) {
+      ctx.fillStyle = 'rgba(242,193,78,' +
+        (0.25 * lampT(nightF)).toFixed(3) + ')';
       ctx.beginPath();
       ctx.arc(wx, wy + tw * 0.05, tw * 0.13, 0, Math.PI * 2);
       ctx.fill();
@@ -215,12 +271,12 @@ function drawBuilding(ctx, geom, cx, cy, variant, x, y, night) {
 }
 
 function drawTile(ctx, geom, view, x, y) {
-  const { board, season, night } = view;
+  const { board, palette, nightF, winterF } = view;
   const i = y * SIZE + x;
   const { sx: cx, sy: cy } = cellCentre(geom, x, y);
   const { tw, th, cliff } = geom;
-  const dim = night ? 0.62 : 1;
-  const ground = SEASON_GROUND[season];
+  const dim = mix(1, 0.62, nightF);
+  const ground = palette;
 
   // Cliff faces on the two front edges of the island.
   if (y === SIZE - 1) {
@@ -246,14 +302,20 @@ function drawTile(ctx, geom, view, x, y) {
   if (variantId < 0) {
     // Ghost tile: pale diamond, faint dots for how many variants
     // it could still become. Fewer dots, closer to settled.
-    ctx.fillStyle = night ? 'rgba(90,104,120,0.55)' : 'rgba(243,239,230,0.75)';
+    ctx.fillStyle = 'rgba(' +
+      Math.round(mix(243, 90, nightF)) + ',' +
+      Math.round(mix(239, 104, nightF)) + ',' +
+      Math.round(mix(230, 120, nightF)) + ',' +
+      mix(0.75, 0.55, nightF).toFixed(3) + ')';
     diamond(ctx, cx, cy, tw, th);
     ctx.fill();
-    ctx.strokeStyle = night ? 'rgba(243,239,230,0.25)' : 'rgba(26,23,20,0.18)';
+    ctx.strokeStyle = nightF > 0.45
+      ? 'rgba(243,239,230,0.25)' : 'rgba(26,23,20,0.18)';
     ctx.lineWidth = 1;
     ctx.stroke();
     const n = Math.min(board.domains[i].length, 12);
-    ctx.fillStyle = night ? 'rgba(243,239,230,0.5)' : 'rgba(26,23,20,0.35)';
+    ctx.fillStyle = nightF > 0.45
+      ? 'rgba(243,239,230,0.5)' : 'rgba(26,23,20,0.35)';
     for (let k = 0; k < n; k++) {
       const a = (k / Math.max(n, 1)) * Math.PI * 2;
       const r = n === 1 ? 0 : 0.22;
@@ -312,7 +374,8 @@ function drawTile(ctx, geom, view, x, y) {
     } else {
       arms(ctx, geom, cx, cy, v.sockets, 'R', shade(COL.road, dim), tw * 0.36);
       arms(ctx, geom, cx, cy, v.sockets, 'R',
-        night ? 'rgba(243,239,230,0.35)' : 'rgba(26,23,20,0.25)', 1.5);
+        nightF > 0.45 ? 'rgba(243,239,230,0.35)'
+          : 'rgba(26,23,20,0.25)', 1.5);
     }
   }
   if (v.kind === 'bridge') {
@@ -330,7 +393,7 @@ function drawTile(ctx, geom, view, x, y) {
     }
   }
   if (v.kind === 'field') {
-    ctx.strokeStyle = shade(season === 2 ? COL.ochre : COL.green, dim * 0.9);
+    ctx.strokeStyle = shade(palette.field, dim * 0.9);
     ctx.lineWidth = 2;
     for (let k = -2; k <= 2; k++) {
       ctx.beginPath();
@@ -352,23 +415,25 @@ function drawTile(ctx, geom, view, x, y) {
   }
   ctx.restore();
 
-  if (v.category === 'house') drawBuilding(ctx, geom, cx, cy, v, x, y, night);
+  if (v.category === 'house') drawBuilding(ctx, geom, cx, cy, v, x, y, nightF, winterF);
   if (v.kind === 'forest') {
-    drawTree(ctx, geom, cx - tw * 0.18, cy + th * 0.08, season, night, 1);
-    drawTree(ctx, geom, cx + tw * 0.16, cy - th * 0.05, season, night, 1.15);
-    drawTree(ctx, geom, cx + tw * 0.02, cy + th * 0.22, season, night, 0.8);
+    drawTree(ctx, geom, cx - tw * 0.18, cy + th * 0.08, palette, nightF, winterF, 1);
+    drawTree(ctx, geom, cx + tw * 0.16, cy - th * 0.05, palette, nightF, winterF, 1.15);
+    drawTree(ctx, geom, cx + tw * 0.02, cy + th * 0.22, palette, nightF, winterF, 0.8);
   }
   if ((v.kind === 'grass' || v.kind === 'meadow') && hash(x, y, 9) > 0.72) {
-    drawTree(ctx, geom, cx + tw * 0.2, cy, season, night, 0.75);
+    drawTree(ctx, geom, cx + tw * 0.2, cy, palette, nightF, winterF, 0.75);
   }
-  if (night && (v.kind === 'road' || v.kind === 'plaza') && hash(x, y, 11) > 0.55) {
+  if (nightF > 0.05 && (v.kind === 'road' || v.kind === 'plaza') &&
+      hash(x, y, 11) > 0.55) {
     const lx = cx + tw * 0.30, ly = cy - th * 0.1;
     ctx.strokeStyle = 'rgba(26,23,20,0.8)';
     ctx.lineWidth = 2;
     ctx.beginPath(); ctx.moveTo(lx, ly); ctx.lineTo(lx, ly - tw * 0.3); ctx.stroke();
-    ctx.fillStyle = 'rgba(242,193,78,0.35)';
+    ctx.fillStyle = 'rgba(242,193,78,' +
+      (0.35 * lampT(nightF)).toFixed(3) + ')';
     ctx.beginPath(); ctx.arc(lx, ly - tw * 0.32, tw * 0.16, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = '#F2C14E';
+    ctx.fillStyle = lerpColour('#8A8178', '#F2C14E', lampT(nightF));
     ctx.beginPath(); ctx.arc(lx, ly - tw * 0.32, tw * 0.05, 0, Math.PI * 2); ctx.fill();
   }
   if (board.locked[i]) {
@@ -384,14 +449,17 @@ function drawCharacter(ctx, geom, view) {
   if (!c) return;
   const { sx, sy } = cellCentre(geom, c.x, c.y);
   const s = geom.tw * 0.011;
-  const bob = Math.abs(Math.sin(view.time * 7)) * 2.2 * s * (c.moving ? 1 : 0.25);
+  const phase = c.stepPhase || 0;
+  const speedF = c.speedF || 0;
+  const bob = Math.abs(Math.sin(phase)) * 2.2 * s * speedF;
   const baseY = sy + geom.th * 0.18;
   ctx.fillStyle = 'rgba(26,23,20,0.25)';
   ctx.beginPath();
   ctx.ellipse(sx, baseY, 9 * s, 3.4 * s, 0, 0, Math.PI * 2);
   ctx.fill();
   const y = baseY - bob;
-  const swing = c.moving ? Math.sin(view.time * 7) * 5 * s : 0;
+  const swing = Math.sin(phase) * 5 * s * speedF;
+  const face = c.dirF === undefined ? 1 : c.dirF;
   // Legs, coat, backpack, scarf, head, brick hat. Same little
   // figure as Small Planet and Event Horizon, drawn flat.
   ctx.strokeStyle = '#33414E';
@@ -402,9 +470,9 @@ function drawCharacter(ctx, geom, view) {
   ctx.moveTo(sx, y - 16 * s); ctx.lineTo(sx + 4 * s - swing, y);
   ctx.stroke();
   ctx.fillStyle = COL.ochre;
-  ctx.fillRect(sx - 11 * s, y - 34 * s, 8 * s, 15 * s);
+  ctx.fillRect(sx - face * 11 * s - (face < 0 ? 8 * s : 0), y - 34 * s, 8 * s, 15 * s);
   ctx.fillStyle = COL.paper;
-  ctx.fillRect(sx - 11 * s, y - 38 * s, 8 * s, 5 * s);
+  ctx.fillRect(sx - face * 11 * s - (face < 0 ? 8 * s : 0), y - 38 * s, 8 * s, 5 * s);
   ctx.fillStyle = '#2E4A5E';
   ctx.beginPath();
   ctx.moveTo(sx - 7 * s, y - 15 * s);
@@ -415,15 +483,16 @@ function drawCharacter(ctx, geom, view) {
   ctx.strokeStyle = '#2E4A5E';
   ctx.lineWidth = 4 * s;
   ctx.beginPath();
-  ctx.moveTo(sx + 5 * s, y - 33 * s);
-  ctx.lineTo(sx + 10 * s - swing * 0.7, y - 20 * s);
+  ctx.moveTo(sx + face * 5 * s, y - 33 * s);
+  ctx.lineTo(sx + face * 10 * s - swing * 0.7, y - 20 * s);
   ctx.stroke();
   ctx.strokeStyle = COL.brick;
   ctx.lineWidth = 4.6 * s;
   ctx.beginPath();
-  ctx.moveTo(sx - 3 * s, y - 38 * s);
-  ctx.quadraticCurveTo(sx - 15 * s, y - 36 * s + Math.sin(view.time * 3) * 2 * s,
-    sx - 20 * s, y - 30 * s + Math.sin(view.time * 3 + 1) * 2.4 * s);
+  ctx.moveTo(sx - face * 3 * s, y - 38 * s);
+  ctx.quadraticCurveTo(
+    sx - face * 15 * s, y - 36 * s + Math.sin(view.time * 3) * 2 * s,
+    sx - face * 20 * s, y - 30 * s + Math.sin(view.time * 3 + 1) * 2.4 * s);
   ctx.stroke();
   ctx.fillStyle = '#E8B98F';
   ctx.beginPath(); ctx.arc(sx, y - 43 * s, 7 * s, 0, Math.PI * 2); ctx.fill();
@@ -434,22 +503,25 @@ function drawCharacter(ctx, geom, view) {
 
 export function drawScene(ctx, w, h, view) {
   const geom = boardGeometry(w, h);
-  const { season, night, time } = view;
-  ctx.fillStyle = night ? '#141C2A' : SEASON_GROUND[season].sky;
+  const { palette, nightF, time } = view;
+  ctx.fillStyle = lerpColour(palette.sky, '#141C2A', nightF);
   ctx.fillRect(0, 0, w, h);
 
-  if (night) {
-    ctx.fillStyle = 'rgba(243,239,230,0.85)';
+  if (nightF > 0.03) {
+    ctx.fillStyle = 'rgba(243,239,230,' +
+      (0.85 * nightF).toFixed(3) + ')';
     for (let k = 0; k < 90; k++) {
       const sx = hash(k, 1, 5) * w, sy = hash(k, 2, 6) * h * 0.55;
       ctx.fillRect(sx, sy, 1.6, 1.6);
     }
-    ctx.fillStyle = COL.paper;
+    ctx.fillStyle = 'rgba(243,239,230,' + nightF.toFixed(3) + ')';
     ctx.beginPath(); ctx.arc(w * 0.86, h * 0.10, 17, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = '#141C2A';
+    ctx.fillStyle = lerpColour(palette.sky, '#141C2A', nightF);
     ctx.beginPath(); ctx.arc(w * 0.86 + 8, h * 0.10 - 4, 14, 0, Math.PI * 2); ctx.fill();
-  } else {
-    ctx.fillStyle = 'rgba(255,255,255,0.75)';
+  }
+  if (nightF < 0.97) {
+    ctx.fillStyle = 'rgba(255,255,255,' +
+      (0.75 * (1 - nightF)).toFixed(3) + ')';
     for (let k = 0; k < 4; k++) {
       const cx = ((hash(k, 3, 8) + time * 0.004 * (k + 1)) % 1.15 - 0.07) * w;
       const cy = h * (0.05 + hash(k, 4, 9) * 0.10);

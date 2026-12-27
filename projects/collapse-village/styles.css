@@ -1,7 +1,7 @@
 /* styles.css: page and plain-text UI labels over the island.
-   No cards. Phone first: counters wrap instead of clipping the
-   right edge, and both control strips wrap to two rows when the
-   screen is narrow. */
+   No cards. One tool row on screen; everything else sits in
+   the Menu. Phone first: counters wrap instead of clipping
+   the right edge. */
 :root { --paper: #F3EFE6; --ink: #1A1714; --brick: #A63A2A; }
 * { box-sizing: border-box; margin: 0; padding: 0; }
 html, body { height: 100dvh; overflow: hidden; }
@@ -28,21 +28,72 @@ body.night { background: #141C2A; color: var(--paper); }
   pointer-events: none;
 }
 #title { font-size: 20px; font-weight: 700; letter-spacing: 0.01em; line-height: 1.1; white-space: nowrap; }
-#hint { font-family: "IBM Plex Mono", monospace; font-size: 11px; margin-top: 4px; opacity: 0.72; max-width: 320px; line-height: 1.45; }
+#hint {
+  font-family: "IBM Plex Mono", monospace; font-size: 11px;
+  margin-top: 4px; max-width: 320px; line-height: 1.45;
+  animation: hintFade 6.5s ease forwards;
+}
+@keyframes hintFade {
+  0%, 78% { opacity: 0.72; }
+  100% { opacity: 0; }
+}
 #topright { text-align: right; font-family: "IBM Plex Mono", monospace; font-size: 12px; line-height: 1.55; min-width: 0; }
 #counters { font-variant-numeric: tabular-nums; white-space: normal; overflow-wrap: break-word; }
 #seedLabel { opacity: 0.72; }
+#menuBtn {
+  font: inherit; color: inherit; background: none; border: none;
+  border-bottom: 2px solid currentColor; cursor: pointer;
+  padding: 6px 0 2px; pointer-events: auto;
+}
+#menu {
+  top: calc(96px + env(safe-area-inset-top));
+  right: calc(16px + env(safe-area-inset-right));
+  display: flex; flex-direction: column; align-items: stretch;
+  min-width: 190px; padding: 6px 0;
+  background: rgba(243, 239, 230, 0.94);
+  border: 1px solid rgba(26, 23, 20, 0.28);
+  font-family: "IBM Plex Mono", monospace;
+}
+#menu[hidden], #help[hidden] { display: none; }
+body.night #menu {
+  background: rgba(20, 28, 42, 0.94);
+  border-color: rgba(243, 239, 230, 0.28);
+}
+#menu button {
+  font: inherit; font-size: 14px; color: inherit; background: none;
+  border: none; cursor: pointer; text-align: left;
+  padding: 10px 14px; min-height: 44px; touch-action: manipulation;
+}
+#menu button:hover, #menu button.active { opacity: 1; box-shadow: inset 3px 0 0 var(--brick); }
+#menuFoot { font-size: 10px; opacity: 0.55; padding: 6px 14px 4px; }
+#help {
+  left: 50%; top: 50%; transform: translate(-50%, -50%);
+  width: min(420px, calc(100vw - 32px));
+  padding: 18px; line-height: 1.55; font-size: 14px;
+  background: rgba(243, 239, 230, 0.97);
+  border: 1px solid rgba(26, 23, 20, 0.35);
+}
+body.night #help {
+  background: rgba(20, 28, 42, 0.97);
+  border-color: rgba(243, 239, 230, 0.35);
+}
+#help p { margin-bottom: 10px; }
+#help button {
+  font: inherit; color: inherit; background: none; cursor: pointer;
+  border: none; border-bottom: 2px solid var(--brick);
+  padding: 6px 0 2px; min-height: 40px;
+}
 
 #caption {
-  left: 16px; bottom: calc(118px + env(safe-area-inset-bottom));
+  left: 16px; bottom: calc(66px + env(safe-area-inset-bottom));
   font-family: "IBM Plex Mono", monospace; font-size: 13px;
   max-width: 80vw; pointer-events: none;
   transition: opacity 0.6s ease;
 }
 
-/* Tool and action strips: flat, hairline top edge, plain text.
-   They wrap rather than clip, so every control stays reachable
-   on a narrow phone. */
+/* Tool row: flat, hairline top edge, plain text. It wraps
+   rather than clips, so every tool stays reachable on a
+   narrow phone. */
 .strip {
   left: 0; right: 0;
   display: flex; flex-wrap: wrap; justify-content: space-evenly;
@@ -63,16 +114,14 @@ body.night .strip {
 .strip button.active { opacity: 1; box-shadow: inset 0 -3px 0 var(--brick); }
 .strip .key { opacity: 0.55; font-size: 11px; margin-right: 5px; }
 #bottombar { left: 0; right: 0; bottom: 0; display: flex; flex-direction: column; }
-#actions { padding-bottom: env(safe-area-inset-bottom); }
-#actions button { font-size: 13px; min-height: 48px; }
+#tools { padding-bottom: env(safe-area-inset-bottom); }
 
 @media (max-width: 700px) {
   #title { font-size: 17px; }
   #hint { font-size: 10px; max-width: 168px; }
   #topright { font-size: 11px; }
-  #caption { bottom: calc(158px + env(safe-area-inset-bottom)); font-size: 12px; }
+  #caption { bottom: calc(108px + env(safe-area-inset-bottom)); font-size: 12px; }
   .strip button { font-size: 13px; padding: 8px 6px; min-height: 46px; }
-  #actions button { font-size: 12px; }
   .strip .key { display: none; }
 }
 
@@ -83,5 +132,4 @@ body.night .strip {
   #hint { font-size: 9px; max-width: 132px; }
   #topright { font-size: 10px; }
   .strip button { font-size: 12px; padding: 7px 5px; }
-  #actions button { font-size: 11px; }
 }

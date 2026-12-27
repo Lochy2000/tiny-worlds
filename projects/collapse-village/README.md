@@ -8,9 +8,10 @@ village on a cliff, half settled and half ghost tiles. Tap a
 ghost tile and it collapses into a house, a road, a stretch of
 river, a wood. Its neighbours narrow down in a ripple. Force a
 river and banks and bridges form around it. Lock the tiles you
-love, re-roll the rest, cycle the seasons, turn the lights on,
-save the village as a postcard. The little character wanders
-whatever streets exist.
+love, re-roll the rest, save the village as a postcard. Day
+and seasons turn on their own, windows and lamps light at
+night, and the little character wanders whatever streets
+exist.
 
 ## Controls
 
@@ -19,13 +20,16 @@ whatever streets exist.
 - Tools 1 to 6: Collapse, River, Road, House, Trees, Lock. The
   middle four force that kind of tile where you tap. Lock marks
   a settled tile so re-roll keeps it.
+- The screen shows the tools and one Menu. Everything else
+  lives in the Menu: Auto, Speed, Season, Undo, Re-roll,
+  Reseed, Postcard, Sound and How to play.
 - Auto collapses tile after tile. Speed cycles 1x, 2x, 4x.
-  Space toggles Auto, U undoes, R re-rolls, N is night,
-  M mutes.
+  Space toggles Auto, U undoes, R re-rolls, M mutes.
 - Undo steps back one change at a time.
 - Re-roll keeps locked tiles and settles the rest again.
-- Season cycles spring, summer, autumn, winter. Night lights
-  the windows and street lamps.
+- Day cycles itself over 240 seconds and seasons turn every
+  90 seconds with a slow crossfade. Season in the Menu jumps
+  ahead. Night lights the windows and street lamps.
 - Reseed starts a new village. The seed sits in the URL, so a
   village can be shared as a link, for example `?seed=481516`.
 - Postcard saves the village as a PNG with no interface in it.
@@ -90,11 +94,16 @@ half open, which is where the player steers.
 Drawing is canvas 2D isometric in `src/render.js`. Tile centres
 sit at sx = ox + (x - y) * tw / 2, sy = oy + (x + y) * th / 2,
 painter order by x + y, and picking solves the same equations
-backwards. Seasons swap the ground palette, night darkens it
-and lights windows and lamps. The character in
-`src/character.js` random-walks the road, plaza and bridge
-tiles and steps to the nearest street if a re-roll takes his
-road away.
+backwards. Timing lives in `src/cycle.js`: day phase 0 to 1
+over 240 seconds, night factor easing through dusk and dawn,
+seasons holding 90 seconds then crossfading the ground
+palette over 12. A season jump from the Menu fades in 1.2
+seconds from a snapshot of the palette on screen, so it
+never snaps. Snow follows the winter factor past half. The
+character in `src/character.js` steers by eased velocity
+along road, plaza and bridge tiles, slowing for sharp turns,
+and steps to the nearest street if a re-roll takes her road
+away.
 
 ## Layout
 
@@ -104,8 +113,11 @@ road away.
   table.
 - `src/wfc.js`: solver. Domains, propagation, backtracking,
   force, lock, re-roll, counters. Pure logic, tested in Node.
-- `src/render.js`: isometric drawing, tile art, picking.
-- `src/character.js`: the walker and his route choices.
+- `src/cycle.js`: day and season timing, pure logic.
+- `src/render.js`: isometric drawing, tile art, picking,
+  season palettes and the night blend.
+- `src/character.js`: the walker, eased steering and route
+  choices.
 - `src/input.js`, `src/ui.js`, `src/audio.js`, `src/main.js`:
   taps and keys, labels, quiet pops, wiring.
 - `tests/harness.mjs`: measurements, run with
@@ -114,10 +126,12 @@ road away.
 ## Known limits
 
 - The preview was screenshot-checked on desktop and phone and
-  approved from a phone on 26 Dec 2026. This repo copy is a
-  reimplementation from that spec and has not had a browser
-  render check in the build environment, so tile taps and the
-  look on a real phone are still the check that counts.
+  approved from a phone on 26 Dec 2026. The declutter pass
+  (one Menu, automatic day and seasons, eased walker) was
+  approved from a preview on 27 Dec 2026. This repo copy has
+  not had a browser render check in the build environment, so
+  tile taps and the look on a real phone are still the check
+  that counts.
 - Forces next to settled tiles are often refused. That is the
   socket rules working, but it can feel stubborn. Undo and
   re-roll are the way out.

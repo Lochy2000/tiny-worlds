@@ -1,6 +1,7 @@
-// main.js: wiring. Owns game state (board, tool, season, night,
-// auto-collapse, undo) and the animation loop. Rules live in
-// wfc.js, drawing in render.js, labels in ui.js.
+// main.js: wiring. Owns game state (board, tool, day and
+// season cycle, auto-collapse, undo) and the animation loop.
+// Rules live in wfc.js, timing in cycle.js, drawing in
+// render.js, labels in ui.js.
 
 import { SIZE, START_SETTLED, SPEEDS, SEASONS } from './config.js';
 import {
@@ -9,7 +10,11 @@ import {
   settledVariant, idx
 } from './wfc.js';
 import { VARIANTS } from './tiles.js';
-import { drawScene } from './render.js';
+import { drawScene, paletteForBlend } from './render.js';
+import {
+  createCycle, updateCycle, jumpSeason, nightFactor,
+  seasonBlend, winterFactor
+} from './cycle.js';
 import { createCharacter, updateCharacter } from './character.js';
 import { attachInput } from './input.js';
 import { createUi } from './ui.js';
@@ -25,8 +30,7 @@ if (!Number.isFinite(seed)) seed = Math.floor(Math.random() * 900000) + 100000;
 let board = initialise(createBoard(seed), START_SETTLED);
 let character = createCharacter(board);
 let tool = 'collapse';
-let season = 0;
-let night = false;
+const cycle = createCycle();
 let auto = false;
 let speedIndex = 0;
 let autoClock = 0;
@@ -36,15 +40,31 @@ const undoStack = [];
 
 const ui = createUi({ onTool, onAction });
 
+function currentPalette() {
+  return paletteForBlend(seasonBlend(cycle));
+}
+
+function viewState(extra) {
+  return {
+    board,
+    palette: currentPalette(),
+    nightF: nightFactor(cycle.dayPhase),
+    winterF: winterFactor(cycle),
+    character,
+    ...extra
+  };
+}
+
 function refresh() {
-  ui.updateCounters(counts(board), seed);
+  ui.updateCounters(counts(board), seed, SEASONS[cycle.seasonIdx]);
   ui.setTool(tool);
-  ui.setActionLabel('season', SEASONS[season]);
-  ui.setActionLabel('night', night ? 'Day' : 'Night');
+  ui.setActionLabel('season', 'Season: ' + SEASONS[cycle.seasonIdx]);
   ui.setActionLabel('auto', auto ? 'Pause' : 'Auto');
+  ui.setActionActive('auto', auto);
   ui.setActionLabel('speed', 'Speed ' + SPEEDS[speedIndex] + 'x');
   ui.setActionLabel('sound', isMuted() ? 'Sound off' : 'Sound on');
-  document.body.classList.toggle('night', night);
+  document.body.classList.toggle(
+    'night', nightFactor(cycle.dayPhase) > 0.45);
 }
 
 function pushUndo() {
@@ -138,14 +158,14 @@ function postcard() {
   off.width = 1200;
   off.height = 1200;
   const octx = off.getContext('2d');
-  drawScene(octx, off.width, off.height, {
-    board, season, night, character,
+  drawScene(octx, off.width, off.height, viewState({
     time: performance.now() / 1000, now: performance.now(),
     ripples: null, hover: null
-  });
-  octx.fillStyle = night ? '#F3EFE6' : '#1A1714';
+  }));
+  octx.fillStyle =
+    nightFactor(cycle.dayPhase) > 0.45 ? '#F3EFE6' : '#1A1714';
   octx.font = '500 30px "IBM Plex Mono", monospace';
-  octx.fillText('Collapse Village · seed ' + seed, 36, off.height - 36);
+  octx.fillText('Collapse Village - seed ' + seed, 36, off.height - 36);
   off.toBlob((blob) => {
     if (!blob) return;
     const a = document.createElement('a');
@@ -187,10 +207,8 @@ function onAction(action) {
       thud();
     }
   } else if (action === 'season') {
-    season = (season + 1) % SEASONS.length;
-    ui.say(SEASONS[season] + '.');
-  } else if (action === 'night') {
-    night = !night;
+    jumpSeason(cycle, currentPalette());
+    ui.say(SEASONS[cycle.seasonIdx] + '.');
   } else if (action === 'reseed') {
     reseed(Math.floor(Math.random() * 900000) + 100000);
     return;
@@ -213,7 +231,6 @@ attachInput(canvas, {
     else if (key === ' ') onAction('auto');
     else if (key === 'u') onAction('undo');
     else if (key === 'r') onAction('reroll');
-    else if (key === 'n') onAction('night');
     else if (key === 'm') onAction('sound');
   }
 });
@@ -251,6 +268,12 @@ function frame(now) {
     }
   }
 
+  const seasonChanged = updateCycle(cycle, dt, currentPalette);
+  const isNight = nightFactor(cycle.dayPhase) > 0.45;
+  if (seasonChanged ||
+      document.body.classList.contains('night') !== isNight) {
+    refresh();
+  }
   updateCharacter(character, board, dt);
   for (const [i, start] of ripples) {
     if (now - start > 700) ripples.delete(i);
@@ -258,10 +281,9 @@ function frame(now) {
 
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  drawScene(ctx, innerWidth, innerHeight, {
-    board, season, night, character,
+  drawScene(ctx, innerWidth, innerHeight, viewState({
     time: now / 1000, now, ripples, hover
-  });
+  }));
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);

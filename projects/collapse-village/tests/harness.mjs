@@ -2,7 +2,20 @@
 // Run with: node tests/harness.mjs
 // These checks prove the solver. They do not prove the look.
 
-import { SIZE, START_SETTLED } from '../src/config.js';
+import { readFileSync } from 'node:fs';
+import {
+  SIZE, START_SETTLED, DAY_CYCLE, DAY_START_PHASE,
+  SEASON_HOLD, SEASON_FADE, SEASON_JUMP_FADE
+} from '../src/config.js';
+import {
+  createCycle, updateCycle, jumpSeason, nightFactor,
+  seasonBlend, winterFactor
+} from '../src/cycle.js';
+import { paletteForBlend, blendPalette } from '../src/render.js';
+import {
+  createCharacter, updateCharacter,
+  WALK_TOP_SPEED, WALK_EASE_RATE
+} from '../src/character.js';
 import { VARIANTS, socketsFit } from '../src/tiles.js';
 import {
   createBoard, initialise, collapseAt, forceCategory, autoStep,
@@ -171,6 +184,117 @@ for (const [w, h, label] of [[390, 844, 'phone'], [1440, 900, 'desktop'], [320, 
   const boardW = SIZE * geom.tw;
   check('picking and fit, ' + label, ok && boardW <= w * 0.95,
     'board ' + Math.round(boardW) + 'px of ' + w + 'px');
+}
+
+// Declutter shell: one tool row, one Menu, no Night button,
+// no second action row, visible build marker.
+{
+  const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+  const tools = [...html.matchAll(/data-tool="(\w+)"/g)].map((m) => m[1]);
+  const actions = [...html.matchAll(/data-action="(\w+)"/g)].map((m) => m[1]);
+  check('tool row is the game only',
+    tools.join() === 'collapse,river,road,house,trees,lock', tools.join());
+  check('menu holds the rest, no night',
+    actions.join() ===
+      'auto,speed,season,undo,reroll,reseed,postcard,sound,help' &&
+      !html.includes('id="actions"'), actions.join());
+  check('visible build marker',
+    (html.match(/collapse-declutter-2026-12-27/g) || []).length >= 2);
+  const css = readFileSync(new URL('../styles.css', import.meta.url), 'utf8');
+  check('hint fades at 6.5s', css.includes('hintFade 6.5s'));
+  const ui = readFileSync(new URL('../src/ui.js', import.meta.url), 'utf8');
+  check('menu stay-open set',
+    ui.includes("new Set(['speed', 'season', 'sound'])"));
+}
+
+// Day cycle: 240s, start phase, night factor shape.
+{
+  check('day cycle constants',
+    DAY_CYCLE === 240 && DAY_START_PHASE === 0.14);
+  const noon = nightFactor(0.25), mid = nightFactor(0.75);
+  const duskMid = nightFactor(0.52), dawnMid = nightFactor(0);
+  check('night factor noon and midnight', noon === 0 && mid === 1,
+    'noon ' + noon + ' midnight ' + mid);
+  check('night factor eases dusk and dawn',
+    duskMid > 0.2 && duskMid < 0.95 && dawnMid > 0.05 && dawnMid < 0.8,
+    'dusk ' + duskMid.toFixed(3) + ' dawn ' + dawnMid.toFixed(3));
+  let maxStep = 0, prev = nightFactor(0);
+  for (let i = 1; i <= 2400; i++) {
+    const v = nightFactor(i / 2400);
+    maxStep = Math.max(maxStep, Math.abs(v - prev));
+    prev = v;
+  }
+  check('night factor has no jump', maxStep < 0.02,
+    'max step per 0.1s ' + maxStep.toFixed(4));
+  const c = createCycle();
+  updateCycle(c, 60, null);
+  check('phase advances a quarter in 60s',
+    Math.abs(c.dayPhase - 0.39) < 1e-9, 'phase ' + c.dayPhase);
+}
+
+// Seasons: 90s hold, 12s fade, manual 1.2s jump resets clock,
+// palette snapshot means a mid-fade jump does not snap.
+{
+  check('season constants',
+    SEASON_HOLD === 90 && SEASON_FADE === 12 &&
+    SEASON_JUMP_FADE === 1.2);
+  const c = createCycle();
+  let changed = false;
+  for (let t = 0; t < 90; t += 0.5) {
+    changed = updateCycle(c, 0.5, () => paletteForBlend(seasonBlend(c))) || changed;
+  }
+  check('season turns itself after 90s',
+    changed && c.seasonIdx === 1 && c.fade && c.fade.dur === 12,
+    'season ' + c.seasonIdx);
+  const midPalette = paletteForBlend(seasonBlend(c));
+  jumpSeason(c, midPalette);
+  const after = paletteForBlend(seasonBlend(c));
+  check('mid-fade jump does not snap',
+    c.seasonIdx === 2 && c.fade.dur === 1.2 && c.seasonClock === 0 &&
+    after.grass === midPalette.grass,
+    after.grass + ' vs ' + midPalette.grass);
+  for (let t = 0; t < 1.3; t += 0.1) updateCycle(c, 0.1, null);
+  check('jump fade completes', c.fade === null);
+  const w = createCycle();
+  w.seasonIdx = 3;
+  check('winter factor and snow gate', winterFactor(w) === 1);
+  const blended = blendPalette(
+    { grass: '#000000' }, { grass: '#FFFFFF' }, 0.5);
+  check('palette blend midpoint', blended.grass === 'rgb(128,128,128)',
+    blended.grass);
+}
+
+// Walker: eased velocity, top speed, facing and step phase,
+// stays on walkable tiles over a long stroll.
+{
+  check('walker constants',
+    WALK_TOP_SPEED === 1.45 && WALK_EASE_RATE === 3.4);
+  const b = initialise(createBoard(481516), START_SETTLED);
+  solveAll(b);
+  const c = createCharacter(b);
+  let maxSpeed = 0, offRoad = 0, moved = 0;
+  let px = c.x, py = c.y;
+  for (let t = 0; t < 120; t += 1 / 60) {
+    updateCharacter(c, b, 1 / 60);
+    maxSpeed = Math.max(maxSpeed, Math.hypot(c.vx, c.vy));
+    moved += Math.hypot(c.x - px, c.y - py);
+    px = c.x; py = c.y;
+    const v = b.domains[Math.round(c.y) * SIZE + Math.round(c.x)][0];
+    if (!VARIANTS[v] || ![ 'road', 'plaza', 'bridge' ].includes(VARIANTS[v].kind)) {
+      // Rounded cell can be a house frontage neighbour at a
+      // corner; count only clear violations far from a road.
+      offRoad++;
+    }
+  }
+  check('walker speed capped and moving',
+    maxSpeed <= WALK_TOP_SPEED + 0.01 && moved > 20,
+    'max ' + maxSpeed.toFixed(3) + ' tiles/s, moved ' +
+    moved.toFixed(1) + ' tiles in 120s');
+  check('walker mostly on streets', offRoad < 60,
+    offRoad + ' of 7200 frames rounded off street');
+  check('walker facing and step phase live',
+    Math.abs(c.dirF) <= 1 && c.stepPhase > 10,
+    'dirF ' + c.dirF.toFixed(2) + ' phase ' + c.stepPhase.toFixed(1));
 }
 
 console.log('\n' + passed + '/' + (passed + failed) + ' checks passed');
