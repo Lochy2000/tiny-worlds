@@ -69,7 +69,4 @@ export function initInput(canvas, hooks) {
     dragging = { x: e.clientX, y: e.clientY };
   });
   window.addEventListener('pointerup', () => { dragging = null; });
-  canvas.addEventListener('wheel', e => {
-    S.camDist = Math.max(10, Math.min(30, S.camDist + e.deltaY * 0.02));
-  }, { passive: true });
 }

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
-<meta name="build" content="parcel-island-2026-12-26">
+<meta name="build" content="parcel-declutter-2026-12-27">
 <meta name="description" content="Parcel Island - drive a delivery trike round a small island village, parcels against the clock, fourteen secrets to find. Part of Tiny Worlds.">
 <title>Parcel Island - Tiny Worlds</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -19,28 +19,15 @@
 <div class="ui" id="topbar">
   <div id="topleft">
     <div id="title">Parcel Island</div>
-    <div id="hint">WASD to drive. Space handbrake. R reset. Drag to look.</div>
+    <div id="hint">WASD to drive. Space handbrake. R reset. Drag to look. <span id="version">parcel-declutter-2026-12-27</span></div>
     <div id="objective">Pick up a parcel at the depot</div>
     <div id="timerWrap"><div id="timerBar"></div><span id="timerText"></span></div>
   </div>
   <div id="topright">
-    <div id="counters">Delivered 0&nbsp;&nbsp; Streak 0&nbsp;&nbsp; Best 0&nbsp;&nbsp; Secrets 0/14</div>
+    <div id="counters">Delivered 0&nbsp;&nbsp; Streak 0&nbsp;&nbsp; Secrets 0/14</div>
     <div class="btnrow">
-      <button type="button" id="startBtn">Start the round</button>
-      <button type="button" data-action="auto">Auto lap</button>
+      <button type="button" id="menuBtn" aria-expanded="false">Menu</button>
     </div>
-    <div class="btnrow">
-      <button type="button" data-sky="day">Day</button>
-      <button type="button" data-sky="dusk">Dusk</button>
-      <button type="button" data-sky="night">Night</button>
-    </div>
-    <div class="btnrow">
-      <button type="button" data-action="secrets">Secrets</button>
-      <button type="button" data-action="postcard">Postcard</button>
-      <button type="button" data-action="sound">Sound on</button>
-      <button type="button" data-action="reset">Reset</button>
-    </div>
-    <div class="btnrow" id="views"></div>
   </div>
 </div>
 
@@ -48,12 +35,26 @@
 <div class="ui" id="caption"></div>
 <div class="ui" id="toast"></div>
 
-<div id="secretsPanel" hidden>
-  <div id="secretHead">
-    <span id="secretTitle">Secrets 0/14</span>
-    <button type="button" data-action="secrets">Close</button>
+<div id="menuPanel" hidden>
+  <div id="menuHead">
+    <span>Parcel Island</span>
+    <button type="button" id="menuClose">Close</button>
   </div>
+  <div class="menuActions">
+    <button type="button" data-action="postcard">Postcard</button>
+    <button type="button" data-action="sound">Sound on</button>
+    <button type="button" data-action="reset">Reset trike</button>
+    <button type="button" data-action="how">How to play</button>
+  </div>
+  <p id="howText" hidden>Pick up a parcel at the depot and follow the
+  beacon to the house on the label before the timer runs out.
+  Deliveries in a row bank combo time. Every fourth parcel goes
+  to the lighthouse keeper. WASD or arrows drive, Space is the
+  handbrake, drag looks round, R resets, M mutes. The island
+  cycles through day and night on its own.</p>
+  <div id="secretTitle">Secrets 0/14</div>
   <div id="secretList"></div>
+  <div id="menuVersion">parcel-declutter-2026-12-27</div>
 </div>
 
 <div class="ui" id="touchLeft">

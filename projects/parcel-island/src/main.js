@@ -3,14 +3,15 @@
 // driving.js, the round in deliveries.js, secrets in
 // secrets.js, the island in island.js and buildings.js.
 import * as THREE from 'three';
-import { COL, SPAWN, RAMPS, VIEWS, BELL_ROPE, BOTTLE, GOLDEN,
+import { COL, SPAWN, RAMPS, BELL_ROPE, BOTTLE, GOLDEN,
   RING_R } from './config.js';
 import { surfaceAt, heightAt } from './terrain.js';
 import { newTrike, stepTrike, resolveCollisions, forwardOf } from './driving.js';
 import { newRound, pickup, deliver, applyBanked, tickRound,
   objectiveOf } from './deliveries.js';
 import { newSecrets, award, secretCount, check } from './secrets.js';
-import { skyState, SKY_TARGETS } from './sky.js';
+import { skyState, sunFaceAtCycle } from './sky.js';
+import { newCamera, stepCamera, clampDt, springStep } from './movement.js';
 import { buildBuildings, updateBuildings, colliders, ringBell } from './buildings.js';
 import { buildIsland, updateIsland, knockables, islandDyn } from './island.js';
 import { buildTrike, updateTrike, trikeDyn } from './trike.js';
@@ -69,6 +70,19 @@ buildTrike();
 /* ---------- game state ---------- */
 const trike = newTrike(SPAWN.x, SPAWN.z, SPAWN.heading);
 trike.y = surfaceAt(trike.x, trike.z).h;
+// Spring camera from movement.js, framed behind the trike
+// from the first frame. snapCamera re-frames after a reset.
+let camState = newCamera(cameraTarget());
+function cameraTarget() {
+  return {
+    x: trike.x, y: trike.y, z: trike.z, heading: trike.heading,
+    vx: trike.vx, vz: trike.vz, speed: trike.speed
+  };
+}
+function snapCamera() {
+  S.camYaw = 0;
+  camState = newCamera(cameraTarget(), 0, S.camPitch);
+}
 const round = newRound();
 const secrets = newSecrets();
 let bellCooldown = 0, gullStopTime = 0, driftHold = 0;
@@ -84,7 +98,7 @@ function awardSecret(id) {
   refreshCounters();
 }
 function refreshCounters() {
-  ui.setCounters(round.delivered, round.streak, round.best,
+  ui.setCounters(round.delivered, round.streak,
     secretCount(secrets), secrets.total);
 }
 ui.renderSecrets(secrets);
@@ -94,8 +108,9 @@ ui.caption('Pick up a parcel at the depot. The beacon shows the way.');
 function startRound() {
   if (S.started) return;
   S.started = true;
-  document.getElementById('startBtn').textContent = 'Round running';
   ui.caption('The round is on. Depot first.');
+  // The hint has done its job once you are moving.
+  setTimeout(() => ui.fadeHint(), 6500);
 }
 function resetTrike() {
   const a = Math.atan2(trike.z, trike.x);
@@ -107,6 +122,7 @@ function resetTrike() {
   trike.vx = 0; trike.vz = 0; trike.vy = 0;
   trike.airborne = false;
   trike.y = surfaceAt(trike.x, trike.z).h;
+  snapCamera();
   ui.caption('Back on the ring road.');
 }
 
@@ -148,7 +164,7 @@ function updateSplash(dt) {
 
 /* ---------- input and buttons ---------- */
 initInput(canvas, {
-  onFirstInput() { initAudio(); if (!S.auto) startRound(); },
+  onFirstInput() { initAudio(); startRound(); },
   reset: resetTrike,
   mute() { toggleSound(); }
 });
@@ -158,50 +174,27 @@ function toggleSound() {
   document.querySelector('[data-action="sound"]').textContent =
     S.muted ? 'Sound off' : 'Sound on';
 }
-document.getElementById('startBtn').addEventListener('click', () => {
-  initAudio(); startRound();
+document.getElementById('menuBtn').addEventListener('click', () => {
+  initAudio();
+  ui.renderSecrets(secrets);
+  ui.toggleMenu(!ui.menuOpen());
 });
-document.querySelectorAll('[data-sky]').forEach(btn => {
-  btn.addEventListener('click', () => {
-    initAudio();
-    S.sunTarget = SKY_TARGETS[btn.dataset.sky];
-    document.querySelectorAll('[data-sky]').forEach(b =>
-      b.classList.toggle('active', b === btn));
-    ui.caption(btn.dataset.sky === 'day' ? 'Day on the island.'
-      : btn.dataset.sky === 'dusk' ? 'Dusk. Lamps coming on.'
-      : 'Night. Windows lit, beam turning.');
-  });
+document.getElementById('menuClose').addEventListener('click', () => {
+  ui.toggleMenu(false);
 });
 document.querySelectorAll('[data-action]').forEach(btn => {
   btn.addEventListener('click', () => {
     initAudio();
     const action = btn.dataset.action;
-    if (action === 'auto') {
-      S.auto = !S.auto;
-      btn.classList.toggle('active', S.auto);
-      if (S.auto) startRound();
-      ui.caption(S.auto ? 'Auto lap. Sit back.' : 'You have the trike.');
-    } else if (action === 'secrets') {
-      ui.renderSecrets(secrets);
-      ui.toggleSecrets(!ui.secretsOpen());
-    } else if (action === 'sound') toggleSound();
-    else if (action === 'reset') resetTrike();
+    if (action === 'sound') toggleSound();
+    else if (action === 'reset') { resetTrike(); ui.toggleMenu(false); }
     else if (action === 'postcard') savePostcard();
+    else if (action === 'how') {
+      const how = document.getElementById('howText');
+      how.hidden = !how.hidden;
+    }
   });
 });
-const viewsEl = document.getElementById('views');
-for (const view of VIEWS) {
-  const btn = document.createElement('button');
-  btn.type = 'button';
-  btn.textContent = view.name;
-  btn.addEventListener('click', () => {
-    trike.x = view.x; trike.z = view.z; trike.heading = view.heading;
-    trike.vx = 0; trike.vz = 0; trike.airborne = false;
-    trike.y = surfaceAt(trike.x, trike.z).h;
-    S.camYaw = 0;
-  });
-  viewsEl.appendChild(btn);
-}
 function savePostcard() {
   S.renderer.render(S.scene, S.camera);
   canvas.toBlob(blob => {
@@ -214,22 +207,6 @@ function savePostcard() {
     awardSecret('postcard');
     ui.caption('Postcard saved.');
   }, 'image/png');
-}
-
-/* ---------- auto lap ---------- */
-function autoInput() {
-  const a = Math.atan2(trike.z, trike.x);
-  const ahead = a + 0.42;
-  const tx = Math.cos(ahead) * RING_R, tz = Math.sin(ahead) * RING_R;
-  const want = Math.atan2(tx - trike.x, -(tz - trike.z));
-  let diff = want - trike.heading;
-  while (diff > Math.PI) diff -= Math.PI * 2;
-  while (diff < -Math.PI) diff += Math.PI * 2;
-  return {
-    throttle: Math.abs(diff) > 0.85 && trike.speed > 11 ? -0.4 : 0.85,
-    steer: Math.max(-1, Math.min(1, diff * 2.2)),
-    handbrake: false
-  };
 }
 
 /* ---------- secrets and triggers ---------- */
@@ -369,27 +346,26 @@ function trikePos() {
 }
 
 /* ---------- frame loop ---------- */
+// Physics runs at a fixed 120 Hz whatever the display does,
+// so steering and acceleration feel the same on a 30 Hz phone
+// and a 120 Hz desktop. Rendering and the day cycle use the
+// frame time, clamped so a hitch cannot leap the world.
 const clock = new THREE.Clock();
-let camPos = new THREE.Vector3(SPAWN.x - 14, 9, SPAWN.z + 6);
+const STEP = 1 / 120;
+let accumulator = 0;
+const suspY = { x: trike.y, v: 0 };
+const slopePitch = { x: 0, v: 0 };
+const slopeRoll = { x: 0, v: 0 };
+const squashSpring = { x: 0, v: 0 };
 
-function animate() {
-  requestAnimationFrame(animate);
-  const dt = Math.min(clock.getDelta(), 0.05);
-  S.time += dt;
-  const t = S.time;
-
-  S.sunFace += (S.sunTarget - S.sunFace) * Math.min(1, dt * 0.55);
-  const sky = skyState(S.sunFace);
-
-  const input = S.auto ? autoInput()
-    : S.started ? keys : { throttle: 0, steer: 0, handbrake: false };
+function physicsStep(input) {
   const surf = surfaceAt(trike.x, trike.z);
   const env = surf.kind === 'water'
-    ? { gripMul: 0.55, dragMul: 7, topMul: 0.45 }
+    ? { gripMul: 0.55, dragMul: 14, topMul: 0.45 }
     : surf.kind === 'grass'
-      ? { gripMul: 0.82, dragMul: 2.4, topMul: 0.74 }
+      ? { gripMul: 0.82, dragMul: 5, topMul: 0.74 }
       : { gripMul: 1, dragMul: 1, topMul: 1 };
-  stepTrike(trike, input, dt, env);
+  stepTrike(trike, input, STEP, env);
   resolveCollisions(trike, colliders);
   // Keep the trike on the island shelf.
   const rr = Math.hypot(trike.x, trike.z);
@@ -397,9 +373,8 @@ function animate() {
     trike.x *= 86 / rr; trike.z *= 86 / rr;
     trike.vx *= 0.4; trike.vz *= 0.4;
   }
-
   // Vertical: ramps launch, gravity lands, squash on touchdown.
-  rampCooldown = Math.max(0, rampCooldown - dt);
+  rampCooldown = Math.max(0, rampCooldown - STEP);
   const groundH = surfaceAt(trike.x, trike.z).h;
   if (!trike.airborne && rampCooldown === 0 && trike.speed > 9) {
     for (const ramp of RAMPS) {
@@ -416,21 +391,45 @@ function animate() {
     }
   }
   if (trike.airborne) {
-    trike.airTime += dt;
-    trike.vy -= 23 * dt;
-    trike.y += trike.vy * dt;
+    trike.airTime += STEP;
+    trike.vy -= 23 * STEP;
+    trike.y += trike.vy * STEP;
     if (trike.y <= groundH) {
       trike.y = groundH;
       trike.airborne = false;
-      trike.squash = 1;
+      squashSpring.x = 1; squashSpring.v = 0;
       if (check.bigAir(trike.airTime)) awardSecret('bigair');
       spawnSplash(trike.x, groundH + 0.2, trike.z, 8, 2.5);
       sounds.thud();
     }
   } else {
-    trike.y += (groundH - trike.y) * Math.min(1, dt * 14);
+    trike.y = groundH;
   }
-  trike.squash = Math.max(0, trike.squash - dt * 4.5);
+  return surf;
+}
+
+function animate() {
+  requestAnimationFrame(animate);
+  const dt = clampDt(clock.getDelta());
+  S.time += dt;
+  const t = S.time;
+
+  // The island cycles on its own: 270 seconds, morning first.
+  S.cycleT += dt;
+  S.sunFace = sunFaceAtCycle(S.cycleT);
+  const sky = skyState(S.sunFace);
+
+  const input = S.started ? keys
+    : { throttle: 0, steer: 0, handbrake: false };
+  accumulator = Math.min(accumulator + dt, 0.25);
+  let surf = surfaceAt(trike.x, trike.z);
+  let steps = 0;
+  while (accumulator >= STEP && steps < 30) {
+    surf = physicsStep(input);
+    accumulator -= STEP;
+    steps++;
+  }
+  if (steps === 30) accumulator = 0;
 
   if (tickRound(round, dt) === 'timeout') {
     ui.caption('Out of time. The parcel still counts, streak over.');
@@ -441,21 +440,34 @@ function animate() {
   updateKnockables(dt);
   updateSplash(dt);
 
-  // Place the trike mesh: heading, lean, pitch, squash.
+  // Place the trike mesh. Height, slope pitch and roll all
+  // ride springs, so bumps read as suspension, not jitter.
   const f = forwardOf(trike.heading);
   const aheadH = heightAt(trike.x + f.x * 2, trike.z + f.z * 2);
   const behindH = heightAt(trike.x - f.x * 2, trike.z - f.z * 2);
-  trikeDyn.group.position.set(trike.x, trike.y, trike.z);
+  const sideH = heightAt(trike.x - f.z * 2, trike.z + f.x * 2);
+  const otherSideH = heightAt(trike.x + f.z * 2, trike.z - f.x * 2);
+  if (trike.airborne) {
+    suspY.x = trike.y; suspY.v = 0;
+  } else {
+    springStep(suspY, trike.y, 14, dt);
+  }
+  springStep(slopePitch, trike.airborne
+    ? Math.max(-0.4, Math.min(0.45, -trike.vy * 0.028))
+    : Math.atan2(behindH - aheadH, 4) * 0.8, 10, dt);
+  springStep(slopeRoll, trike.airborne ? 0
+    : Math.atan2(sideH - otherSideH, 4) * 0.55, 10, dt);
+  springStep(squashSpring, 0, 11, dt);
+  trikeDyn.group.position.set(trike.x, suspY.x, trike.z);
   trikeDyn.group.rotation.order = 'YXZ';
   trikeDyn.group.rotation.y = -trike.heading;
-  trikeDyn.group.rotation.x = trike.airborne
-    ? Math.max(-0.4, Math.min(0.45, -trike.vy * 0.028))
-    : Math.atan2(behindH - aheadH, 4) * 0.8;
-  trikeDyn.group.rotation.z =
+  trikeDyn.group.rotation.x = slopePitch.x;
+  trikeDyn.group.rotation.z = slopeRoll.x +
     trike.steer * Math.min(0.34, Math.abs(trike.speed) * 0.016) +
     trike.driftAngle * 0.22;
-  const sq = 1 - trike.squash * 0.16;
-  trikeDyn.body.scale.set(2 - sq > 1.08 ? 1.08 : 2 - sq, sq, 2 - sq > 1.08 ? 1.08 : 2 - sq);
+  const sq = 1 - squashSpring.x * 0.16;
+  const sqSide = Math.min(1.08, 2 - sq);
+  trikeDyn.body.scale.set(sqSide, sq, sqSide);
   updateTrike(dt, t, trike, round.phase === 'carrying');
 
   // Beacon and chevron point at the objective.
@@ -474,24 +486,21 @@ function animate() {
   updateBuildings(dt, t, sky);
   applySky(sky);
 
-  // Camera: chase behind, drag look decays back while driving.
-  if (Math.abs(trike.speed) > 3 && !S.auto) {
+  // Camera: spring chase from movement.js. Drag look decays
+  // back behind the trike while driving. Distance, lookahead
+  // and FOV are clamped in the spring step, and corrupt state
+  // re-snaps to spawn framing instead of zooming away.
+  if (Math.abs(trike.speed) > 3) {
     S.camYaw *= Math.exp(-dt * 0.55);
   }
-  const camHeading = trike.heading + S.camYaw;
-  const dist = S.camDist + Math.min(6, Math.abs(trike.speed) * 0.22);
-  const desired = new THREE.Vector3(
-    trike.x - Math.sin(camHeading) * Math.cos(S.camPitch) * dist,
-    trike.y + Math.sin(S.camPitch) * dist + 1.6,
-    trike.z + Math.cos(camHeading) * Math.cos(S.camPitch) * dist);
-  desired.y = Math.max(desired.y,
-    heightAt(desired.x, desired.z) + 1.7);
-  camPos.lerp(desired, Math.min(1, dt * 3.4));
-  S.camera.position.copy(camPos);
-  S.camera.lookAt(trike.x + f.x * 3.5, trike.y + 1.7, trike.z + f.z * 3.5);
-  const targetFov = 46 + Math.min(9, Math.abs(trike.speed) * 0.34);
-  if (Math.abs(S.camera.fov - targetFov) > 0.05) {
-    S.camera.fov += (targetFov - S.camera.fov) * Math.min(1, dt * 3);
+  const groundUnderCam = heightAt(camState.pos.x, camState.pos.z);
+  stepCamera(camState, cameraTarget(), dt, {
+    yaw: S.camYaw, pitch: S.camPitch, groundY: groundUnderCam
+  });
+  S.camera.position.set(camState.pos.x, camState.pos.y, camState.pos.z);
+  S.camera.lookAt(camState.look.x, camState.look.y, camState.look.z);
+  if (Math.abs(S.camera.fov - camState.fov) > 0.01) {
+    S.camera.fov = camState.fov;
     S.camera.updateProjectionMatrix();
   }
 

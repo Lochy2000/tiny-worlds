@@ -68,9 +68,3 @@ export const RAMPS = [
   { x: 30, z: -30, heading: Math.PI / 4 }
 ];
 
-export const VIEWS = [
-  { name: 'Depot', x: 10, z: -RING_R, heading: Math.PI / 2 },
-  { name: 'Harbour', x: 0, z: 40, heading: Math.PI },
-  { name: 'Church', x: 26, z: 20, heading: -Math.PI / 2 },
-  { name: 'Lighthouse', x: -30, z: -30, heading: -Math.PI / 4 }
-];

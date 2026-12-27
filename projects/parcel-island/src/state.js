@@ -5,8 +5,8 @@ export const S = {
   sun: null, moon: null, hemi: null, fill: null,
   skyMat: null, stars: null, sunDisc: null, moonDisc: null,
   clouds: [], water: null,
-  sunFace: 0.8, sunTarget: 0.8,
-  started: false, auto: false, muted: false,
-  camYaw: 0, camPitch: 0.42, camDist: 17,
+  sunFace: 0.45, cycleT: 0,
+  started: false, muted: false,
+  camYaw: 0, camPitch: 0.42,
   time: 0
 };

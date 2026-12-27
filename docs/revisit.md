@@ -171,10 +171,19 @@ Write down what is off, fix it, then tick.
 - [ ] Secrets trigger: bell, gulls, bottle, golden parcel,
       cones, big air, drift, splash, night delivery, streaks.
       Hints list and counter update, toasts show.
-- [ ] Day, Dusk and Night cross-fade. Windows and lamps lit,
-      lighthouse beam turning, grass dark at night.
-- [ ] Phone HUD: counters, buttons, speed and touch pedals
-      clear of each other and the edges. Postcard saves.
+- [x] Declutter done 27 Dec 2026: Day, Dusk, Night, Auto and
+      view buttons removed, island cycles itself over 270
+      seconds, one Menu holds postcard, sound, reset, how to
+      play and secrets. Preview approved on phone.
+- [x] Movement pass done 27 Dec 2026: fixed 120 Hz physics,
+      spring-eased inputs, jerk-limited pull-away, IK legs on
+      the pedals, clamped spring camera. The flipped-sign
+      zoom-away glitch was found and fixed in preview.
+- [ ] Day cycle reads well live: windows and lamps lit at
+      night, lighthouse beam turning, grass dark at night.
+- [ ] Phone HUD: objective, counters, speed, Menu and touch
+      pedals clear of each other and the edges. Postcard
+      saves.
 - [ ] Repo copy has had no browser render check. The preview
       was screenshot-checked, reviewed and approved 26 Dec
       2026, so the live page wants eyes on it.

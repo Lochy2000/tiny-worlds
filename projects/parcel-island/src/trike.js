@@ -6,12 +6,14 @@
 import * as THREE from 'three';
 import { COL } from './config.js';
 import { S } from './state.js';
+import { RIDER, pedalAt, solveLeg, springStep } from './movement.js';
 
 export const trikeDyn = {
   group: null, body: null, wheels: [], frontWheel: null,
   pedalL: null, pedalR: null, legL: null, legR: null,
   kneeL: null, kneeR: null, torso: null, head: null, hat: null,
-  scarfSegs: [], parcel: null, trayParcels: []
+  scarfSegs: [], parcel: null, trayParcels: [],
+  armL: null, armR: null, elbowL: null, elbowR: null
 };
 
 const MAT = {};
@@ -126,10 +128,10 @@ export function buildTrike() {
   body.add(parcel);
   trikeDyn.parcel = parcel;
   // Saddle and pedals.
-  body.add(box(0.52, 0.13, 0.55, mat('saddle', '#4A3421'), 0, 1.18, 0.74));
+  body.add(box(0.52, 0.13, 0.55, mat('saddle', '#4A3421'), 0, 1.10, 0.68));
   for (const sx of [-1, 1]) {
     const pedal = new THREE.Group();
-    pedal.position.set(sx * 0.3, 0.62, 0.35);
+    pedal.position.set(sx * 0.3, RIDER.crankY, RIDER.crankZ);
     pedal.add(box(0.3, 0.06, 0.34, mat('ink', COL.ink), sx * 0.08, 0, 0));
     body.add(pedal);
     if (sx < 0) trikeDyn.pedalL = pedal; else trikeDyn.pedalR = pedal;
@@ -146,7 +148,7 @@ function buildRider(body) {
   const skin = mat('skin', '#E8C39A');
   const coat = mat('coat', COL.coat);
   const torso = new THREE.Group();
-  torso.position.set(0, 1.24, 0.72);
+  torso.position.set(0, 1.18, 0.68);
   torso.rotation.x = 0.30; // lean to the bars
   body.add(torso);
   trikeDyn.torso = torso;
@@ -245,11 +247,13 @@ function buildRider(body) {
     elbow.add(hand);
     shoulder.add(elbow);
     torso.add(shoulder);
+    if (sx < 0) { trikeDyn.armL = shoulder; trikeDyn.elbowL = elbow; }
+    else { trikeDyn.armR = shoulder; trikeDyn.elbowR = elbow; }
   }
   // Legs: hip, knee, boot. Pedalling rotates hips in main.
   for (const sx of [-1, 1]) {
     const hip = new THREE.Group();
-    hip.position.set(sx * 0.16, 1.18, 0.68);
+    hip.position.set(sx * 0.16, RIDER.hipY, RIDER.hipZ);
     hip.add(mesh(new THREE.CapsuleGeometry(0.09, 0.3, 3, 10),
       mat('trousers', '#4A4238'), 0, -0.22, 0));
     const knee = new THREE.Group();
@@ -267,8 +271,14 @@ function buildRider(body) {
 }
 
 // Animate wheels, pedals, legs, scarf and parcel bounce from
-// the driving state. phase advances with distance travelled.
+// the driving state. Legs are solved with two-bone IK so the
+// boots stay planted on the pedals. Cadence follows speed:
+// phase advances with distance travelled, and eases to a stop
+// with the trike instead of snapping to a pose.
 let pedalPhase = 0;
+const scarfState = [0, 1, 2, 3].map(() => ({ x: -0.25, v: 0 }));
+const leanState = { x: 0, v: 0 };
+const pitchState = { x: 0, v: 0 };
 export function updateTrike(dt, t, trike, carrying) {
   const speed = trike.speed;
   pedalPhase += speed * dt * 0.55;
@@ -277,29 +287,56 @@ export function updateTrike(dt, t, trike, carrying) {
   }
   trikeDyn.frontWheel.rotation.y = trike.steer * 0.42;
   const pedal = Math.min(1, Math.abs(speed) / 6);
-  trikeDyn.legL.rotation.x = -0.5 + Math.sin(pedalPhase) * 0.55 * pedal;
-  trikeDyn.legR.rotation.x = -0.5 + Math.sin(pedalPhase + Math.PI) * 0.55 * pedal;
-  trikeDyn.kneeL.rotation.x = 0.75 + Math.cos(pedalPhase) * 0.4 * pedal;
-  trikeDyn.kneeR.rotation.x = 0.75 + Math.cos(pedalPhase + Math.PI) * 0.4 * pedal;
-  trikeDyn.pedalL.position.y = 0.62 + Math.sin(pedalPhase) * 0.17 * pedal;
-  trikeDyn.pedalL.position.z = 0.35 + Math.cos(pedalPhase) * 0.17 * pedal;
-  trikeDyn.pedalR.position.y = 0.62 - Math.sin(pedalPhase) * 0.17 * pedal;
-  trikeDyn.pedalR.position.z = 0.35 - Math.cos(pedalPhase) * 0.17 * pedal;
-  // Torso lean and bob, hat lag.
-  trikeDyn.torso.rotation.x = 0.30 + Math.min(0.14, Math.abs(speed) * 0.005)
-    + Math.sin(pedalPhase * 2) * 0.02 * pedal;
-  trikeDyn.torso.rotation.z = -trike.steer * 0.16 *
+  // Feet on pedals, knees solved. At rest the legs settle on
+  // wherever the cranks stopped, still planted.
+  for (const side of [-1, 1]) {
+    const spot = pedalAt(pedalPhase, side);
+    const leg = solveLeg(spot);
+    const hip = side < 0 ? trikeDyn.legL : trikeDyn.legR;
+    const knee = side < 0 ? trikeDyn.kneeL : trikeDyn.kneeR;
+    const pedalMesh = side < 0 ? trikeDyn.pedalL : trikeDyn.pedalR;
+    hip.rotation.x = leg.hipRot;
+    knee.rotation.x = leg.kneeRot;
+    pedalMesh.position.y = spot.y;
+    pedalMesh.position.z = spot.z;
+  }
+  // Torso: lean into turns, pitch with acceleration and
+  // braking, bob with the pedals. All spring-eased.
+  const leanWant = -trike.steer * 0.22 *
     Math.min(1, Math.abs(speed) / 10);
+  springStep(leanState, leanWant, 7, dt);
+  const pitchWant = Math.max(-0.16, Math.min(0.16,
+    (trike.accel || 0) * 0.014));
+  springStep(pitchState, pitchWant, 6, dt);
+  trikeDyn.torso.rotation.x = 0.30 + pitchState.x +
+    Math.min(0.1, Math.abs(speed) * 0.004) +
+    Math.sin(pedalPhase * 2) * 0.02 * pedal;
+  trikeDyn.torso.rotation.z = leanState.x;
   trikeDyn.hat.rotation.x = -Math.min(0.3, Math.abs(speed) * 0.012) +
     Math.sin(t * 7) * 0.02 * pedal;
-  trikeDyn.head.rotation.y = trike.steer * 0.3;
-  // Scarf streams back and up with speed, segments chained so
-  // it never detaches.
+  // Head looks into the turn.
+  trikeDyn.head.rotation.y = trike.steer * 0.38;
+  trikeDyn.head.rotation.z = leanState.x * 0.4;
+  // Arms follow the bars as they turn: the outside arm
+  // straightens a touch, the inside arm bends.
+  for (const side of [-1, 1]) {
+    const arm = side < 0 ? trikeDyn.armL : trikeDyn.armR;
+    const elbow = side < 0 ? trikeDyn.elbowL : trikeDyn.elbowR;
+    arm.rotation.z = side * 0.38 - trike.steer * 0.12;
+    arm.rotation.x = -0.95 + trike.steer * side * 0.1;
+    elbow.rotation.x = -0.35 - trike.steer * side * 0.14;
+  }
+  // Scarf: a spring chain streaming in the apparent wind.
+  // Each segment chases its target angle through a spring, so
+  // it lags, overshoots a little and never detaches.
   const stream = Math.min(1, Math.abs(speed) / 16);
   trikeDyn.scarfSegs.forEach((seg, i) => {
-    seg.rotation.x = -0.25 - stream * 0.85 +
+    const want = -0.25 - stream * 0.85 +
       Math.sin(t * 9 - i * 1.3) * (0.08 + stream * 0.22);
-    seg.rotation.y = Math.sin(t * 6.2 - i * 1.1) * 0.18 * stream;
+    springStep(scarfState[i], want, 9 - i * 1.2, dt);
+    seg.rotation.x = scarfState[i].x;
+    seg.rotation.y = Math.sin(t * 6.2 - i * 1.1) * 0.18 * stream -
+      trike.steer * 0.2 * stream;
   });
   trikeDyn.parcel.visible = carrying;
   if (carrying) {

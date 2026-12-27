@@ -7,7 +7,11 @@ import { newRound, pickup, deliver, applyBanked, tickRound,
   objectiveOf, timeFor } from '../src/deliveries.js';
 import { newSecrets, award, secretCount, check, SECRET_DEFS } from '../src/secrets.js';
 import { heightAt, surfaceAt, isRoad, roadHeight, QUAY, DOCK } from '../src/terrain.js';
-import { skyState, SKY_TARGETS } from '../src/sky.js';
+import { skyState, sunFaceAtCycle, CYCLE_SECONDS, CYCLE_KEYS }
+  from '../src/sky.js';
+import { newCamera, stepCamera, pedalAt, solveLeg, CAM }
+  from '../src/movement.js';
+import { readFileSync } from 'node:fs';
 import { HOUSES, DEPOT, RING_R, SPAWN } from '../src/config.js';
 
 let pass = 0, fail = 0;
@@ -15,7 +19,9 @@ function ok(name, cond, detail = '') {
   if (cond) { pass++; console.log('ok   ' + name + (detail ? '  ' + detail : '')); }
   else { fail++; console.log('FAIL ' + name + (detail ? '  ' + detail : '')); }
 }
-const DT = 1 / 60;
+// Physics steps at a fixed 120 Hz in the game, whatever the
+// display rate. The harness steps the same way.
+const DT = 1 / 120;
 function drive(t, input, seconds, env) {
   for (let i = 0; i < seconds / DT; i++) stepTrike(t, input, DT, env);
   return t;
@@ -24,12 +30,21 @@ function drive(t, input, seconds, env) {
 /* ----- driving ----- */
 {
   const t = drive(newTrike(0, 0, 0), { throttle: 1, steer: 0 }, 1);
-  ok('accelerates north', t.z < -4 && Math.abs(t.x) < 0.01,
+  ok('accelerates north', t.z < -2.5 && Math.abs(t.x) < 0.01,
     'z=' + t.z.toFixed(2) + ' speed=' + t.speed.toFixed(2));
-  const t2 = drive(newTrike(0, 0, 0), { throttle: 1, steer: 0 }, 12);
-  ok('top speed near ' + DRIVE.topSpeed,
-    t2.speed > DRIVE.topSpeed * 0.9 && t2.speed <= DRIVE.topSpeed * 1.02,
+  const t2 = drive(newTrike(0, 0, 0), { throttle: 1, steer: 0 }, 20);
+  ok('top speed settles near 24.4',
+    t2.speed > 23.8 && t2.speed < 25,
     'speed=' + t2.speed.toFixed(2));
+  // Pull-away timing from the approved preview.
+  const t3 = newTrike(0, 0, 0);
+  let t20 = null;
+  for (let i = 0; i < 120 * 6; i++) {
+    stepTrike(t3, { throttle: 1, steer: 0 }, DT);
+    if (t20 === null && t3.speed >= 20) t20 = (i + 1) / 120;
+  }
+  ok('0 to 20 in about 2.8 s', t20 > 2.4 && t20 < 3.1,
+    't=' + t20.toFixed(2));
   // A is left: from north, left is west (-x). D is right (+x).
   const left = drive(newTrike(0, 0, 0), { throttle: 1, steer: -1 }, 2);
   const right = drive(newTrike(0, 0, 0), { throttle: 1, steer: 1 }, 2);
@@ -58,22 +73,42 @@ function drive(t, input, seconds, env) {
   const gripSlip = slip(false), driftSlip = slip(true);
   ok('handbrake drifts wider than grip', driftSlip > gripSlip + 0.15,
     'grip=' + gripSlip.toFixed(3) + ' drift=' + driftSlip.toFixed(3));
-  // Frame rate independence: same run at 30 and 144 fps.
+  // Frame rate independence: the game accumulates frame time
+  // and steps physics at 120 Hz, so 30, 60 and 120 fps
+  // displays run the identical simulation.
   function runAt(fps) {
     const t = newTrike(0, 0, 0);
-    for (let i = 0; i < fps * 4; i++) {
-      stepTrike(t, { throttle: 1, steer: 0.4 }, 1 / fps);
+    let acc = 0;
+    for (let frame = 0; frame < fps * 4; frame++) {
+      acc += 1 / fps;
+      while (acc >= DT) {
+        stepTrike(t, { throttle: 1, steer: 0.4 }, DT);
+        acc -= DT;
+      }
     }
     return t;
   }
-  const a = runAt(30), b = runAt(144);
-  ok('frame rate independent',
-    Math.hypot(a.x - b.x, a.z - b.z) < 1.2,
-    'gap=' + Math.hypot(a.x - b.x, a.z - b.z).toFixed(3));
+  const a = runAt(30), b = runAt(60), c = runAt(120);
+  ok('fixed timestep, same run at 30/60/120 fps',
+    Math.hypot(a.x - c.x, a.z - c.z) < 0.01 &&
+    Math.hypot(b.x - c.x, b.z - c.z) < 0.01,
+    'gap30=' + Math.hypot(a.x - c.x, a.z - c.z).toFixed(4));
+  // Steering spring reaches 90% in about 0.3 s at any rate.
+  for (const fps of [30, 60, 120]) {
+    const t = newTrike(0, 0, 0);
+    t.vz = -10;
+    let t90 = null;
+    for (let i = 0; i < fps * 2; i++) {
+      stepTrike(t, { throttle: 0, steer: 1 }, 1 / fps);
+      if (t90 === null && t.steer >= 0.9) t90 = (i + 1) / fps;
+    }
+    ok('steering 90% in about 0.3 s at ' + fps + ' fps',
+      t90 > 0.24 && t90 < 0.38, 't=' + t90.toFixed(3));
+  }
   // Water drag slows the trike.
-  const wet = drive(newTrike(0, 0, 0), { throttle: 1, steer: 0 }, 6,
-    { dragMul: 6, topMul: 0.45, gripMul: 0.6 });
-  ok('water drag caps speed', wet.speed < DRIVE.topSpeed * 0.55,
+  const wet = drive(newTrike(0, 0, 0), { throttle: 1, steer: 0 }, 8,
+    { dragMul: 14, topMul: 0.45, gripMul: 0.55 });
+  ok('water drag caps speed', wet.speed < 12,
     'speed=' + wet.speed.toFixed(2));
 }
 
@@ -200,13 +235,120 @@ function drive(t, input, seconds, env) {
   }
   ok('sky cross-fades, no switch', maxStep < 0.04,
     'max step=' + maxStep.toFixed(4));
-  const day = skyState(SKY_TARGETS.day), night = skyState(SKY_TARGETS.night);
+  const day = skyState(0.85), night = skyState(-0.8);
   ok('day bright, night windows lit',
     day.day > 0.95 && day.windowGlow < 0.05 &&
     night.day < 0.05 && night.windowGlow > 0.9 &&
     night.starOpacity > 0.8 && night.beamOpacity > 0.25);
-  const dusk = skyState(SKY_TARGETS.dusk);
+  const dusk = skyState(0.02);
   ok('dusk band glows', dusk.dusk > 0.9 && dusk.horizon[0] > 0.8);
+}
+
+/* ----- day cycle ----- */
+{
+  ok('cycle is 270 seconds', CYCLE_SECONDS === 270);
+  const at = t => sunFaceAtCycle(t);
+  ok('cycle keyframes: morning, midday, golden, dusk, night, dawn',
+    Math.abs(at(0) - 0.45) < 0.001 && Math.abs(at(81) - 0.85) < 0.001 &&
+    Math.abs(at(135) - 0.28) < 0.001 && Math.abs(at(159) - 0.02) < 0.001 &&
+    Math.abs(at(184) + 0.8) < 0.001 && Math.abs(at(232) + 0.8) < 0.001 &&
+    Math.abs(at(254) - 0.02) < 0.001 && Math.abs(at(270) - 0.45) < 0.001);
+  ok('night holds, then dawn rises',
+    at(200) === -0.8 && at(243) > -0.8 && at(243) < 0.02);
+  let maxRate = 0;
+  for (let t = 0; t < 270; t += 0.5) {
+    maxRate = Math.max(maxRate, Math.abs(at(t + 0.5) - at(t)));
+  }
+  ok('cycle never jumps', maxRate < 0.03,
+    'max half-second step=' + maxRate.toFixed(4));
+  ok('cycle wraps and survives NaN',
+    Math.abs(at(270 + 81) - 0.85) < 0.001 && at(NaN) === 0.45);
+}
+
+/* ----- spring camera ----- */
+{
+  // The bug this guards: a flipped spring sign pushed the
+  // camera away exponentially until the screen went black.
+  // Start, sit idle 10 s, drive 15 s, at three frame rates.
+  for (const fps of [30, 60, 120]) {
+    const trike = newTrike(SPAWN.x, SPAWN.z, SPAWN.heading);
+    trike.y = heightAt(trike.x, trike.z);
+    const cam = newCamera({
+      x: trike.x, y: trike.y, z: trike.z, heading: trike.heading,
+      vx: 0, vz: 0, speed: 0
+    });
+    let maxDist = 0, maxLook = 0, maxFov = 0, finite = true;
+    const target = () => ({
+      x: trike.x, y: trike.y, z: trike.z, heading: trike.heading,
+      vx: trike.vx, vz: trike.vz, speed: trike.speed
+    });
+    for (let frame = 0; frame < fps * 25; frame++) {
+      const driving = frame >= fps * 10;
+      if (driving) {
+        // Fixed-step physics under the frame, as in main.js.
+        let acc = 1 / fps;
+        while (acc >= DT) {
+          stepTrike(trike, { throttle: 1, steer: 0.3 }, DT);
+          acc -= DT;
+        }
+        trike.y = heightAt(trike.x, trike.z);
+      }
+      stepCamera(cam, target(), 1 / fps, {});
+      maxDist = Math.max(maxDist, cam.dist);
+      maxLook = Math.max(maxLook, cam.look.lookahead);
+      maxFov = Math.max(maxFov, cam.fov);
+      finite = finite && [cam.pos.x, cam.pos.y, cam.pos.z]
+        .every(Number.isFinite);
+    }
+    ok('camera bounded start+idle+drive at ' + fps + ' fps',
+      finite && maxDist <= CAM.maxDist + 0.001 &&
+      maxLook <= CAM.maxLookahead + 0.001 && maxFov < 66,
+      'maxDist=' + maxDist.toFixed(2) + ' look=' + maxLook.toFixed(2) +
+      ' fov=' + maxFov.toFixed(1));
+  }
+  // Idle distance is the approved 12.5 m.
+  const idle = newCamera({ x: 0, y: 2, z: 0, heading: 0, speed: 0 });
+  ok('camera starts framed at 12.5 m', Math.abs(idle.dist - 12.5) < 0.01,
+    'dist=' + idle.dist.toFixed(2));
+  // A huge frame time is clamped, not a leap.
+  const spike = newCamera({ x: 0, y: 2, z: 0, heading: 0, speed: 0 });
+  stepCamera(spike, { x: 0, y: 2, z: -5, heading: 0, speed: 5 }, 10, {});
+  ok('dt spike clamped', spike.dist <= CAM.maxDist &&
+    Number.isFinite(spike.pos.x), 'dist=' + spike.dist.toFixed(2));
+  // NaN corruption re-snaps to spawn framing.
+  const corrupt = newCamera({ x: 0, y: 2, z: 0, heading: 0, speed: 0 });
+  corrupt.pos.x = NaN; corrupt.vel.z = Infinity;
+  stepCamera(corrupt, { x: 3, y: 2, z: 4, heading: 1, speed: 0 },
+    1 / 60, {});
+  ok('NaN camera re-snaps', Number.isFinite(corrupt.pos.x) &&
+    Math.abs(corrupt.dist - 12.5) < 0.01,
+    'dist=' + corrupt.dist.toFixed(2));
+}
+
+/* ----- rider IK ----- */
+{
+  let lo = 999, hi = 0;
+  for (let i = 0; i < 720; i++) {
+    const flex = solveLeg(pedalAt(i / 720 * Math.PI * 2, -1)).flexDeg;
+    lo = Math.min(lo, flex); hi = Math.max(hi, flex);
+  }
+  ok('knee flex over a pedal turn', lo > 45 && lo < 58 && hi > 118 && hi < 135,
+    'flex ' + lo.toFixed(1) + ' to ' + hi.toFixed(1) + ' degrees');
+}
+
+/* ----- decluttered shell ----- */
+{
+  const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+  const removed = ['data-sky', 'Auto lap', 'id="views"',
+    'Start the round', '>Day<', '>Dusk<', '>Night<'];
+  ok('no day/night, auto or view buttons in the shell',
+    removed.every(text => !html.includes(text)));
+  const menu = ['id="menuBtn"', 'Postcard', 'Sound on',
+    'Reset trike', 'How to play', 'id="secretList"'];
+  ok('one Menu holds postcard, sound, reset, how to play, secrets',
+    menu.every(text => html.includes(text)));
+  ok('visible build marker in hint and menu',
+    (html.match(/parcel-declutter-2026-12-27/g) || []).length >= 3);
 }
 
 console.log('\n' + pass + '/' + (pass + fail) + ' checks passed');

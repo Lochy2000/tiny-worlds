@@ -1,7 +1,7 @@
 // sky.js: pure sky colour maths, same stops as the Small
 // Planet redesign. sunFace 1 is midday, 0 is sunset, -1 is
 // midnight. One smooth state drives sky, fog, lights, clouds
-// and window glow, so Day to Dusk to Night cross-fades with
+// and window glow, so the whole cycle cross-fades with
 // no switch. Colours are [r, g, b] sRGB, 0 to 1.
 
 function hex(rgb) {
@@ -14,7 +14,31 @@ export function smoothstep(x, lo, hi) {
   return t * t * (3 - 2 * t);
 }
 
-export const SKY_TARGETS = { day: 0.8, dusk: 0.02, night: -0.8 };
+// The island cycles on its own, no Day/Dusk/Night buttons.
+// One full cycle is 270 seconds, starting in the morning.
+// Keyframes are [seconds into the cycle, sunFace]: midday at
+// 81, golden hour 135, dusk 159, night 184 to 232, dawn 254,
+// back to morning at 270. Cosine easing between keys keeps
+// the rate of change smooth at every join.
+export const CYCLE_SECONDS = 270;
+export const CYCLE_KEYS = [
+  [0, 0.45], [81, 0.85], [135, 0.28], [159, 0.02],
+  [184, -0.8], [232, -0.8], [254, 0.02], [270, 0.45]
+];
+export function sunFaceAtCycle(t) {
+  if (!Number.isFinite(t)) return CYCLE_KEYS[0][1];
+  const ct = ((t % CYCLE_SECONDS) + CYCLE_SECONDS) % CYCLE_SECONDS;
+  for (let i = 0; i < CYCLE_KEYS.length - 1; i++) {
+    const [t0, v0] = CYCLE_KEYS[i];
+    const [t1, v1] = CYCLE_KEYS[i + 1];
+    if (ct >= t0 && ct <= t1) {
+      const u = (ct - t0) / (t1 - t0);
+      const eased = 0.5 - 0.5 * Math.cos(u * Math.PI);
+      return v0 + (v1 - v0) * eased;
+    }
+  }
+  return CYCLE_KEYS[0][1];
+}
 
 const STOPS = {
   zenith:  { day: hex('#7FB2D9'), dusk: hex('#46598C'), night: hex('#16233D') },

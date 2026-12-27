@@ -14,12 +14,16 @@ https://lochy2000.github.io/tiny-worlds/projects/parcel-island/
 - W or Up: pedal. S or Down: brake, then reverse.
 - A and D, or Left and Right: steer. A is left, D is right.
 - Space: handbrake. Hold it in a corner to drift.
-- Drag to look round. Scroll to move the camera in and out.
+- Drag to look round. The camera eases back behind the
+  trike while you drive.
 - R: back on the ring road. M: mute.
 - Phone: Left, Right, Drift, Brake and Pedal buttons.
-- Day, Dusk and Night buttons cross-fade the sky. Auto lap
-  drives the ring for you. View buttons jump to the depot,
-  harbour, church and lighthouse.
+- The screen only shows the objective, timer, counters and
+  speed. Postcard, sound, reset, how to play and the secrets
+  list sit behind the one Menu button.
+- The island cycles through the day on its own, 270 seconds
+  a cycle: morning, midday, golden hour, dusk, night with
+  lit windows and the lighthouse beam, then dawn.
 
 ## The island
 
@@ -33,8 +37,8 @@ fence.
 
 Fourteen secrets hide in plain sight: the church bell, the
 harbour gulls, a message bottle, a golden parcel, driving
-feats and streak milestones. The Secrets button lists hints
-and what you have found. Postcard saves the view as a PNG.
+feats and streak milestones. The Menu lists hints and what
+you have found. Postcard saves the view as a PNG.
 
 ## How it works
 
@@ -57,16 +61,28 @@ what it owns:
   rides them instead of splashing.
 - `src/driving.js` - pure arcade physics. Velocity vector,
   engine along the nose, lateral grip bleeding sideways
-  speed. Handbrake drops the grip, which is the drift.
+  speed. Inputs are spring-eased and engine force is
+  jerk-limited, so pull-away builds instead of kicking.
+  Handbrake blends the grip down, which is the drift.
   Circle colliders push out and keep the along-wall speed,
-  which is the slide.
+  which is the slide. Physics steps at a fixed 120 Hz, so
+  the feel is the same at any display rate.
+- `src/movement.js` - pure movement maths: the spring chase
+  camera and the rider leg solver. The camera spring is
+  critically damped with distance, lookahead and FOV hard
+  clamped, and corrupt state re-snaps to spawn framing. An
+  earlier flipped spring sign zoomed the camera away to a
+  black screen; the harness now proves it stays bounded.
+  Legs are two-bone IK, boots planted on the pedals, knee
+  flex about 52 to 126 degrees over a pedal turn.
 - `src/deliveries.js` - the round state machine: pickup,
   timer scaled by distance, combo time banked from fast
   deliveries, the keeper special every fourth parcel.
 - `src/secrets.js` - the fourteen definitions and tracker.
-- `src/sky.js` - pure sky colour maths. One sun-facing value
-  drives sky, fog, lights, clouds and window glow, so day
-  to dusk to night cross-fades with no switch.
+- `src/sky.js` - pure sky colour maths and the day cycle.
+  Keyframes over 270 seconds give one sun-facing value that
+  drives sky, fog, lights, clouds and window glow, so the
+  whole cycle cross-fades with no switch and no buttons.
 - `src/island.js`, `src/buildings.js`, `src/trike.js` - the
   meshes: terrain, roads, sea, clouds, trees, fences, lamps,
   ramps, houses with framed windows on every side, the
@@ -76,17 +92,25 @@ what it owns:
   boot, camera and the frame loop.
 
 Checks: `node tests/harness.mjs` from this folder. It
-measures acceleration, top speed, A left and D right, drift
-slip against grip slip, frame rate independence, collision
-sliding, the delivery loop, secret conditions, road and
-quay heights, and sky continuity. 33 checks.
+measures acceleration, top speed near 24.4, 0 to 20 in
+about 2.8 seconds, A left and D right, drift slip against
+grip slip, the fixed timestep giving the same run at 30,
+60 and 120 fps, steering reaching 90 percent in about 0.3
+seconds, collision sliding, the delivery loop, secret
+conditions, road and quay heights, sky continuity, the
+270 second cycle keyframes, the camera staying bounded
+through start, idle and driving at three frame rates plus
+dt spike and NaN recovery, knee flex, and the shell having
+no day, auto or view buttons. 52 checks.
 
 ## Known limits
 
-- The preview was screenshot-checked on desktop and phone
-  and reviewed before this port. The repo copy has had no
-  browser render check in the build environment, so the
-  live page wants eyes on it: driving feel, ramp air, a
+- The declutter and movement preview was screenshot-checked
+  on desktop and phone, the camera zoom-away glitch was
+  found on a real phone and fixed, and Lochlann confirmed
+  the fix before this push. The repo copy has had no browser
+  render check in the build environment, so the live page
+  wants eyes on it: driving feel in hand, ramp air, a
   completed delivery, secret triggers and audio.
 - Best streak and found secrets last for the visit only.
 - The trike can drive into deep water and slow to a crawl.

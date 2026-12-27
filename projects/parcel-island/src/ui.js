@@ -1,5 +1,5 @@
 // ui.js: DOM labels, objective, timer bar, toasts and the
-// secrets panel. Plain text at the edges, nothing over the
+// menu panel with the secrets list. Plain text at the edges, nothing over the
 // middle of the island for long.
 import { SECRET_DEFS } from './secrets.js';
 
@@ -16,10 +16,20 @@ export function setTimer(frac, secs, carrying) {
   el('timerBar').style.background = secs < 6 && carrying ? '#A63A2A' : '#C98A1B';
   el('timerText').textContent = carrying ? Math.ceil(secs) + ' s' : '';
 }
-export function setCounters(delivered, streak, best, secretsFound, secretsTotal) {
+export function setCounters(delivered, streak, secretsFound, secretsTotal) {
   el('counters').textContent =
     'Delivered ' + delivered + '   Streak ' + streak +
-    '   Best ' + best + '   Secrets ' + secretsFound + '/' + secretsTotal;
+    '   Secrets ' + secretsFound + '/' + secretsTotal;
+}
+export function toggleMenu(show) {
+  el('menuPanel').hidden = !show;
+  el('menuBtn').setAttribute('aria-expanded', show ? 'true' : 'false');
+}
+export function menuOpen() {
+  return !el('menuPanel').hidden;
+}
+export function fadeHint() {
+  el('hint').classList.add('faded');
 }
 export function setSpeed(kmh) {
   el('speed').textContent = Math.round(kmh) + ' km/h';
@@ -51,10 +61,4 @@ export function renderSecrets(secrets) {
   }
   el('secretTitle').textContent =
     'Secrets ' + secrets.found.size + '/' + secrets.total;
-}
-export function toggleSecrets(show) {
-  el('secretsPanel').hidden = !show;
-}
-export function secretsOpen() {
-  return !el('secretsPanel').hidden;
 }
