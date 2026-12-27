@@ -1,13 +1,14 @@
 // harness.mjs: run the pure modules in Node and measure.
 // No three.js, no DOM. Run: node tests/harness.mjs
 import { makeTerrain } from '../src/height.js';
-import { createMover, stepMover, jump, inputDirection } from '../src/movement.js';
+import { createMover, stepMover, jump, inputDirection, createStepper, advanceStepper, createCameraSpring, stepCameraSpring } from '../src/movement.js';
 import { neededChunks, diffChunks } from '../src/chunks.js';
 import { skyAt, sunDirection } from '../src/sky.js';
 import { createWeather, stepWeather, toggleRain } from '../src/weather.js';
-import { createToolState, useTool } from '../src/tools.js';
+import { createToolState, applyTool, rainLit, TOOLS } from '../src/tools.js';
 import { keyVector } from '../src/input.js';
-import { CHUNK, RADIUS } from '../src/config.js';
+import { CHUNK, RADIUS, DAY_SECONDS, SNOW_Y, PLANT_REPEAT, CAM_DIST, CAM_MIN, CAM_MAX } from '../src/config.js';
+import { readFileSync } from 'node:fs';
 
 let pass = 0, fail = 0;
 const check = (name, ok, detail = '') => {
@@ -135,8 +136,8 @@ for (const fps of [30, 144]) {
   const night = skyAt(-0.8), day = skyAt(0.8), dusk = skyAt(0);
   check('sky has no step jumps', maxStep < 0.05, `max step per 0.01 elev=${maxStep.toFixed(3)}`);
   check('night readable, day bright',
-    night.moonIntensity > 0.9 && night.hemiIntensity > 0.65 && night.sky[2] > 0.25 &&
-    day.sunIntensity > 2.4 && day.starOpacity === 0 && night.starOpacity > 0.9,
+    night.moonIntensity > 0.9 && night.hemiIntensity > 0.5 && night.sky[2] > 0.25 &&
+    day.sunIntensity > 2.2 && day.sunIntensity <= 2.3 && day.starOpacity === 0 && night.starOpacity > 0.9,
     `night moon=${night.moonIntensity.toFixed(2)} hemi=${night.hemiIntensity.toFixed(2)} dusk day-factor=${dusk.day.toFixed(2)}`);
   const noon = sunDirection(0.5), midnight = sunDirection(0);
   check('sun path', noon[1] > 0.9 && midnight[1] < -0.9,
@@ -158,17 +159,79 @@ for (const fps of [30, 144]) {
 
   const tools = createToolState();
   const w2 = createWeather(() => 0.5);
-  const planted = useTool(tools, w2, 5, 5, 1.5);
-  const wetPlant = useTool(tools, w2, 5, 5, -0.4);
-  tools.tool = 'flag';
-  const flag = useTool(tools, w2, 6, 6, 1.5);
-  tools.tool = 'rain';
-  const rain = useTool(tools, w2, 0, 0, 1.5);
+  const planted = applyTool(tools, w2, 'plant', 5, 5, 1.5);
+  const wetPlant = applyTool(tools, w2, 'plant', 5, 5, -0.4);
+  const flag = applyTool(tools, w2, 'flag', 6, 6, 1.5);
+  const rain = applyTool(tools, w2, 'rain', 0, 0, 1.5);
   check('tools act', !!planted.plantAt && !wetPlant.plantAt && !!flag.flagAt &&
     tools.planted === 1 && tools.flags === 1 && w2.phase === 'gathering',
     `plant="${planted.caption}" rain="${rain.caption}"`);
   const cleared = toggleRain(w2);
   check('rain tool toggles back', cleared === 'clearing' && w2.phase === 'clearing');
+}
+
+// --- Declutter: immediate tools, menu shell, fixed step, camera ---
+{
+  check('tool order 1 Plant 2 Rain 3 Flag', TOOLS.join(',') === 'plant,rain,flag', TOOLS.join(','));
+  const w3 = createWeather(() => 0.5);
+  check('rain lit while gathering', !rainLit(w3) && (applyTool(createToolState(), w3, 'rain', 0, 0, 1), rainLit(w3)));
+  const shell = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+  const css = readFileSync(new URL('../styles.css', import.meta.url), 'utf8');
+  const inputSrc = readFileSync(new URL('../src/input.js', import.meta.url), 'utf8');
+  check('shell has menu, no Use, marker visible',
+    shell.includes('id="menuBtn"') && shell.includes('New hills') &&
+    shell.includes('How to play') && !shell.includes('useBtn') &&
+    !shell.includes('>Use<') &&
+    shell.split('endless-hills-declutter-2026-12-27').length >= 3);
+  check('tool row order in shell',
+    shell.indexOf('data-tool="plant"') < shell.indexOf('data-tool="rain"') &&
+    shell.indexOf('data-tool="rain"') < shell.indexOf('data-tool="flag"'));
+  check('jump and stick touch only, keys hidden on touch',
+    css.includes('body.touch #jumpBtn') && css.includes('body.touch #stick') &&
+    css.includes('body.touch #tools button .key'));
+  check('no E key, M and Escape menu, digit order',
+    !inputSrc.includes('KeyE') && inputSrc.includes("'KeyM'") &&
+    inputSrc.includes('Escape') &&
+    inputSrc.includes("Digit2') hooks.tool('rain')") &&
+    inputSrc.includes("Digit3') hooks.tool('flag')"));
+  check('day 240, snow line, plant repeat, camera dist',
+    DAY_SECONDS === 240 && SNOW_Y === 6.2 && PLANT_REPEAT === 0.3 && CAM_DIST === 10.8);
+  // Fixed step: same distance at 30, 60 and 120 fps.
+  const dists = [];
+  for (const fps of [30, 60, 120]) {
+    const m = createMover(0, 0); const s = createStepper();
+    for (let i = 0; i < fps * 6; i++)
+      advanceStepper(s, 1 / fps, h => stepMover(m, { ix: 0, iz: 1 }, 0, 0, h, flat));
+    dists.push(m.distance);
+  }
+  check('fixed step identical at 30/60/120fps',
+    Math.max(...dists) - Math.min(...dists) < 0.02 && Math.abs(dists[0] - 24.69) < 0.1,
+    dists.map(d => d.toFixed(2)).join(' / ') + ' m in 6s');
+  // Camera spring: converges, clamped, NaN re-snaps, no runaway.
+  for (const fps of [30, 60, 120]) {
+    const cam = createCameraSpring(30, 20, 30);
+    let maxD = 0;
+    for (let i = 0; i < fps * 5; i++) {
+      stepCameraSpring(cam, [0, 4, 10.8], [0, 1.25, 0], 1 / fps);
+      maxD = Math.max(maxD, Math.hypot(cam.x, cam.y - 1.25, cam.z));
+    }
+    const endD = Math.hypot(cam.x, cam.y - 1.25, cam.z);
+    check(`camera spring bounded ${fps}fps`, maxD <= CAM_MAX + 0.01 && endD > CAM_MIN && endD < 11.5,
+      `max=${maxD.toFixed(2)} end=${endD.toFixed(2)}`);
+  }
+  const cam = createCameraSpring(NaN, 0, 0);
+  stepCameraSpring(cam, [1, 2, 3], [0, 1, 0], 1 / 60);
+  check('camera NaN re-snaps', cam.x === 1 && cam.y === 2 && cam.z === 3);
+  // Gradient sky values.
+  const day = skyAt(0.9), night = skyAt(-0.9), dusk = skyAt(0);
+  const hexOf = c => '#' + c.map(v => Math.round(v * 255).toString(16).padStart(2, '0')).join('').toUpperCase();
+  check('gradient sky day zenith and horizon',
+    hexOf(day.zenith) === '#6FA8C4' && hexOf(day.horizon) === '#E9DCBB',
+    `${hexOf(day.zenith)} to ${hexOf(day.horizon)}`);
+  check('sky dusk and night differ, hemi formula',
+    hexOf(night.zenith) !== hexOf(day.zenith) && dusk.day > 0.1 && dusk.day < 0.9 &&
+    Math.abs(day.hemiIntensity - 0.8) < 0.02 && Math.abs(night.hemiIntensity - 0.55) < 0.02,
+    `hemi day=${day.hemiIntensity.toFixed(2)} night=${night.hemiIntensity.toFixed(2)}`);
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);

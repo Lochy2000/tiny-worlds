@@ -10,6 +10,11 @@ export const TURN_RATE = 10;      // heading easing, per second
 export const JUMP_V = 5.2;
 export const GRAVITY = 14;
 export const DAY_SECONDS = 240;   // one full day and night
+export const PHYS_STEP = 1 / 120; // fixed physics step, any frame rate
+export const SNOW_Y = 6.2;        // rain falls as snow above this
+export const PLANT_REPEAT = 0.3;  // seconds between held plants
+export const CAM_DIST = 10.8;     // camera distance, horizon in frame
+export const CAM_MIN = 6.5, CAM_MAX = 17;  // spring distance clamp
 
 export const COL = {
   grassA: '#4A6B3F', grassB: '#6E8B57', grassDry: '#9AA05C',

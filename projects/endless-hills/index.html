@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="description" content="Endless Hills - procedural hills that generate as you walk. Plant trees, drop flags, weather rolls in, day turns to night. Part of Tiny Worlds.">
+<meta name="build" content="endless-hills-declutter-2026-12-27">
 <title>Endless Hills - Tiny Worlds</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
@@ -18,34 +19,46 @@
 <div class="ui" id="topbar">
   <div>
     <div id="title">Endless Hills</div>
-    <div id="hint">WASD to walk. Space to jump. Drag to look. E to use a tool.</div>
+    <div id="hint">WASD walk. 1 Plant, 2 Rain, 3 Flag. Space jump. Drag to look. endless-hills-declutter-2026-12-27</div>
   </div>
   <div id="topright">
     <div id="distance">Walked 0 m</div>
     <div><span id="finds">Finds 0</span> &middot; <span id="weather">Clear</span></div>
     <div>Seed <span id="seedLabel"></span></div>
-    <div class="linkrow">
-      <button id="newHills" type="button">New hills</button>
-      <button id="postcardBtn" type="button">Postcard</button>
-      <button id="soundBtn" type="button">Sound on</button>
-    </div>
+    <button id="menuBtn" type="button" aria-expanded="false">Menu</button>
   </div>
+</div>
+
+<div class="ui" id="menu" hidden>
+  <button id="newHills" type="button">New hills</button>
+  <button id="postcardBtn" type="button">Postcard</button>
+  <button id="soundBtn" type="button">Sound: on</button>
+  <button id="helpBtn" type="button">How to play</button>
+  <div id="help" hidden>
+    Walk with WASD or the stick. Tools work the moment you tap
+    them or press 1, 2, 3. Hold Plant to keep planting. Rain
+    toggles. Space or the round button jumps. Drag to look.
+    There is a stone, a cabin and a bottle out there.
+  </div>
+  <div id="menuFoot">endless-hills-declutter-2026-12-27</div>
 </div>
 
 <div class="ui" id="caption"></div>
 
 <div class="ui" id="tools">
-  <button type="button" data-tool="plant" class="active"><span class="key">1</span>Plant</button>
-  <button type="button" data-tool="flag"><span class="key">2</span>Flag</button>
-  <button type="button" data-tool="rain"><span class="key">3</span>Rain</button>
+  <button type="button" data-tool="plant" aria-label="Plant">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21 V11 M12 11 C12 7 9 5 5 5 C5 9 8 11 12 11 M12 9 C12 5 15 3 19 3 C19 7 16 9 12 9" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+    <span class="key">1</span>Plant</button>
+  <button type="button" data-tool="rain" aria-label="Rain">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 14 a4.5 4.5 0 1 1 1.2-8.8 A5.5 5.5 0 0 1 18 7 a4 4 0 0 1 0 7 Z M8 17 l-1 3 M12.5 17 l-1 3 M17 17 l-1 3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+    <span class="key">2</span>Rain</button>
+  <button type="button" data-tool="flag" aria-label="Flag">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 21 V4 M6 4 h11 l-3 3.5 L17 11 H6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    <span class="key">3</span>Flag</button>
 </div>
 
 <div class="ui" id="stick"><div id="stickKnob"></div></div>
-
-<div class="ui" id="actions">
-  <button class="actionbtn" id="useBtn" type="button">Use</button>
-  <button class="actionbtn" id="jumpBtn" type="button">Jump</button>
-</div>
+<button class="ui" id="jumpBtn" type="button">Jump</button>
 
 <script type="module" src="src/main.js"></script>
 </body>

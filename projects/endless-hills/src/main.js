@@ -2,17 +2,17 @@
 // Wiring only. Terrain lives in world.js, walking in movement.js,
 // sky numbers in sky.js, weather in weather.js.
 import * as THREE from 'three';
-import { DAY_SECONDS } from './config.js';
+import { DAY_SECONDS, SNOW_Y, PLANT_REPEAT, CAM_DIST } from './config.js';
 import { makeTerrain } from './height.js';
 import { createWorld } from './world.js';
 import { buildCharacter, poseCharacter } from './character.js';
-import { createMover, stepMover, jump } from './movement.js';
+import { createMover, stepMover, jump, createStepper, advanceStepper, createCameraSpring, stepCameraSpring } from './movement.js';
 import { skyAt, sunDirection } from './sky.js';
 import { createSkyView } from './skyView.js';
 import { createWeather, stepWeather, weatherLabel } from './weather.js';
-import { createToolState, useTool } from './tools.js';
+import { createToolState, applyTool, rainLit } from './tools.js';
 import { createInput } from './input.js';
-import { caption, setStats, setActiveTool, setNightUi, setSoundLabel, savePostcard } from './ui.js';
+import { caption, setStats, initHint, setRainLit, setNightUi, setSoundLabel, toggleMenu, savePostcard } from './ui.js';
 import { initAudio, setRainLevel, blipPlant, blipFlag, blipFind, blipJump, chirp, toggleMute } from './audio.js';
 
 const canvas = document.getElementById('scene');
@@ -26,7 +26,7 @@ scene.background = new THREE.Color('#DCE9E4');
 scene.fog = new THREE.Fog('#DCE9E4', 55, 125);
 const camera = new THREE.PerspectiveCamera(44, 1, 0.1, 600);
 
-const sun = new THREE.DirectionalLight('#FFF1D6', 2.7);
+const sun = new THREE.DirectionalLight('#FFF1D6', 2.3);
 sun.castShadow = true;
 sun.shadow.mapSize.set(2048, 2048);
 sun.shadow.camera.left = -26; sun.shadow.camera.right = 26;
@@ -36,7 +36,7 @@ sun.shadow.bias = -0.0006;
 scene.add(sun, sun.target);
 const moon = new THREE.DirectionalLight('#B9C8E8', 0);
 scene.add(moon, moon.target);
-const hemi = new THREE.HemisphereLight('#EAF2EE', '#8A7A5F', 1.0);
+const hemi = new THREE.HemisphereLight('#EAF2EE', '#8A7A5F', 0.8);
 scene.add(hemi);
 
 function resize() {
@@ -69,40 +69,57 @@ function startWorld(newSeed) {
   findsFound = 0;
   timeOfDay = 0.36;                    // mid-morning
   world.update(0, 0);
-  setActiveTool(toolState.tool);
+  setRainLit(false);
   history.replaceState(null, '', '?seed=' + seed);
 }
 
 function doJump() { if (jump(mover)) blipJump(); }
 
-function doUse() {
+// Tools apply at once, in front of the traveller. Holding Plant
+// repeats with a scatter, so a held key grows a small grove.
+function doTool(tool, scatter = 0) {
   const ahead = 0.9;
-  const x = mover.x + Math.sin(mover.heading) * ahead;
-  const z = mover.z + Math.cos(mover.heading) * ahead;
-  const result = useTool(toolState, weather, x, z, terrain.heightAt(x, z));
+  let x = mover.x + Math.sin(mover.heading) * ahead;
+  let z = mover.z + Math.cos(mover.heading) * ahead;
+  if (scatter) {
+    x += (Math.random() - 0.5) * 2 * scatter;
+    z += (Math.random() - 0.5) * 2 * scatter;
+  }
+  const result = applyTool(toolState, weather, tool, x, z, terrain.heightAt(x, z));
   if (result.plantAt) { world.plantTree(...result.plantAt); blipPlant(); }
   if (result.flagAt) { world.plantFlag(result.flagAt[0], result.flagAt[1], mover.heading); blipFlag(); }
-  caption(result.caption);
+  if (tool === 'rain') setRainLit(rainLit(weather));
+  if (!scatter) caption(result.caption);
 }
+let plantHeld = false, plantTimer = 0;
 
 const input = createInput(canvas, {
   jump: doJump,
-  use: doUse,
-  tool: t => { toolState.tool = t; setActiveTool(t); },
-  mute: () => setSoundLabel(toggleMute()),
+  tool: t => doTool(t),
+  plantHold: held => { plantHeld = held; plantTimer = 0; },
+  menu: () => toggleMenu(),
   interacted: initAudio
 });
 
-document.querySelectorAll('#tools button').forEach(b =>
-  b.addEventListener('click', () => {
-    initAudio();
-    if (toolState.tool === b.dataset.tool) doUse();
-    else { toolState.tool = b.dataset.tool; setActiveTool(b.dataset.tool); }
-  }));
-document.getElementById('useBtn').addEventListener('click', () => { initAudio(); doUse(); });
+document.querySelectorAll('#tools button').forEach(b => {
+  b.addEventListener('pointerdown', e => {
+    e.preventDefault(); initAudio(); doTool(b.dataset.tool);
+    if (b.dataset.tool === 'plant') { plantHeld = true; plantTimer = 0; }
+  });
+  const release = () => { if (b.dataset.tool === 'plant') plantHeld = false; };
+  b.addEventListener('pointerup', release);
+  b.addEventListener('pointerleave', release);
+  b.addEventListener('pointercancel', release);
+});
 document.getElementById('jumpBtn').addEventListener('click', () => { initAudio(); doJump(); });
+document.getElementById('menuBtn').addEventListener('click', () => { initAudio(); toggleMenu(); });
+document.getElementById('helpBtn').addEventListener('click', () => {
+  const help = document.getElementById('help');
+  help.hidden = !help.hidden;
+});
 document.getElementById('newHills').addEventListener('click', () => {
   startWorld(Math.floor(Math.random() * 900000) + 10000);
+  toggleMenu(false);
   caption('New hills. Seed ' + seed + '.');
 });
 document.getElementById('postcardBtn').addEventListener('click', () =>
@@ -113,18 +130,14 @@ document.getElementById('soundBtn').addEventListener('click', () => {
 
 // Camera: follows behind at the player's chosen yaw and pitch.
 // The yaw only changes when dragged, so held keys walk straight.
-const camPos = new THREE.Vector3(6, 6, 10);
+const camSpring = createCameraSpring(6, 6, 10);
 function updateCamera(dt) {
-  const dist = 11.5;
-  const cx = mover.x + Math.sin(input.camYaw) * Math.cos(input.camPitch) * dist;
-  const cz = mover.z + Math.cos(input.camYaw) * Math.cos(input.camPitch) * dist;
-  let cy = mover.y + 1.4 + Math.sin(input.camPitch) * dist;
+  const cx = mover.x + Math.sin(input.camYaw) * Math.cos(input.camPitch) * CAM_DIST;
+  const cz = mover.z + Math.cos(input.camYaw) * Math.cos(input.camPitch) * CAM_DIST;
+  let cy = mover.y + 1.4 + Math.sin(input.camPitch) * CAM_DIST;
   cy = Math.max(cy, terrain.heightAt(cx, cz) + 0.7);
-  const ease = 1 - Math.exp(-5.5 * dt);       // frame-rate independent
-  camPos.x += (cx - camPos.x) * ease;
-  camPos.y += (cy - camPos.y) * ease;
-  camPos.z += (cz - camPos.z) * ease;
-  camera.position.copy(camPos);
+  stepCameraSpring(camSpring, [cx, cy, cz], [mover.x, mover.y + 1.25, mover.z], dt);
+  camera.position.set(camSpring.x, camSpring.y, camSpring.z);
   camera.lookAt(mover.x, mover.y + 1.25, mover.z);
 }
 
@@ -152,20 +165,31 @@ function checkFinds() {
 }
 
 startWorld(seed);
+initHint();
 caption('Walk anywhere. The hills keep going.');
-camPos.set(mover.x + 6, mover.y + 5, mover.z + 9);
+camSpring.x = mover.x + 6; camSpring.y = mover.y + 5; camSpring.z = mover.z + 9;
 
 let last = performance.now(), elapsed = 0, chirpTimer = 6, statTimer = 0;
+const stepper = createStepper();
 function frame(now) {
   requestAnimationFrame(frame);
   const dt = Math.min(0.05, (now - last) / 1000);
   last = now;
   elapsed += dt;
 
+  if (plantHeld) {
+    plantTimer += dt;
+    if (plantTimer >= PLANT_REPEAT) { plantTimer = 0; doTool('plant', 0.7); }
+  }
   const vector = input.vector();
-  stepMover(mover, vector, input.camYaw, input.yawDelta, dt, terrain.heightAt);
+  const yawDelta = input.yawDelta;
   input.yawDelta = 0;
-  resolveColliders();
+  let firstStep = true;
+  advanceStepper(stepper, dt, h => {
+    stepMover(mover, vector, input.camYaw, firstStep ? yawDelta : 0, h, terrain.heightAt);
+    firstStep = false;
+    resolveColliders();
+  });
   world.update(mover.x, mover.z);
   world.animate(dt, elapsed);
   poseCharacter(character, mover, dt, elapsed);
@@ -173,7 +197,7 @@ function frame(now) {
 
   timeOfDay = (timeOfDay + dt / DAY_SECONDS) % 1;
   stepWeather(weather, dt);
-  const snowing = weather.intensity > 0.03 && mover.y > 6.2;
+  const snowing = weather.intensity > 0.03 && mover.y > SNOW_Y;
   const sunDir = sunDirection(timeOfDay);
   const sky = skyAt(sunDir[1], weather.cloud);
 
@@ -208,6 +232,7 @@ function frame(now) {
   if (statTimer <= 0) {
     statTimer = 0.25;
     setStats(mover.distance, findsFound, seed, weatherLabel(weather, snowing));
+    setRainLit(rainLit(weather));
   }
 
   renderer.render(scene, camera);

@@ -10,6 +10,10 @@ const smooth = (a, b, t) => { const u = clamp01((t - a) / (b - a)); return u * u
 const mix3 = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
 
 const SKY_DAY = hex('#DCE9E4'), SKY_DUSK = hex('#E8B48C'), SKY_NIGHT = hex('#22304A');
+// Gradient dome, aligned with the redesigned Small Planet.
+const ZEN_DAY = hex('#6FA8C4'), HOR_DAY = hex('#E9DCBB');
+const ZEN_DUSK = hex('#7A6A8A'), HOR_DUSK = hex('#E8B48C');
+const ZEN_NIGHT = hex('#16223A'), HOR_NIGHT = hex('#2C3E5E');
 const FOG_DAY = hex('#DCE9E4'), FOG_NIGHT = hex('#26344C');
 const SUN_DAY = hex('#FFF1D6'), SUN_LOW = hex('#FFB37A');
 const HEMI_SKY_DAY = hex('#EAF2EE'), HEMI_SKY_NIGHT = hex('#5A6E96');
@@ -26,20 +30,28 @@ export function skyAt(sunElev, cloudCover = 0) {
   sky = mix3(sky, SKY_DUSK, duskAmt * 0.55);
   // Overcast greys the sky towards a flat pale grey-blue.
   sky = mix3(sky, hex('#A9B4B2'), cloudCover * 0.45 * day + cloudCover * 0.15);
+  let zenith = mix3(ZEN_NIGHT, ZEN_DAY, day);
+  zenith = mix3(zenith, ZEN_DUSK, duskAmt * 0.5);
+  zenith = mix3(zenith, hex('#8FA3A8'), cloudCover * 0.5 * day + cloudCover * 0.15);
+  let horizon = mix3(HOR_NIGHT, HOR_DAY, day);
+  horizon = mix3(horizon, HOR_DUSK, duskAmt * 0.6);
+  horizon = mix3(horizon, hex('#B9BDB4'), cloudCover * 0.45 * day + cloudCover * 0.15);
 
   return {
     day,
     dusk: duskAmt,
     sky,
-    fog: mix3(FOG_NIGHT, FOG_DAY, day),
+    zenith,
+    horizon,
+    fog: mix3(mix3(FOG_NIGHT, FOG_DAY, day), horizon, 0.65),
     fogNear: 55 - cloudCover * 22,
     fogFar: 125 - cloudCover * 45,
     sunColour: mix3(SUN_LOW, SUN_DAY, smooth(0, 0.5, sunElev)),
-    sunIntensity: 2.7 * smooth(-0.12, 0.38, sunElev) * (1 - cloudCover * 0.55),
+    sunIntensity: 2.3 * smooth(-0.12, 0.38, sunElev) * (1 - cloudCover * 0.55),
     moonIntensity: 1.05 * smooth(0.12, -0.32, sunElev) * (1 - cloudCover * 0.4),
     hemiSky: mix3(HEMI_SKY_NIGHT, HEMI_SKY_DAY, day),
     hemiGround: mix3(HEMI_GND_NIGHT, HEMI_GND_DAY, day),
-    hemiIntensity: 0.72 + day * 0.35,
+    hemiIntensity: 0.55 + day * 0.25,
     starOpacity: smooth(0.02, -0.3, sunElev) * (1 - cloudCover * 0.85),
     windowGlow: smooth(0.18, -0.08, sunElev),
     firefly: smooth(0.05, -0.2, sunElev),

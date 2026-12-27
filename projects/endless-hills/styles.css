@@ -1,10 +1,11 @@
-/* styles.css: page and plain-text UI labels. No cards, no panels. */
+/* styles.css: page and plain-text UI labels. No cards, no panels.
+   The screen shows what you need to play; the rest is in the menu. */
 :root { --ink: #1A1714; --paper: #F3EFE6; --brick: #A63A2A; }
 * { box-sizing: border-box; margin: 0; padding: 0; }
 html, body { height: 100dvh; overflow: hidden; }
 body {
   font-family: Archivo, Helvetica, Arial, sans-serif;
-  background: #DCE9E4; color: var(--ink);
+  background: #E9DCBB; color: var(--ink);
   -webkit-user-select: none; user-select: none;
   -webkit-tap-highlight-color: transparent;
   touch-action: none;
@@ -20,32 +21,52 @@ body.night { color: var(--paper); }
   pointer-events: none;
 }
 #title { font-size: 22px; font-weight: 700; letter-spacing: 0.01em; line-height: 1.1; }
-#hint { font-family: "IBM Plex Mono", monospace; font-size: 12px; margin-top: 5px; opacity: 0.75; }
+#hint {
+  font-family: "IBM Plex Mono", monospace; font-size: 12px; margin-top: 5px;
+  opacity: 0.75; max-width: 52vw; transition: opacity 1.2s ease;
+}
+#hint.faded { opacity: 0; }
 #topright { text-align: right; font-family: "IBM Plex Mono", monospace; font-size: 12px; line-height: 1.7; }
-#topright button {
+#menuBtn {
   font: inherit; color: inherit; background: none; border: none;
-  border-bottom: 1px solid currentColor; cursor: pointer; padding: 0;
+  border-bottom: 1px solid currentColor; cursor: pointer; padding: 2px 0;
   pointer-events: auto;
 }
-.linkrow { display: flex; gap: 14px; justify-content: flex-end; }
+#menu {
+  top: calc(96px + env(safe-area-inset-top)); right: 18px;
+  display: flex; flex-direction: column; align-items: flex-end; gap: 8px;
+  font-family: "IBM Plex Mono", monospace; font-size: 13px;
+  text-align: right; max-width: 240px;
+}
+#menu[hidden] { display: none; }
+#menu button {
+  font: inherit; color: inherit; background: none; border: none;
+  border-bottom: 1px solid currentColor; cursor: pointer; padding: 2px 0;
+}
+#help { font-size: 12px; line-height: 1.6; opacity: 0.85; }
+#menuFoot { font-size: 10px; opacity: 0.55; }
 #caption {
-  left: 18px; bottom: calc(118px + env(safe-area-inset-bottom));
+  left: 18px; bottom: calc(92px + env(safe-area-inset-bottom));
   font-family: "IBM Plex Mono", monospace; font-size: 13px;
   max-width: 55vw; pointer-events: none;
   transition: opacity 0.6s ease;
 }
 #tools {
   left: 50%; transform: translateX(-50%);
-  bottom: calc(16px + env(safe-area-inset-bottom));
-  display: flex; gap: 22px; white-space: nowrap;
+  bottom: calc(14px + env(safe-area-inset-bottom));
+  display: flex; gap: 26px; white-space: nowrap;
 }
-#tools button, .actionbtn {
+#tools button {
   font-family: "IBM Plex Mono", monospace; font-size: 14px;
   color: inherit; background: none; border: none; cursor: pointer;
-  padding: 8px 2px; opacity: 0.65;
+  padding: 6px 2px; opacity: 0.8;
+  display: flex; align-items: center; gap: 6px;
 }
-#tools button.active { opacity: 1; border-bottom: 2px solid var(--brick); }
-#tools button .key { opacity: 0.55; font-size: 11px; margin-right: 5px; }
+#tools button svg { width: 20px; height: 20px; }
+#tools button:active { opacity: 1; }
+#tools button.lit { opacity: 1; border-bottom: 2px solid var(--brick); }
+#tools button .key { opacity: 0.55; font-size: 11px; }
+body.touch #tools button .key { display: none; }
 #stick {
   left: 18px; bottom: calc(18px + env(safe-area-inset-bottom));
   width: 84px; height: 84px; border: 1px solid currentColor;
@@ -57,16 +78,17 @@ body.night { color: var(--paper); }
   transform: translate(-50%, -50%);
 }
 body.touch #stick { display: block; }
-#actions {
-  right: 18px; bottom: calc(14px + env(safe-area-inset-bottom));
-  display: flex; flex-direction: column; align-items: flex-end; gap: 2px;
+#jumpBtn {
+  right: 22px; bottom: calc(24px + env(safe-area-inset-bottom));
+  width: 64px; height: 64px; border-radius: 50%;
+  border: 1px solid currentColor; background: none; color: inherit;
+  font-family: "IBM Plex Mono", monospace; font-size: 13px;
+  cursor: pointer; display: none;
 }
-.actionbtn { opacity: 0.9; font-size: 15px; padding: 10px 2px; }
+body.touch #jumpBtn { display: block; }
 @media (max-width: 640px) {
   #title { font-size: 19px; }
-  #hint { display: none; }
+  #hint { max-width: 46vw; font-size: 11px; }
   #caption { bottom: calc(150px + env(safe-area-inset-bottom)); max-width: 70vw; }
-  #tools { bottom: calc(112px + env(safe-area-inset-bottom)); gap: 18px; }
-  #stick { bottom: calc(16px + env(safe-area-inset-bottom)); }
-  #actions { bottom: calc(10px + env(safe-area-inset-bottom)); }
+  #tools { bottom: calc(112px + env(safe-area-inset-bottom)); gap: 20px; }
 }

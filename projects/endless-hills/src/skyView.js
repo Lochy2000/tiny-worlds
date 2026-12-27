@@ -11,6 +11,24 @@ export function createSkyView(scene) {
   const group = new THREE.Group();
   scene.add(group);
 
+  // Gradient sky dome: zenith to horizon, colours from sky.js.
+  const domeMat = new THREE.ShaderMaterial({
+    side: THREE.BackSide, depthWrite: false, fog: false,
+    uniforms: {
+      zenith: { value: new THREE.Color('#6FA8C4') },
+      horizon: { value: new THREE.Color('#E9DCBB') }
+    },
+    vertexShader: 'varying vec3 vP; void main(){ vP = position;' +
+      ' gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: 'uniform vec3 zenith; uniform vec3 horizon; varying vec3 vP;' +
+      ' void main(){ float h = clamp(normalize(vP).y, 0.0, 1.0);' +
+      ' float m = pow(1.0 - h, 1.6);' +
+      ' gl_FragColor = vec4(mix(zenith, horizon, m), 1.0); }'
+  });
+  const dome = new THREE.Mesh(new THREE.SphereGeometry(260, 24, 16), domeMat);
+  dome.frustumCulled = false;
+  group.add(dome);
+
   const sunDisc = new THREE.Mesh(new THREE.CircleGeometry(6, 24),
     new THREE.MeshBasicMaterial({ color: '#FFF3D6', fog: false, transparent: true }));
   const sunHalo = new THREE.Mesh(new THREE.CircleGeometry(11, 24),
@@ -49,7 +67,7 @@ export function createSkyView(scene) {
     const c = new THREE.Group();
     const puffs = 3 + Math.floor(Math.random() * 3);
     for (let p = 0; p < puffs; p++) {
-      const s = new THREE.Mesh(new THREE.IcosahedronGeometry(rand(1.6, 3.2), 0), cloudMat);
+      const s = new THREE.Mesh(new THREE.IcosahedronGeometry(rand(1.6, 3.2), 1), cloudMat);
       s.position.set(p * rand(1.6, 2.4) - puffs, rand(-0.4, 0.5), rand(-1, 1));
       s.scale.y = 0.55;
       c.add(s);
@@ -119,6 +137,9 @@ export function createSkyView(scene) {
   function update(sky, sunDir, weather, player, snowing, dt, t, heightAt) {
     centre.set(player.x, player.y, player.z);
     group.position.set(player.x, 0, player.z);
+    dome.position.y = player.y;
+    domeMat.uniforms.zenith.value.setRGB(...sky.zenith);
+    domeMat.uniforms.horizon.value.setRGB(...sky.horizon);
     stars.position.y = player.y;
 
     tmp.set(sunDir[0], sunDir[1], sunDir[2]);

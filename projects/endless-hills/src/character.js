@@ -72,19 +72,31 @@ export function buildCharacter() {
   const limbs = {};
   for (const side of ['L', 'R']) {
     const sx = side === 'L' ? -1 : 1;
+    // Jointed arm: shoulder, elbow, cream cuff, hand.
     const arm = new THREE.Group();
     arm.position.set(sx * 0.26, 0.78, 0); body.add(arm);
-    const sleeve = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.075, 0.34, 8), mat('#3E6B7E'));
-    sleeve.position.y = -0.17; sleeve.castShadow = true; arm.add(sleeve);
+    const sleeve = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.06, 0.19, 8), mat('#3E6B7E'));
+    sleeve.position.y = -0.095; sleeve.castShadow = true; arm.add(sleeve);
+    const elbow = new THREE.Group();
+    elbow.position.y = -0.19; arm.add(elbow);
+    const forearm = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.05, 0.16, 8), mat('#3E6B7E'));
+    forearm.position.y = -0.08; forearm.castShadow = true; elbow.add(forearm);
+    const cuff = new THREE.Mesh(new THREE.CylinderGeometry(0.062, 0.062, 0.05, 8), mat('#EFE6D4'));
+    cuff.position.y = -0.155; elbow.add(cuff);
     const hand = new THREE.Mesh(new THREE.SphereGeometry(0.06, 8, 8), mat('#E8C39A'));
-    hand.position.y = -0.38; arm.add(hand);
+    hand.position.y = -0.21; elbow.add(hand);
+    // Jointed leg: hip, knee, boot.
     const leg = new THREE.Group();
     leg.position.set(sx * 0.11, 0.34, 0); body.add(leg);
-    const trouser = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.065, 0.3, 8), mat('#3A3630'));
-    trouser.position.y = -0.15; leg.add(trouser);
+    const thigh = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.065, 0.17, 8), mat('#3A3630'));
+    thigh.position.y = -0.085; leg.add(thigh);
+    const knee = new THREE.Group();
+    knee.position.y = -0.17; leg.add(knee);
+    const shin = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.055, 0.15, 8), mat('#3A3630'));
+    shin.position.y = -0.075; knee.add(shin);
     const boot = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.07, 0.2), mat('#4A3421'));
-    boot.position.set(0, -0.31, 0.04); boot.castShadow = true; leg.add(boot);
-    limbs[side] = { arm, leg };
+    boot.position.set(0, -0.16, 0.04); boot.castShadow = true; knee.add(boot);
+    limbs[side] = { arm, elbow, leg, knee };
   }
 
   return { root, body, head, scarfSegs, limbs, phase: 0, squash: 0, sit: 0 };
@@ -123,6 +135,13 @@ export function poseCharacter(c, m, dt, t) {
   c.limbs.R.arm.rotation.z = -0.12 - air * 0.5;
   c.limbs.L.leg.rotation.x = -swing * 0.9 + air * 0.5 - c.sit * 1.35;
   c.limbs.R.leg.rotation.x = swing * 0.9 + air * -0.35 - c.sit * 1.35;
+  // Elbows and knees bend with the stride, fold when sitting.
+  const bendL = Math.max(0, Math.sin(c.phase - 0.7)) * speedFrac;
+  const bendR = Math.max(0, Math.sin(c.phase + Math.PI - 0.7)) * speedFrac;
+  c.limbs.L.elbow.rotation.x = -0.25 - bendR * 0.7 - air * 0.4 - c.sit * 0.3;
+  c.limbs.R.elbow.rotation.x = -0.25 - bendL * 0.7 - air * 0.4 - c.sit * 0.3;
+  c.limbs.L.knee.rotation.x = bendL * 0.9 + air * 0.6 + c.sit * 1.3;
+  c.limbs.R.knee.rotation.x = bendR * 0.9 + air * 0.25 + c.sit * 1.3;
 
   // Head: look where you walk, wander when idle.
   const wander = Math.sin(t * 0.45) * 0.55 + Math.sin(t * 0.13 + 2) * 0.3;

@@ -102,6 +102,13 @@ Write down what is off, fix it, then tick.
 
 ## Endless Hills
 
+- [x] Declutter, 27 Dec 2026: one Menu (New hills, Postcard,
+      Sound, How to play), tools apply at once (1 Plant, 2 Rain,
+      3 Flag, hold Plant repeats), no Use button, Jump and stick
+      touch only, hint fades. Fixed-step movement, clamped
+      camera spring, gradient sky and jointed traveller aligned
+      with Small Planet. Marker endless-hills-declutter-2026-12-27.
+
 - [ ] Hold W for ten seconds, then after dragging the camera. No
       circling, no heading drift.
 - [ ] Walk a long way. Terrain keeps generating, no seams, no

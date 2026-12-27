@@ -17,23 +17,27 @@ export function keyVector(keys) {
 export function createInput(canvas, hooks) {
   const keys = new Set();
   const state = {
-    keys, camYaw: 0.6, camPitch: 0.42, yawDelta: 0,
+    keys, camYaw: 0.6, camPitch: 0.30, yawDelta: 0,
     stick: { ix: 0, iz: 0, active: false }
   };
 
+  // Number keys apply the tool at once: 1 Plant, 2 Rain, 3 Flag.
+  // Holding 1 keeps planting. M or Escape opens the menu.
   window.addEventListener('keydown', e => {
     if (e.repeat) return;
     keys.add(e.code);
     if (e.code === 'Space') { e.preventDefault(); hooks.jump(); }
-    if (e.code === 'Digit1') hooks.tool('plant');
-    if (e.code === 'Digit2') hooks.tool('flag');
-    if (e.code === 'Digit3') hooks.tool('rain');
-    if (e.code === 'KeyE') hooks.use();
-    if (e.code === 'KeyM') hooks.mute();
+    if (e.code === 'Digit1') { hooks.tool('plant'); hooks.plantHold(true); }
+    if (e.code === 'Digit2') hooks.tool('rain');
+    if (e.code === 'Digit3') hooks.tool('flag');
+    if (e.code === 'KeyM' || e.code === 'Escape') hooks.menu();
     hooks.interacted();
   });
-  window.addEventListener('keyup', e => keys.delete(e.code));
-  window.addEventListener('blur', () => keys.clear());
+  window.addEventListener('keyup', e => {
+    keys.delete(e.code);
+    if (e.code === 'Digit1') hooks.plantHold(false);
+  });
+  window.addEventListener('blur', () => { keys.clear(); hooks.plantHold(false); });
 
   // Drag to look. Pointer capture so a fast drag does not drop.
   let dragging = null;

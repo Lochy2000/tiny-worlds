@@ -1,5 +1,5 @@
-// ui.js: plain text labels at the edges, captions, postcard.
-// No panels, no cards. The hills are the interface.
+// ui.js: plain text labels at the edges, captions, menu, postcard.
+// The screen shows what you need to play. The rest sits in the menu.
 
 const el = id => document.getElementById(id);
 let captionTimer = null;
@@ -19,9 +19,18 @@ export function setStats(distance, finds, seed, weather) {
   el('weather').textContent = weather;
 }
 
-export function setActiveTool(tool) {
-  document.querySelectorAll('#tools button').forEach(b =>
-    b.classList.toggle('active', b.dataset.tool === tool));
+// Hint names the controls for this device, then fades away.
+export function initHint() {
+  const touch = window.matchMedia('(pointer: coarse)').matches;
+  el('hint').textContent = touch
+    ? 'Stick to walk. Tap a tool to use it. Drag to look. endless-hills-declutter-2026-12-27'
+    : 'WASD walk. 1 Plant, 2 Rain, 3 Flag. Space jump. Drag to look. endless-hills-declutter-2026-12-27';
+  setTimeout(() => el('hint').classList.add('faded'), 6500);
+}
+
+export function setRainLit(lit) {
+  document.querySelector('#tools [data-tool="rain"]')
+    .classList.toggle('lit', lit);
 }
 
 export function setNightUi(night) {
@@ -29,7 +38,15 @@ export function setNightUi(night) {
 }
 
 export function setSoundLabel(muted) {
-  el('soundBtn').textContent = muted ? 'Sound off' : 'Sound on';
+  el('soundBtn').textContent = muted ? 'Sound: off' : 'Sound: on';
+}
+
+export function toggleMenu(force) {
+  const menu = el('menu');
+  const open = force !== undefined ? force : menu.hidden;
+  menu.hidden = !open;
+  el('menuBtn').setAttribute('aria-expanded', String(open));
+  return open;
 }
 
 // Save the current view as a PNG. Renders one fresh frame first

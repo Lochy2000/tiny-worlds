@@ -15,10 +15,15 @@ and more of each further out. Save a postcard of the view.
 
 - WASD or arrows to walk. A is left, D is right.
 - Space to jump. Drag to look around.
-- 1 Plant, 2 Flag, 3 Rain. E uses the selected tool.
-- M mutes. On touch screens there is a stick, Use and Jump.
-- New hills re-rolls the world. The seed sits in the URL, so a
-  world can be shared as a link, for example `?seed=481516`.
+- 1 Plant, 2 Rain, 3 Flag. Tools work the moment you press
+  the key or tap them. Hold Plant to keep planting. There is
+  no selected tool and no Use button.
+- On touch screens there is a stick and a round Jump button.
+  On a PC neither shows.
+- Menu (or M, or Escape) holds New hills, Postcard, Sound
+  and How to play. New hills re-rolls the world. The seed
+  sits in the URL, so a world can be shared as a link, for
+  example `?seed=481516`.
 
 ## Running it
 
@@ -56,6 +61,11 @@ following camera every frame makes the target rotate with the
 character, and they run in circles. Here the captured direction
 only changes when you press a different key or drag the camera,
 and then by exactly the drag amount.
+
+Physics steps at a fixed 120Hz whatever the frame rate, and
+the camera rides a clamped spring, so walking feels the same
+at 30, 60 and 120 fps. The sky is a gradient dome, zenith to
+horizon, aligned with the redesigned Small Planet.
 
 Day and night are one smooth factor from the sun elevation in
 `src/sky.js`. Sky colour, fog, sun, moonlight, stars, lit cabin

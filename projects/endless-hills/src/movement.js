@@ -8,7 +8,7 @@
 // they run in circles. Here a held input captures ONE world
 // direction when it starts or changes. It is only steered when the
 // player drags the camera, by exactly the drag amount.
-import { WALK_SPEED, TURN_RATE, JUMP_V, GRAVITY, WATER_Y } from './config.js';
+import { WALK_SPEED, TURN_RATE, JUMP_V, GRAVITY, WATER_Y, PHYS_STEP, CAM_MIN, CAM_MAX } from './config.js';
 
 export function createMover(x = 0, z = 0) {
   return {
@@ -102,4 +102,59 @@ export function jump(m) {
   m.vy = JUMP_V;
   m.idleTime = 0;
   return true;
+}
+
+// Fixed-step accumulator: physics always steps at PHYS_STEP, so
+// 30, 60 and 120 fps walk the same distance. Frame time is
+// clamped and the step count capped, so a hitch cannot spiral.
+export function createStepper() { return { acc: 0 }; }
+export function advanceStepper(s, frameDt, stepFn) {
+  if (!Number.isFinite(frameDt) || frameDt < 0) frameDt = 0;
+  s.acc += Math.min(frameDt, 0.1);
+  let steps = 0;
+  while (s.acc >= PHYS_STEP && steps < 12) {
+    stepFn(PHYS_STEP);
+    s.acc -= PHYS_STEP;
+    steps++;
+  }
+  if (steps === 12) s.acc = 0;
+  return steps;
+}
+
+// Camera spring, plain numbers so Node can measure it. Critically
+// damped: accel = (desired - pos) * k - vel * c. The sign matters:
+// flipped, the camera pushes itself away until the world is gone
+// (the Parcel Island black screen). Distance from the look target
+// is hard-clamped, height and look offset too, and a non-finite
+// state re-snaps to the desired framing.
+export function createCameraSpring(x, y, z) {
+  return { x, y, z, vx: 0, vy: 0, vz: 0 };
+}
+export function stepCameraSpring(cam, desired, target, dt) {
+  const k = 38, c = 2 * Math.sqrt(k);
+  const finite = [cam.x, cam.y, cam.z, cam.vx, cam.vy, cam.vz,
+    desired[0], desired[1], desired[2]].every(Number.isFinite);
+  if (!finite) {
+    cam.x = desired[0]; cam.y = desired[1]; cam.z = desired[2];
+    cam.vx = cam.vy = cam.vz = 0;
+    return cam;
+  }
+  const sub = Math.max(1, Math.ceil(dt / PHYS_STEP));
+  const h = dt / sub;
+  for (let i = 0; i < sub; i++) {
+    cam.vx += ((desired[0] - cam.x) * k - cam.vx * c) * h;
+    cam.vy += ((desired[1] - cam.y) * k - cam.vy * c) * h;
+    cam.vz += ((desired[2] - cam.z) * k - cam.vz * c) * h;
+    cam.x += cam.vx * h; cam.y += cam.vy * h; cam.z += cam.vz * h;
+  }
+  // Clamp distance from the look target and height above it.
+  let dx = cam.x - target[0], dy = cam.y - target[1], dz = cam.z - target[2];
+  const dist = Math.hypot(dx, dy, dz) || 1;
+  const clamped = Math.min(CAM_MAX, Math.max(CAM_MIN, dist));
+  if (clamped !== dist) {
+    const s = clamped / dist;
+    cam.x = target[0] + dx * s; cam.y = target[1] + dy * s; cam.z = target[2] + dz * s;
+  }
+  cam.y = Math.min(target[1] + 14, Math.max(target[1] - 1, cam.y));
+  return cam;
 }
