@@ -2,7 +2,7 @@
 // Pure logic, no three.js. The view reads this and draws it. Events are
 // queued so the view can play sounds, flashes and captions.
 
-import { MU, HORIZON, ESCAPE_R, STEP, MAX_PLANETS, GRAVITY_MODES, TYPES } from './config.js';
+import { MU, HORIZON, ESCAPE_R, STEP, MAX_PLANETS, TYPES } from './config.js';
 import { vec, clone, length, stepBody, energy, mergeBodies } from './physics.js';
 
 let nextId = 1;
@@ -17,14 +17,14 @@ export function createSim() {
     bestOrbit: 0,          // longest time a planet stayed bound, seconds
     massFactor: 1,         // hole grows as it eats
     flare: 0,              // disc flare, decays over time
-    gravityIndex: 1,
+    gravityScale: 1,   // slider value, Reset keeps it
     achievements: new Set(),
     events: []
   };
 }
 
 export function muOf(sim) {
-  return MU * sim.massFactor * GRAVITY_MODES[sim.gravityIndex].scale;
+  return MU * sim.massFactor * sim.gravityScale;
 }
 
 export function horizonOf(sim) {
@@ -168,7 +168,9 @@ export function clearPlanets(sim) {
 }
 
 export function resetSim(sim) {
+  const gravityScale = sim.gravityScale;
   const fresh = createSim();
   Object.assign(sim, fresh);
+  sim.gravityScale = gravityScale;
   sim.events.push({ kind: 'caption', text: 'A fresh hole. Drag to throw a planet.' });
 }

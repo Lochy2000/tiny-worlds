@@ -20,12 +20,15 @@ Two planets are already in orbit when the page opens.
 - 1 to 4, or the labels at the bottom: rocky, ocean, ringed, moon.
 - Right-drag, or two fingers: orbit the camera in either mode.
   Arrow keys orbit too.
-- Scroll, pinch, the Zoom - and + buttons, or the + and - keys:
-  zoom from the framed view right in close to the disc.
-- Space: pause. G: gravity weak, normal or strong. T: time speed.
-- C: clear planets. R: reset the hole and ease the camera home.
-  M: mute.
-- Postcard button: save the view as a PNG.
+- Scroll, pinch, or the + and - keys: zoom from the framed view
+  right in close to the disc. There are no zoom buttons.
+- Gravity and Time sliders, bottom right: gravity 0.50x to 1.80x,
+  time 0.25x to 3.00x. They dim when left alone and wake on tap.
+  G and T nudge them and wrap round.
+- Menu, top right: pause, clear, reset, postcard PNG, sound and
+  how to play. Reset keeps the slider settings.
+- Space: pause. C: clear planets. R: reset the hole and ease the
+  camera home. M: mute.
 
 Counters at the top right track thrown, eaten, in orbit and the best
 orbit so far. Captions mark the first orbit, a full loop, a slingshot

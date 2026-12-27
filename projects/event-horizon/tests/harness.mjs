@@ -1,8 +1,11 @@
 // harness.mjs: checks the pure logic in Node. Run: node tests/harness.mjs
-import { MU, HORIZON, CHARACTER_POS, SOFTENING, STEP } from '../src/config.js';
+import { readFileSync } from 'node:fs';
+import { MU, HORIZON, CHARACTER_POS, SOFTENING, STEP,
+  GRAVITY_SLIDER, TIME_SLIDER, SLIDER_DIM_OPACITY, SLIDER_DIM_MS,
+  HINT_FADE_MS, nudgeSlider } from '../src/config.js';
 import { fitDistance, discWidthFraction, targetYFor, FOV_DEG } from '../src/framing.js';
 import { vec, length, stepBody, energy, circularSpeed, predictPath, mergeBodies, stretchAt, aimSpeed, MAX_STRETCH } from '../src/physics.js';
-import { createSim, throwPlanet, stepSim, muOf, horizonOf, inOrbitCount } from '../src/sim.js';
+import { createSim, throwPlanet, stepSim, muOf, horizonOf, inOrbitCount, resetSim } from '../src/sim.js';
 
 let passed = 0, failed = 0;
 function check(name, ok, detail = '') {
@@ -340,6 +343,74 @@ function check(name, ok, detail = '') {
   check('arc ring hugs shadow top-down, domes low down',
     sideTopDown > 0.35 && sideLow < sideTopDown,
     `side alpha 13 deg ${sideLow.toFixed(2)}, 77 deg ${sideTopDown.toFixed(2)}`);
+}
+
+// 14. Declutter shell: one Menu, sliders, no zoom or More buttons.
+{
+  const read = (rel) => readFileSync(new URL(rel, import.meta.url), 'utf8');
+  const shell = read('../index.html');
+  const styles = read('../styles.css');
+  const ui = read('../src/ui.js');
+  const main = read('../src/main.js');
+  const world = read('../src/world.js');
+  for (const id of ['menuBtn', 'pauseBtn', 'clearBtn', 'resetBtn',
+      'postcardBtn', 'soundBtn', 'helpBtn', 'throwBtn', 'lookBtn',
+      'gravitySlider', 'timeSlider']) {
+    check(`shell has ${id}`, shell.includes(`id="${id}"`));
+  }
+  for (const gone of ['zoomInBtn', 'zoomOutBtn', 'moreBtn', 'gravityBtn',
+      'timeBtn', '>More<', '>Zoom<']) {
+    check(`shell has no ${gone}`, !shell.includes(gone) && !ui.includes(gone));
+  }
+  check('marker visible in hint and menu',
+    (shell.match(/event-horizon-declutter-2026-12-27/g) || []).length >= 3);
+  check('gravity slider range in shell',
+    shell.includes('min="0.50" max="1.80" step="0.05" value="1.00"'));
+  check('time slider range in shell',
+    shell.includes('min="0.25" max="3.00" step="0.25" value="1.00"'));
+  check('slider specs exact',
+    GRAVITY_SLIDER.min === 0.50 && GRAVITY_SLIDER.max === 1.80
+      && GRAVITY_SLIDER.step === 0.05 && GRAVITY_SLIDER.value === 1.00
+      && GRAVITY_SLIDER.nudge === 0.15
+      && TIME_SLIDER.min === 0.25 && TIME_SLIDER.max === 3.00
+      && TIME_SLIDER.step === 0.25 && TIME_SLIDER.value === 1.00
+      && TIME_SLIDER.nudge === 0.25);
+  check('dim and hint timings exact',
+    SLIDER_DIM_OPACITY === 0.42 && SLIDER_DIM_MS === 3500 && HINT_FADE_MS === 5000
+      && styles.includes('opacity: 0.42'));
+  check('G nudge wraps', nudgeSlider(1.00, GRAVITY_SLIDER) === 1.15
+    && nudgeSlider(1.75, GRAVITY_SLIDER) === 0.50);
+  check('T nudge wraps', nudgeSlider(1.00, TIME_SLIDER) === 1.25
+    && nudgeSlider(3.00, TIME_SLIDER) === 0.25);
+  check('zoom keys and pinch/scroll kept',
+    main.includes("key === '+'") && main.includes("key === '-'")
+      && read('../src/input.js').includes('onZoom'));
+  // Gravity slider drives mu, Reset keeps it.
+  const sim = createSim();
+  check('gravity default 1x', sim.gravityScale === 1 && muOf(sim) === MU);
+  sim.gravityScale = 1.5;
+  check('gravity slider scales mu', Math.abs(muOf(sim) - MU * 1.5) < 1e-9);
+  throwPlanet(sim, 'moon', vec(20, 0, 0), vec(0, 0, 3));
+  resetSim(sim);
+  check('reset keeps gravity slider, clears planets',
+    sim.gravityScale === 1.5 && sim.planets.length === 0);
+  // Shader constants unchanged in the declutter pass. The full
+  // world.js diff against the pre-push copy is reported at push
+  // time; these pin the signature formulas in the harness.
+  for (const frag of [
+      'float omega = 0.55 / pow(max(rho, 1.0), 1.5);',
+      'float doppler = 1.0 - 0.27 * cos(theta) * uSide;',
+      'vec4 discField(float rho, float theta, float dim)',
+      '1.25 * exp(-max(rho - 1.08, 0.0) * 0.82)',
+      '1.25 * exp(-max(rho - 1.08, 0.0) * 0.60)',
+      'vec4 arcField(float d, float theta, float dim)',
+      '1.65 * exp(-2.35 * d)',
+      '1.18 * exp(-1.85 * d)',
+      'float rise = smoothstep(0.25, 0.95, b);',
+      'mix(pow(abs(sin(phi)), 0.70), 1.0, smoothstep(0.38, 0.92, b))',
+      'discField(q, thetaD, 0.95)']) {
+    check(`shader keeps ${frag.slice(0, 42)}`, world.includes(frag));
+  }
 }
 
 console.log(`\n${passed} passed, ${failed} failed`);

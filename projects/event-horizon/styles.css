@@ -1,7 +1,8 @@
 /* styles.css: page and plain-text UI labels on the dark sky. No cards.
-   Phone first: the first version let the canvas display at drawing
-   buffer size and cropped the scene, and the labels took the top
-   third of a portrait screen. Both are fixed here and in framing.js. */
+   Declutter pass 27 Dec 2026: Throw/Look and planet types stay on
+   screen, gravity and time are small sliders that dim when left
+   alone, and pause/clear/reset/postcard/sound/help sit in one Menu.
+   Zoom buttons are gone; pinch and scroll do that job. */
 :root { --paper: #F3EFE6; --brick: #C2543E; --sky: #121826; }
 * { box-sizing: border-box; margin: 0; padding: 0; }
 html, body { height: 100dvh; overflow: hidden; }
@@ -27,52 +28,74 @@ body {
   pointer-events: none;
 }
 #title { font-size: 20px; font-weight: 700; letter-spacing: 0.01em; line-height: 1.1; white-space: nowrap; }
-#hint { font-family: "IBM Plex Mono", monospace; font-size: 11px; margin-top: 4px; opacity: 0.72; max-width: 300px; line-height: 1.45; }
+#hint {
+  font-family: "IBM Plex Mono", monospace; font-size: 11px; margin-top: 4px;
+  opacity: 0.72; max-width: 300px; line-height: 1.45;
+  transition: opacity 0.8s ease;
+}
 #topright { text-align: right; font-family: "IBM Plex Mono", monospace; font-size: 12px; line-height: 1.55; min-width: 0; }
 /* Counters wrap instead of running off the right edge. They
    clipped there on a phone when the control row was wide. */
 #counters { font-variant-numeric: tabular-nums; white-space: normal; overflow-wrap: break-word; }
-.linkrow { display: flex; gap: 16px; justify-content: flex-end; flex-wrap: wrap; }
-.linkrow button {
+#menuBtn, #menu button {
   font: inherit; color: inherit; background: none; border: none;
   border-bottom: 1px solid rgba(243, 239, 230, 0.45);
   cursor: pointer; padding: 4px 0; min-height: 40px;
   display: inline-flex; align-items: center;
   pointer-events: auto; touch-action: manipulation;
 }
-.linkrow button:hover { border-bottom-color: var(--paper); }
-/* Desktop has room for every control in one row, so no More toggle. */
-#moreBtn { display: none; }
-@media (min-width: 701px) {
-  #topright .linkrow { display: inline-flex; margin-left: 16px; }
+#menuBtn:hover, #menu button:hover { border-bottom-color: var(--paper); }
+#menu {
+  margin-top: 6px; margin-left: auto; width: 190px; max-width: 62vw;
+  display: flex; flex-direction: column; align-items: stretch;
+  text-align: left; padding: 8px 12px 10px;
+  background: rgba(18, 24, 38, 0.88);
+  border-top: 1px solid rgba(243, 239, 230, 0.28);
+  pointer-events: auto;
 }
+#menu[hidden] { display: none; }
+#menu button { justify-content: flex-start; min-height: 42px; }
+#help { font-size: 11px; line-height: 1.55; opacity: 0.85; padding: 8px 0 4px; }
+#menufoot { font-size: 9px; opacity: 0.5; padding-top: 8px; overflow-wrap: break-word; }
 #caption {
-  left: 16px; bottom: calc(124px + env(safe-area-inset-bottom));
+  left: 16px; bottom: calc(132px + env(safe-area-inset-bottom));
   font-family: "IBM Plex Mono", monospace; font-size: 13px;
   max-width: 78vw; pointer-events: none;
   background: rgba(18, 24, 38, 0.72); padding: 4px 8px; margin-left: -8px;
   transition: opacity 0.6s ease;
 }
-/* Throw/Look toggle and zoom buttons, a plain strip above the
-   planet types. Same flat dark treatment, hairline top edge. */
+/* Throw/Look bottom left, gravity/time sliders bottom right, one
+   plain strip above the planet types. */
 #modebar {
   left: 0; right: 0;
   bottom: calc(52px + env(safe-area-inset-bottom));
   display: flex; justify-content: space-between; align-items: center;
-  white-space: nowrap;
+  gap: 10px;
   background: rgba(18, 24, 38, 0.82);
   border-top: 1px solid rgba(243, 239, 230, 0.28);
   font-family: "IBM Plex Mono", monospace;
 }
-#modebar button {
+#modes { display: flex; flex: none; }
+#modes button {
   font: inherit; font-size: 15px; color: inherit; background: none;
-  border: none; cursor: pointer; padding: 8px 14px; min-height: 48px;
+  border: none; cursor: pointer; padding: 8px 14px; min-height: 52px;
   opacity: 0.62; touch-action: manipulation;
 }
-#modebar button.active { opacity: 1; box-shadow: inset 0 -3px 0 var(--brick); }
-#zoomctl { display: flex; align-items: center; padding-right: 6px; }
-#zoomctl span { font-size: 12px; opacity: 0.62; margin-right: 2px; }
-#zoomctl button { font-size: 19px; padding: 8px 13px; opacity: 0.9; }
+#modes button.active { opacity: 1; box-shadow: inset 0 -3px 0 var(--brick); }
+#sliders {
+  display: flex; gap: 18px; padding: 4px 14px 4px 0;
+  transition: opacity 0.8s ease;
+}
+#sliders.dim { opacity: 0.42; }
+.slider {
+  display: flex; align-items: center; gap: 8px;
+  font-size: 12px; white-space: nowrap; touch-action: manipulation;
+}
+.slider output { min-width: 44px; font-variant-numeric: tabular-nums; }
+.slider input[type="range"] {
+  width: 110px; accent-color: var(--brick);
+  min-height: 40px; cursor: pointer; touch-action: manipulation;
+}
 
 /* Planet types sit on a flat dark strip with a hairline top edge, so
    they stay readable wherever the disc is behind them. */
@@ -95,30 +118,29 @@ body {
 
 @media (max-width: 700px) {
   #title { font-size: 17px; }
-  #hint { font-size: 10px; max-width: 150px; }
+  #hint { font-size: 10px; max-width: 160px; }
   #topright { font-size: 11px; }
-  .linkrow { gap: 13px; }
-  .linkrow button { min-height: 40px; }
-  /* Secondary controls hide behind More on a phone. They were half
-     the crowd at the top of the screen. */
-  #moreBtn { display: inline-flex; }
-  #secondary { display: none; }
-  #secondary.open { display: flex; }
-  #caption { bottom: calc(118px + env(safe-area-inset-bottom)); font-size: 12px; }
-  #modebar button { font-size: 14px; min-height: 48px; }
+  #menuBtn, #menu button { min-height: 40px; }
+  #caption { bottom: calc(150px + env(safe-area-inset-bottom)); font-size: 12px; }
+  #modes button { font-size: 14px; padding: 8px 10px; min-height: 64px; }
+  #sliders { flex-direction: column; gap: 0; padding-right: 10px; }
+  .slider { font-size: 11px; gap: 6px; }
+  .slider span { width: 48px; }
+  .slider input[type="range"] { width: 86px; min-height: 32px; }
+  .slider output { min-width: 40px; }
   #types button { font-size: 14px; padding: 8px 6px; min-height: 52px; }
   #types button .key { display: none; }
 }
 
-/* Narrow phones: shrink the top labels and controls so nothing
-   clips the right edge. */
+/* Narrow phones: shrink the top labels so nothing clips the
+   right edge, counters included. */
 @media (max-width: 400px) {
   #title { font-size: 15px; }
-  #hint { font-size: 9px; max-width: 118px; }
+  #hint { font-size: 9px; max-width: 128px; }
   #topright { font-size: 10px; }
-  .linkrow { gap: 9px; }
-  .linkrow button { min-height: 36px; }
-  #modebar button { font-size: 13px; padding: 8px 10px; }
-  #zoomctl button { padding: 8px 10px; }
+  #menuBtn, #menu button { min-height: 38px; }
+  #modes button { font-size: 13px; padding: 8px 8px; }
+  .slider span { width: 44px; }
+  .slider input[type="range"] { width: 72px; }
   #types button { font-size: 13px; padding: 8px 4px; }
 }

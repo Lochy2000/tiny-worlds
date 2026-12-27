@@ -13,12 +13,19 @@ export const ESCAPE_R = 95;       // past this a planet has left for good
 export const STEP = 1 / 240;      // fixed physics step, seconds
 export const MAX_PLANETS = 40;
 
-export const GRAVITY_MODES = [
-  { name: 'Weak', scale: 0.55 },
-  { name: 'Normal', scale: 1 },
-  { name: 'Strong', scale: 1.7 }
-];
-export const TIME_MODES = [0.5, 1, 2];
+// Gravity and time are sliders, not cycle buttons (declutter pass
+// 27 Dec 2026). G and T nudge by the nudge amount and wrap round.
+export const GRAVITY_SLIDER = { min: 0.50, max: 1.80, step: 0.05, value: 1.00, nudge: 0.15 };
+export const TIME_SLIDER = { min: 0.25, max: 3.00, step: 0.25, value: 1.00, nudge: 0.25 };
+// Sliders dim when left alone, hint fades, both wake on use.
+export const SLIDER_DIM_OPACITY = 0.42;
+export const SLIDER_DIM_MS = 3500;
+export const HINT_FADE_MS = 5000;
+
+export function nudgeSlider(value, spec) {
+  const next = Math.round((value + spec.nudge) * 100) / 100;
+  return next > spec.max + 1e-9 ? spec.min : next;
+}
 
 export const TYPES = {
   rocky:  { label: 'Rocky',  radius: 0.55, mass: 1.0, colour: '#C98A1B', accent: '#8A5A2B' },

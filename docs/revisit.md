@@ -145,6 +145,10 @@ Write down what is off, fix it, then tick.
 - [ ] Portrait phone: whole disc fits the width, hole above the
       middle, counters and controls clear of the right edge, planet
       types readable on their strip.
+- [x] Declutter 27 Dec 2026: one Menu (pause, clear, reset,
+      postcard, sound, how to play), gravity/time sliders that dim
+      when untouched, zoom buttons gone, hint fades. Shader,
+      orbits and character untouched in that pass.
 - [ ] Character on the rock: hat, backpack, scarf streaming in,
       inside the portrait frame.
 - [ ] Gravity and time speed toggles. Pause, clear, reset, mute.

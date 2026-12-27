@@ -2,7 +2,7 @@
 // Physics lives in sim.js, drawing in world.js, gestures in input.js.
 
 import * as THREE from 'three';
-import { TYPE_KEYS, TIME_MODES, GRAVITY_MODES } from './config.js';
+import { TYPE_KEYS, GRAVITY_SLIDER, TIME_SLIDER, nudgeSlider } from './config.js';
 import { vec, length, predictPath, aimSpeed } from './physics.js';
 import { fitDistance, targetYFor } from './framing.js';
 import { createSim, throwPlanet, stepSim, muOf, horizonOf, clearPlanets, resetSim } from './sim.js';
@@ -48,8 +48,7 @@ const state = {
   type: 'rocky',
   mode: 'throw',
   paused: false,
-  timeIndex: 1,
-  get timeScale() { return TIME_MODES[this.timeIndex]; }
+  timeScale: TIME_SLIDER.value
 };
 
 function placeCamera() {
@@ -133,29 +132,36 @@ function refreshAim(current) {
   world.setAim(points, aimStart, state.type);
 }
 
+function setPaused(paused) {
+  state.paused = paused;
+  ui.setPaused(paused);
+}
 const ui = createUi({
   onType: (key) => { state.type = key; ui.setType(key); audio.ensure(); },
-  onPause: () => { state.paused = !state.paused; },
-  onGravity: () => cycleGravity(),
-  onTime: () => cycleTime(),
+  onPause: () => setPaused(!state.paused),
+  onGravity: (value) => { sim.gravityScale = value; },
+  onTime: (value) => { state.timeScale = value; },
   onClear: () => clearPlanets(sim),
+  // Reset keeps the slider settings: gravity in resetSim, time here.
   onReset: () => { resetSim(sim); resetCamera(); },
   onPostcard: () => postcard(),
   onSound: () => { audio.ensure(); return audio.toggleMute(); },
-  onMode: (mode) => { state.mode = mode; ui.setMode(mode); audio.ensure(); },
-  onZoomStep: (factor) => zoomBy(factor)
+  onMode: (mode) => { state.mode = mode; ui.setMode(mode); audio.ensure(); }
 });
 ui.setMode(state.mode);
 ui.setType(state.type);
 ui.showCaption('Drag anywhere to throw a planet. The dashed line is its path.');
 
-function cycleGravity() {
-  sim.gravityIndex = (sim.gravityIndex + 1) % GRAVITY_MODES.length;
-  ui.showCaption(`Gravity: ${GRAVITY_MODES[sim.gravityIndex].name}. Orbits will notice.`);
+// G and T nudge the sliders and wrap round, waking them as they go.
+function nudgeGravity() {
+  sim.gravityScale = nudgeSlider(sim.gravityScale, GRAVITY_SLIDER);
+  ui.setSliders(sim.gravityScale, state.timeScale);
+  ui.showCaption(`Gravity ${sim.gravityScale.toFixed(2)}x. Orbits will notice.`);
 }
-function cycleTime() {
-  state.timeIndex = (state.timeIndex + 1) % TIME_MODES.length;
-  ui.showCaption(`Time x${state.timeScale}.`);
+function nudgeTime() {
+  state.timeScale = nudgeSlider(state.timeScale, TIME_SLIDER);
+  ui.setSliders(sim.gravityScale, state.timeScale);
+  ui.showCaption(`Time ${state.timeScale.toFixed(2)}x.`);
 }
 function postcard() {
   world.renderer.render(world.scene, world.camera);
@@ -218,11 +224,11 @@ window.addEventListener('keydown', (e) => {
   if (key >= '1' && key <= '4') {
     state.type = TYPE_KEYS[Number(key) - 1];
     ui.setType(state.type);
-  } else if (e.code === 'Space') { state.paused = !state.paused; e.preventDefault(); }
+  } else if (e.code === 'Space') { setPaused(!state.paused); e.preventDefault(); }
   else if (key === 'r') { resetSim(sim); resetCamera(); }
   else if (key === 'c') clearPlanets(sim);
-  else if (key === 'g') cycleGravity();
-  else if (key === 't') cycleTime();
+  else if (key === 'g') nudgeGravity();
+  else if (key === 't') nudgeTime();
   else if (key === 'm') audio.toggleMute();
   else if (key === 'l') {
     state.mode = state.mode === 'look' ? 'throw' : 'look';
