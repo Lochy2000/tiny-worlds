@@ -19,7 +19,9 @@ export function buildPlanet(newSeed) {
   S.bumps = [];
   S.instanced = []; S.placed = []; S.stones = []; S.houses = []; S.clouds = [];
   S.colliders = []; S.fenceSegs = []; S.lamps = []; S.bottle = null; S.dockDir = null;
-  S.popAnims = []; S.stonesFound = 0; S.activeBump = null; S.raiseHeld = false;
+  S.popAnims = []; S.stonesFound = 0; S.activeBump = null;
+  S.raiseHeld = false; S.plantHeld = false; S.plantTimer = 0;
+  S.suppressBoard = false; S.sailing = false;
   setSeedLabel(S.seed);
   setStonesLabel(0, STONE_COUNT);
 

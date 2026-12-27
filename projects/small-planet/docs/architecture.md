@@ -14,6 +14,7 @@ Everything else is in `src/`.
 | `src/state.js` | The shared mutable state object `S` | Logic |
 | `src/noise.js` | Seeded random, 3D value noise | Planet knowledge |
 | `src/atmosphere.js` | Pure sky and terrain colour maths | three.js, DOM |
+| `src/movement.js` | Pure movement maths: sun cycle, fixed step, walk ease, camera spring, boat collision | DOM, scene |
 | `src/planet.js` | Terrain maths and mesh, ocean, foam, clouds, sky, camera | Character, boat, tools |
 | `src/scatter.js` | Instanced nature and re-seating it after Raise | Collision |
 | `src/settlement.js` | Houses, paths, fences, lamps, stones, islet, bottle | Movement |
@@ -23,7 +24,7 @@ Everything else is in `src/`.
 | `src/input.js` | Keyboard, stick, drag look, zoom, A/D signs | Moving anything |
 | `src/collision.js` | House and fence collision with sliding | Building colliders |
 | `src/audio.js` | Quiet WebAudio blips | Music, autoplay |
-| `src/ui.js` | Captions, counters, hints, tool highlight | Game logic |
+| `src/ui.js` | Captions, counters, hints, Menu labels, Sail visibility | Game logic |
 | `src/world.js` | Building one planet from a seed, in order | The pieces themselves |
 
 Each file starts with a short header saying what it owns. Keep that
@@ -34,8 +35,8 @@ probably needs a new file or a note here.
 
 One object, `S`, in `src/state.js`. Per-planet lists (stones,
 houses, colliders, placed objects) live there so `buildPlanet` can
-reset them in one place. Play state (sailing, current tool, rain
-timers) and camera state live there too.
+reset them in one place. Play state (sailing, held tools, rain
+timers, sun cycle time) and camera state live there too.
 
 Two objects are exceptions, exported from their own modules because
 they are singletons with behaviour attached: `char` from
@@ -54,16 +55,21 @@ no top-level calls into another module except in `main.js`.
 
 `animate()` in `src/main.js`, in order:
 
-1. `moveCharacter` reads input and walks or sails.
-2. `updateJump` and `updateRaise` apply gravity and hill growth.
-3. Boarding check: terrain height under the character against
-   `BOARD_H`. Below it, `boardBoat` runs this frame.
+1. The sun cycle advances and `SUN_DIR` rotates in place, so
+   lights, discs and shader uniforms follow it.
+2. Physics runs on a fixed 120Hz step, capped at 12 steps a
+   frame: `moveCharacter` walks or sails, `updateJump`,
+   `updateToolHold` and `updateRaise` run, then the boarding
+   check compares terrain height against `BOARD_H`.
+3. Sail visibility is worked out: sailing, near the boat, or
+   wading. Otherwise the button is hidden.
 4. `placeBoat` and `placeCharacter` set positions and poses.
 5. Ambient updates: ocean time, foam pulse, wake fade, bottle bob,
    stone spin and collection, planting pops, chimney smoke, cloud
    drift, rain cloud.
-6. `updateSky` sets day and night from the sun angle.
-7. `updateCamera`, then render.
+6. `updateSky` sets day and night from the sun angle and puts
+   the lights and discs where the sun is.
+7. `updateCamera` runs the clamped spring, then render.
 
 Building a planet is separate from the frame loop. `buildPlanet`
 in `src/world.js` runs on load and on New planet: reset state,

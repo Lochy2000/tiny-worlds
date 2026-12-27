@@ -1,4 +1,7 @@
-/* styles.css: page and plain-text UI labels. No cards, no panels. */
+/* styles.css: page and plain-text UI labels. No cards, no panels.
+   Declutter pass: the screen shows what you need to play. Tools
+   bottom centre, stick and Jump on touch only, Sail only near
+   the boat, everything else behind one Menu. */
 :root { --ink: #1A1714; --paper: #F3EFE6; --brick: #A63A2A; }
 * { box-sizing: border-box; margin: 0; padding: 0; }
 html, body { height: 100dvh; overflow: hidden; }
@@ -8,8 +11,8 @@ body {
   -webkit-user-select: none; user-select: none;
   -webkit-tap-highlight-color: transparent;
   touch-action: none;
+  transition: color 0.9s ease;
 }
-body { transition: color 0.9s ease; }
 body.night { color: var(--paper); }
 #scene { position: fixed; inset: 0; display: block; }
 .ui { position: fixed; z-index: 5; }
@@ -20,40 +23,76 @@ body.night { color: var(--paper); }
   pointer-events: none;
 }
 #title { font-size: 22px; font-weight: 700; letter-spacing: 0.01em; line-height: 1.1; }
-#hint { font-family: "IBM Plex Mono", monospace; font-size: 12px; margin-top: 5px; opacity: 0.75; }
-#topright { text-align: right; font-family: "IBM Plex Mono", monospace; font-size: 12px; line-height: 1.7; }
+#hint {
+  font-family: "IBM Plex Mono", monospace; font-size: 12px;
+  margin-top: 5px; opacity: 0.75; max-width: 62vw;
+  transition: opacity 1.2s ease;
+}
+#hint.faded { opacity: 0; }
+#topright {
+  text-align: right; font-family: "IBM Plex Mono", monospace;
+  font-size: 12px; line-height: 1.7; pointer-events: none;
+}
 #topright button {
   font: inherit; color: inherit; background: none; border: none;
   border-bottom: 1px solid currentColor; cursor: pointer; padding: 0;
   pointer-events: auto;
 }
-#skyjump, #sailrow, #closeup, #closeviews {
-  display: flex; gap: 14px; justify-content: flex-end;
+#menuBtn { opacity: 0.9; padding: 4px 0; }
+#menu {
+  display: flex; flex-direction: column; align-items: flex-end;
+  gap: 4px; margin-top: 6px; pointer-events: auto;
 }
-#skyjump button, #sailrow button, #closeup button, #closeviews button {
-  opacity: 0.8; padding: 4px 0;
+#menu[hidden] { display: none; }
+#menu button { opacity: 0.85; padding: 3px 0; }
+#howText {
+  max-width: 240px; text-align: right; line-height: 1.55;
+  opacity: 0.85; margin: 4px 0;
 }
-#closeviews[hidden] { display: none; }
-#topright button.active {
-  opacity: 1; border-bottom: 2px solid var(--brick);
+#howText[hidden] { display: none; }
+#sitelinks { margin-top: 6px; max-width: 250px; line-height: 1.9; }
+#sitelinks a {
+  color: inherit; text-decoration: underline;
+  text-underline-offset: 3px; opacity: 0.8;
 }
+#sitelinks a:hover, #sitelinks a:focus-visible {
+  color: var(--brick); opacity: 1;
+}
+#sitelinks .sep { opacity: 0.45; margin: 0 6px; }
+#buildMark { opacity: 0.45; font-size: 10px; margin-top: 6px; }
 #caption {
   left: 18px; bottom: calc(118px + env(safe-area-inset-bottom));
   font-family: "IBM Plex Mono", monospace; font-size: 13px;
   max-width: 55vw; pointer-events: none;
 }
+/* Tools: one compact row, drawn icon over label. Pressing one
+   uses it straight away, so there is no selected state to show.
+   Rain stays lit while it falls. */
 #tools {
   left: 50%; transform: translateX(-50%);
-  bottom: calc(16px + env(safe-area-inset-bottom));
-  display: flex; gap: 22px; white-space: nowrap;
+  bottom: calc(14px + env(safe-area-inset-bottom));
+  display: flex; gap: 26px; white-space: nowrap;
 }
-#tools button, .actionbtn {
-  font-family: "IBM Plex Mono", monospace; font-size: 14px;
+#tools button {
+  font-family: "IBM Plex Mono", monospace; font-size: 13px;
   color: inherit; background: none; border: none; cursor: pointer;
-  padding: 8px 2px; opacity: 0.65;
+  padding: 6px 2px; opacity: 0.85;
+  display: flex; flex-direction: column; align-items: center; gap: 2px;
 }
-#tools button.active { opacity: 1; border-bottom: 2px solid var(--brick); }
+#tools button svg {
+  width: 22px; height: 22px; fill: none; stroke: currentColor;
+  stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round;
+}
+#tools button:active { opacity: 1; color: var(--brick); }
+#tools button.active {
+  opacity: 1; color: var(--brick);
+  border-bottom: 2px solid var(--brick);
+}
 #tools button .key { opacity: 0.55; font-size: 11px; margin-right: 5px; }
+body.touch #tools button .key { display: none; }
+/* Stick and Jump exist on touch only. The body class comes from
+   a coarse primary pointer, so a touchscreen PC driven by mouse
+   gets keyboard controls and no on-screen buttons. */
 #stick {
   left: 18px; bottom: calc(18px + env(safe-area-inset-bottom));
   width: 84px; height: 84px; border: 1px solid currentColor;
@@ -67,14 +106,27 @@ body.night { color: var(--paper); }
 body.touch #stick { display: block; }
 #actions {
   right: 18px; bottom: calc(14px + env(safe-area-inset-bottom));
-  display: flex; flex-direction: column; align-items: flex-end; gap: 2px;
+  display: flex; flex-direction: column; align-items: flex-end; gap: 8px;
 }
-.actionbtn { opacity: 0.9; font-size: 15px; padding: 10px 2px; }
+.actionbtn {
+  font-family: "IBM Plex Mono", monospace; font-size: 14px;
+  color: inherit; background: none; border: none; cursor: pointer;
+  padding: 8px 2px; opacity: 0.92;
+}
+#sailBtn { border-bottom: 1px solid currentColor; }
+#sailBtn[hidden] { display: none; }
+#jumpBtn { display: none; }
+body.touch #jumpBtn {
+  display: block; width: 64px; height: 64px; border-radius: 50%;
+  border: 1px solid currentColor; padding: 0;
+}
 @media (max-width: 640px) {
   #title { font-size: 19px; }
-  #hint { display: none; }
-  #caption { bottom: calc(150px + env(safe-area-inset-bottom)); max-width: 70vw; }
-  #tools { bottom: calc(112px + env(safe-area-inset-bottom)); gap: 18px; }
+  #hint { font-size: 11px; max-width: 58vw; }
+  #caption { bottom: calc(168px + env(safe-area-inset-bottom)); max-width: 70vw; }
+  #tools { bottom: calc(112px + env(safe-area-inset-bottom)); gap: 22px; }
   #stick { bottom: calc(16px + env(safe-area-inset-bottom)); }
   #actions { bottom: calc(10px + env(safe-area-inset-bottom)); }
+  #howText { max-width: 210px; }
+  #sitelinks { max-width: 210px; }
 }

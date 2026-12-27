@@ -22,30 +22,31 @@ way.
 
 ## Controls
 
+The screen shows what you need to play. Everything else is in
+the Menu, top right. The sun cycles on its own over five
+minutes. There are no Day and Night buttons.
+
 - WASD or arrow keys to walk. A and D move left and right. There
-  is no run key. One walk speed.
+  is no run key. One walk speed, eased in and out.
 - Drag to look around, scroll to zoom. Space to jump.
+- 1, 2, 3 use a tool straight away: Plant, Raise, Rain. Hold 1
+  to keep planting, hold 2 to keep raising, a tap of 2 leaves a
+  small mound. 3 toggles rain off early. Plant and Raise do not
+  work from the boat. Rain does.
 - Wade into deep enough water and you are in the boat, straight
   away. Same keys steer. The boat drifts and turns slower than
   walking. Sail into the shallows to step off. The boat stays
   moored where you left it. Walk back into deep water near it to
   get back in. There is a dock near where you start, with the boat
-  tied up.
-- 1, 2, 3 pick a tool: Plant, Raise, Rain. E uses it. Hold E with
-  Raise selected to grow a hill under your feet. Plant and Raise
-  do not work from the boat. Rain does.
-- On a phone: left stick to walk and steer, Jump and Use buttons
-  on the right, tap a tool name to pick it.
-- New planet, top right, rolls a fresh world. The seed is shown
-  next to it. Same seed, same planet.
-- Day, Dusk and Night, top right, jump you round the planet to
-  that light. Walking there does the same thing slower.
-- Close up, top right, moves the camera in on the character.
-  Front, Side and Back pick the angle. Tap Close up again to
-  go back to the planet.
-- Sail, top right, puts you straight in the boat on deep water
-  near where you stand. It reads Step ashore while sailing and
-  puts you back on land. Wading in still works the same.
+  tied up. Sail only shows near the boat or while wading, and
+  reads Step ashore while sailing.
+- On a phone: left stick to walk and steer, round Jump button on
+  the right, tap or hold the tool icons. No Use button anywhere.
+  On a PC there is no stick and no Jump button, just keys.
+- Menu, top right: New planet, Sound, Postcard (a PNG of the
+  scene with no UI), How to play, and links to the other
+  projects on the site root. The seed is shown above it. Same
+  seed, same planet.
 
 Houses and fences block you. You slide along them. Trees do not
 block you. That is on purpose.
@@ -81,10 +82,19 @@ There is a message bottle drifting near it.
   frames with mullions, door frames, stone foundations and
   chimney pots. Fences have rails and capped posts, lamps
   have cages and night halos, trees a second crown.
+- Declutter and movement pass (27 Dec 2026): Day, Dusk, Night,
+  Close up, Front, Side and Back buttons removed. Sun cycles
+  itself over 300 seconds. One Menu holds New planet, Sound,
+  Postcard and How to play. Sail is contextual. Tools act on
+  press, hold to repeat, Rain toggles. Fixed 120Hz physics,
+  eased walking with turn lean, clamped spring camera, eased
+  boat thrust. The boat now slides to a stop on the rock islet
+  instead of sailing through it, and Step ashore near the
+  islet lands on the rocks.
 - Village of three houses with paths, fences and lamps. Trees,
   bushes, rocks, flowers and grass, mostly instanced.
 - Character with walk, jump, idle look-around, blink and
-  sit-down, plus a Close up camera to inspect the model.
+  sit-down.
 - Boat with instant boarding, sailing, mooring and a dock.
 - Tools: Plant, Raise, Rain. Five stones to collect.
 - House and fence collision with sliding. Quiet sound after your
@@ -105,8 +115,6 @@ There is a message bottle drifting near it.
 ## Known limits
 
 - Raised hills are capped, and there is no dig tool yet.
-- The boat can sail through the rock islet. It is small and the
-  stone is the point. Collision for the boat is not done yet.
 - Sound is a few quiet WebAudio blips. It starts after your first
   tap or key press, never on load.
 - No seed in the URL yet, and changes are not saved. Both are on

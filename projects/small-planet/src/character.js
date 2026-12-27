@@ -15,6 +15,8 @@ import { readInput, desiredDir, transportDesired, clearDesiredLock } from './inp
 import { blip } from './audio.js';
 import { applyCollision } from './collision.js';
 import { sailStep } from './boat.js';
+import { stepWalkVelocity, easeAmount, HEADING_RATE, MOVE_AMT_RATE,
+  TURN_LEAN_MAX } from './movement.js';
 
 // The character is a direction (where on the sphere) plus a heading
 // (a tangent vector). Position is derived, never stored, so gravity
@@ -24,6 +26,7 @@ export const char = {
   heading: new THREE.Vector3(0, 0, -1),
   jumpH: 0, jumpV: 0, grounded: true,
   walkPhase: 0, squash: 0, idleTime: 0, hatLag: 0,
+  vel: new THREE.Vector3(), moveAmt: 0, turnSm: 0,
   group: null, body: null, torso: null, head: null, hat: null,
   armL: null, armR: null, elbowL: null, elbowR: null,
   legL: null, legR: null, kneeL: null, kneeR: null,
@@ -335,6 +338,7 @@ export function resetCharacter(buildDock, seatPlaced) {
     .addScaledVector(char.dir, char.dir.z).normalize();
   if (char.heading.lengthSq() < 0.1) char.heading.set(1, 0, 0);
   char.jumpH = 0; char.jumpV = 0; char.grounded = true;
+  char.vel.set(0, 0, 0); char.moveAmt = 0; char.turnSm = 0;
 
   if (S.flag) { S.world.remove(S.flag); S.placed = S.placed.filter(p => p !== S.flag); }
   S.flag = new THREE.Group();
@@ -358,32 +362,71 @@ export function resetCharacter(buildDock, seatPlaced) {
 
 export function moveCharacter(dt) {
   const { ix, iz, len } = readInput();
-  if (len < 0.08) {
+  if (S.sailing) {
+    char.vel.set(0, 0, 0);
+    char.moveAmt = easeAmount(char.moveAmt, 0, MOVE_AMT_RATE, dt);
+    if (len < 0.08) {
+      clearDesiredLock();
+      char.idleTime += dt;
+      return sailStep(dt, null, 0);
+    }
+    char.idleTime = 0;
+    const nix = ix / Math.max(1, len), niz = iz / Math.max(1, len);
+    const desired = desiredDir(nix, niz, char.dir);
+    return sailStep(dt, desired, Math.min(1, len));
+  }
+
+  // Tangent velocity eased toward the input target. One walk
+  // speed, no run modifier, but starting and stopping take a
+  // moment instead of snapping. No input still moves while the
+  // velocity eases out.
+  let target = new THREE.Vector3();
+  let desired = null;
+  if (len >= 0.08) {
+    char.idleTime = 0;
+    const nix = ix / Math.max(1, len), niz = iz / Math.max(1, len);
+    desired = desiredDir(nix, niz, char.dir);
+    target = desired.clone()
+      .multiplyScalar(WALK_SPEED * Math.min(1, len));
+  } else {
     clearDesiredLock();
+  }
+  // Keep velocity tangent where the character stands now.
+  char.vel.addScaledVector(char.dir, -char.vel.dot(char.dir));
+  stepWalkVelocity(char.vel, target, dt);
+  const speed = char.vel.length();
+  char.moveAmt = easeAmount(char.moveAmt,
+    Math.min(1, speed / WALK_SPEED), MOVE_AMT_RATE, dt);
+  if (speed < 0.02) {
+    char.vel.set(0, 0, 0);
+    char.turnSm = easeAmount(char.turnSm, 0, MOVE_AMT_RATE, dt);
     char.idleTime += dt;
-    if (S.sailing) return sailStep(dt, null, 0);
     return false;
   }
-  char.idleTime = 0;
-  const nix = ix / Math.max(1, len), niz = iz / Math.max(1, len);
-  const desired = desiredDir(nix, niz, char.dir);
-  if (S.sailing) return sailStep(dt, desired, Math.min(1, len));
-
-  // One walk speed. There is no run modifier.
-  const speed = WALK_SPEED * Math.min(1, len);
+  const travel = char.vel.clone().normalize();
   const angle = (speed * dt) / R;
-  const axis = char.dir.clone().cross(desired).normalize();
+  const axis = char.dir.clone().cross(travel).normalize();
   const q = new THREE.Quaternion().setFromAxisAngle(axis, angle);
   char.dir.applyQuaternion(q).normalize();
   char.heading.applyQuaternion(q);
+  char.vel.applyQuaternion(q);
   transportDesired(q);
   char.heading.addScaledVector(char.dir, -char.heading.dot(char.dir)).normalize();
-  const target = desired.clone()
-    .addScaledVector(char.dir, -desired.dot(char.dir)).normalize();
-  char.heading.lerp(target, 1 - Math.exp(-dt * 10)).normalize();
+  char.vel.addScaledVector(char.dir, -char.vel.dot(char.dir));
+  const face = (desired || travel).clone()
+    .addScaledVector(char.dir, -(desired || travel).dot(char.dir)).normalize();
+  // Lean into the turn: signed angle from heading to face,
+  // smoothed and clamped, read by placeCharacter as body roll.
+  const signed = Math.atan2(
+    char.heading.clone().cross(face).dot(char.dir),
+    char.heading.dot(face));
+  const leanTarget = Math.max(-TURN_LEAN_MAX,
+    Math.min(TURN_LEAN_MAX, signed * 0.35));
+  char.turnSm = easeAmount(char.turnSm, leanTarget, MOVE_AMT_RATE, dt);
+  char.heading.lerp(face, 1 - Math.exp(-dt * HEADING_RATE)).normalize();
   applyCollision();
   char.walkPhase += dt * speed * 3.4;
-  return true;
+  return speed > 0.12;
 }
 
 export function updateJump(dt) {
@@ -393,6 +436,7 @@ export function updateJump(dt) {
   char.jumpH += char.jumpV * dt;
   if (char.jumpH <= 0) {
     char.jumpH = 0; char.jumpV = 0; char.grounded = true;
+  char.vel.set(0, 0, 0); char.moveAmt = 0; char.turnSm = 0;
     char.squash = 1;
     blip(180, 0.08, 0.03);
   }
@@ -522,9 +566,9 @@ export function placeCharacter(dt, moving) {
   const m = new THREE.Matrix4().makeBasis(x, y, z);
   char.group.quaternion.setFromRotationMatrix(m);
 
-  const sitting = !S.sailing && !moving && char.idleTime > 9;
+  const sitting = !S.sailing && !moving && char.moveAmt < 0.08 && char.idleTime > 9;
   const target = poseTargets({
-    moving, sailing: S.sailing, sitting, grounded: char.grounded
+    moving: moving || char.moveAmt > 0.08, sailing: S.sailing, sitting, grounded: char.grounded
   });
   blendPose(char.pose, target, Math.max(dt, 0.0001));
   const t = performance.now() * 0.001;
@@ -538,6 +582,7 @@ export function placeCharacter(dt, moving) {
     Math.min(1.12, 1 / Math.sqrt(sq)), sq * stretch, 1 / Math.sqrt(sq));
   char.body.rotation.x = a.lean;
   char.body.rotation.y = a.twist;
+  char.body.rotation.z = char.turnSm;
   // Breathing lifts the torso a touch, idle and seated.
   char.torso.position.y = 0.45 + a.breathe * 0.012;
   char.torso.scale.setScalar(1 + a.breathe * 0.012);

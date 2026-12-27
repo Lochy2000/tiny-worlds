@@ -8,6 +8,9 @@ import { mulberry32 } from './noise.js';
 import { skyState, terrainColour, CLOUD_COUNT, FOG_DENSITY } from './atmosphere.js';
 import { boat } from './boat.js';
 import { char } from './character.js';
+import { stepCameraSpring, isFiniteVec, CAM_DIST_MIN, CAM_DIST_MAX,
+  CAM_FROM_MIN, CAM_FROM_MAX, CAM_PITCH_MIN, CAM_PITCH_MAX }
+  from './movement.js';
 
 // Terrain height is a pure function of direction. The mesh, the
 // character and every tree all call this, so they cannot disagree.
@@ -423,56 +426,66 @@ export function initSky() {
 
 
 const camUp = new THREE.Vector3(0, 1, 0);
-export function updateCamera(dt, time) {
-  if (S.closeUp && S.interacted) {
-    // Inspection camera: sit off the character along the named
-    // side, close enough to read face, pack and boots.
-    const up = char.dir;
-    const groundR = R + Math.max(heightAt(char.dir), SEA);
-    const seatLift = S.sailing ? 0.3 : 0;
-    const target = up.clone()
-      .multiplyScalar(groundR + char.jumpH + seatLift + 0.72);
-    const side = new THREE.Vector3().crossVectors(up, char.heading)
-      .normalize();
-    const along = S.closeView === 'back' ? char.heading.clone().negate()
-      : S.closeView === 'side' ? side
-      : char.heading.clone();
-    const desired = target.clone()
-      .addScaledVector(along, 2.7)
-      .addScaledVector(up, 0.42);
-    if (desired.length() < R + 1.2) desired.setLength(R + 1.2);
-    S.camera.position.lerp(desired, 1 - Math.exp(-dt * 7));
-    camUp.lerp(up, 1 - Math.exp(-dt * 7)).normalize();
-    S.camera.up.copy(camUp);
-    S.camera.lookAt(target);
-    return;
-  }
-  if (!S.interacted) {
-    // Idle: slow orbit showing the whole planet. Stops for good
-    // on first input, then the follow S.camera takes over.
-    S.idleAngle += dt * 0.07;
-    const dist = window.innerWidth < 640 ? 34 : 27;
-    S.camera.position.set(
-      Math.sin(S.idleAngle) * dist * 0.82,
-      9 + Math.sin(time * 0.0002) * 1.5,
-      Math.cos(S.idleAngle) * dist * 0.82);
-    camUp.lerp(UP_Y, 1 - Math.exp(-dt * 3)).normalize();
-    S.camera.up.copy(camUp);
-    S.camera.lookAt(0, 0, 0);
-    return;
-  }
+const camPos = new THREE.Vector3();
+const camVel = new THREE.Vector3();
+let camReady = false;
+
+function cameraTarget() {
+  const groundR = R + Math.max(heightAt(char.dir), SEA);
+  return char.dir.clone().multiplyScalar(groundR + 0.7);
+}
+function cameraDesired() {
   const up = char.dir;
+  S.camPitch = THREE.MathUtils.clamp(S.camPitch,
+    CAM_PITCH_MIN, CAM_PITCH_MAX);
+  S.camDist = THREE.MathUtils.clamp(S.camDist,
+    CAM_DIST_MIN, CAM_DIST_MAX);
   const back = char.heading.clone().negate()
     .applyAxisAngle(up, S.camYaw);
   const offset = back.multiplyScalar(Math.cos(S.camPitch))
     .addScaledVector(up, Math.sin(S.camPitch));
-  const groundR = R + Math.max(heightAt(char.dir), SEA);
-  const target = up.clone().multiplyScalar(groundR + 0.7);
-  const desired = target.clone().addScaledVector(offset, S.camDist);
-  // Never let the S.camera sink into the planet.
+  const desired = cameraTarget().addScaledVector(offset, S.camDist);
+  // Never let the camera sink into the planet.
   if (desired.length() < R + 1.6) desired.setLength(R + 1.6);
-  S.camera.position.lerp(desired, 1 - Math.exp(-dt * 6));
-  camUp.lerp(up, 1 - Math.exp(-dt * 5)).normalize();
+  return desired;
+}
+// Frame the character at spawn with zero spring velocity, so
+// the first seconds do not swing in from somewhere else.
+export function snapCamera() {
+  camPos.copy(cameraDesired());
+  camVel.set(0, 0, 0);
+  camUp.copy(char.dir);
+  camReady = true;
+  if (S.camera) {
+    S.camera.position.copy(camPos);
+    S.camera.up.copy(camUp);
+    S.camera.lookAt(cameraTarget());
+  }
+}
+export function updateCamera(dt, time) {
+  const target = cameraTarget();
+  const desired = cameraDesired();
+  if (!camReady || !isFiniteVec(camPos) || !isFiniteVec(camVel) ||
+      !isFiniteVec(desired) || !Number.isFinite(dt)) {
+    snapCamera();
+    return;
+  }
+  stepCameraSpring(camPos, camVel, desired, dt);
+  // Hard bounds whatever the spring does: distance from the
+  // target and height above the planet centre.
+  const fromTarget = camPos.clone().sub(target);
+  const dist = fromTarget.length();
+  if (!Number.isFinite(dist) || dist < 0.0001) { snapCamera(); return; }
+  if (dist > CAM_FROM_MAX) {
+    camPos.copy(target).addScaledVector(fromTarget, CAM_FROM_MAX / dist);
+  } else if (dist < CAM_FROM_MIN) {
+    camPos.copy(target).addScaledVector(fromTarget, CAM_FROM_MIN / dist);
+  }
+  if (camPos.length() < R + 1.6) camPos.setLength(R + 1.6);
+  if (!isFiniteVec(camPos)) { snapCamera(); return; }
+  S.camera.position.copy(camPos);
+  camUp.lerp(char.dir, 1 - Math.exp(-dt * 5)).normalize();
+  if (!isFiniteVec(camUp) || camUp.lengthSq() < 0.5) camUp.copy(char.dir);
   S.camera.up.copy(camUp);
   S.camera.lookAt(target);
 }
@@ -497,6 +510,23 @@ export function updateSky() {
     u.uUp.value.copy(char.dir);
     u.uDuskGlow.value = sky.duskGlow;
     S.skyDome.position.copy(S.camera.position);
+  }
+  // The sun cycles (main.js rotates SUN_DIR in place), so the
+  // lights and discs follow it round every frame. Shader
+  // uniforms already hold the SUN_DIR reference.
+  if (S.sun) S.sun.position.copy(SUN_DIR).multiplyScalar(40);
+  if (S.moon) S.moon.position.copy(SUN_DIR).multiplyScalar(-40);
+  if (S.fill) {
+    S.fill.position.copy(SUN_DIR).multiplyScalar(-30);
+    S.fill.position.y += 18;
+  }
+  if (sunDisc) {
+    sunDisc.position.copy(SUN_DIR).multiplyScalar(85);
+    sunDisc.lookAt(0, 0, 0);
+  }
+  if (moonDisc) {
+    moonDisc.position.copy(SUN_DIR).multiplyScalar(-85);
+    moonDisc.lookAt(0, 0, 0);
   }
   if (S.scene.fog) S.scene.fog.color.copy(srgb(sky.fog));
   if (S.scene.background) S.scene.background.copy(srgb(sky.horizon));

@@ -48,8 +48,9 @@ Write down what is off, fix it, then tick.
 - [ ] Houses and fences block with sliding. Trees walk through.
 - [ ] Backpack and scarf look right walking, sitting and sailing.
 - [ ] Atmosphere stage 1 (26 Dec 2026): sky is a gradient, never
-      flat white. Day, Dusk and Night buttons land somewhere
-      sensible. Dusk glows toward the sun, night stays readable.
+      flat white. Dusk glows toward the sun, night stays readable.
+      Day, Dusk and Night buttons removed 27 Dec 2026, the sun
+      cycles itself instead.
 - [ ] Clouds are puffy with shaded undersides and do not fill
       the frame edge at spawn. Blob shadows drift with them.
 - [ ] Soft shadows ground the character, trees and houses.
@@ -58,9 +59,9 @@ Write down what is off, fix it, then tick.
 - [ ] Repo copy has had no browser render check. The preview
       was screenshot-checked and approved 26 Dec 2026, so the
       live page wants eyes on it against that memory.
-- [ ] Character stage 2 (26 Dec 2026): Close up front, side
-      and back read well on phone. Face, hat, backpack straps,
-      bedroll and scarf tail clear of the pack.
+- [ ] Character stage 2 (26 Dec 2026): face, hat, backpack
+      straps, bedroll and scarf tail clear of the pack. Close up
+      buttons removed 27 Dec 2026, drag and pinch do that job.
 - [ ] Walk cycle mid-stride, idle sit after 9 seconds, jump
       pose and seated sailing pose with hand on the tiller.
       These could not be captured in the preview probe.
@@ -74,8 +75,21 @@ Write down what is off, fix it, then tick.
       yaw while moored. Lantern halo at night.
 - [ ] Dock planks, posts, rope swags and the mooring line
       to the bow. Line hides when sailing.
-- [ ] Sail button boards on deep water, Step ashore lands
-      on land. Held-key steering A left, D right.
+- [x] Declutter (27 Dec 2026): Day, Dusk, Night, Close up,
+      Front, Side, Back, permanent Sail and Use removed. One
+      Menu, contextual Sail, hint fades. Preview approved.
+- [x] Tools act on press: 1, 2, 3 on PC, tap or hold on touch,
+      Rain toggles, no Use button. PC has no stick or Jump
+      button. Preview approved, desktop still wants a live look.
+- [x] Sun cycles itself over 300 seconds, far side still night.
+- [x] Movement pass: fixed 120Hz physics, eased walk and boat
+      thrust, clamped spring camera. Harness measured at 30, 60
+      and 120fps. Feel wants hands on the live page.
+- [x] Boat slides to a stop on the rock islet instead of
+      sailing through it. Step ashore near the islet lands on
+      the rocks.
+- [ ] Sail shows only near the boat or wading. Step ashore
+      lands on land. Held-key steering A left, D right.
 - [ ] House tile roofs, window frames, foundations and
       chimney pots. Fence rails, lamp cages and halos,
       second tree crowns.

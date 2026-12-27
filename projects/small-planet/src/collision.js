@@ -5,6 +5,14 @@ import { S } from './state.js';
 import { slerpDir } from './planet.js';
 import { char } from './character.js';
 
+// Remove the into-wall part of walk velocity so easing does not
+// keep pushing through a house or fence between steps.
+function stopInto(away) {
+  if (!char.vel) return;
+  const into = char.vel.dot(away);
+  if (into < 0) char.vel.addScaledVector(away, -into);
+}
+
 // Collision on a sphere: S.colliders are angular radii around a
 // direction. If the character is inside one, push the direction
 // out along the tangent away from the collider centre. The push
@@ -19,6 +27,7 @@ export function applyCollision() {
         .addScaledVector(c.dir, -char.dir.dot(c.dir)).normalize();
       char.dir.copy(c.dir.clone()
         .addScaledVector(away, Math.tan(c.radius)).normalize());
+      stopInto(away);
     }
   }
   for (const seg of S.fenceSegs) {
@@ -35,6 +44,7 @@ export function applyCollision() {
         .addScaledVector(closest, -char.dir.dot(closest)).normalize();
       char.dir.copy(closest.clone()
         .addScaledVector(away, Math.tan(radius)).normalize());
+      stopInto(away);
     }
   }
   char.heading.addScaledVector(char.dir, -char.heading.dot(char.dir)).normalize();

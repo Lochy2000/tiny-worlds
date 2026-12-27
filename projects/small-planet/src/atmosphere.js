@@ -6,9 +6,9 @@
 export const CLOUD_COUNT = 10;
 export const FOG_DENSITY = 0.0135;
 
-// Sun-facing values the Day, Dusk and Night buttons jump to.
-// sunFace is char.dir dot SUN_DIR: 1 is noon side, -1 is midnight.
-export const SKY_JUMPS = { day: 0.75, dusk: 0.02, night: -0.75 };
+// No Day, Dusk and Night buttons any more. The sun cycles on
+// its own over DAY_PERIOD seconds (movement.js) and skyState
+// reads sunFace, char.dir dot SUN_DIR, as it always did.
 
 function hex(rgb) {
   const n = parseInt(rgb.slice(1), 16);

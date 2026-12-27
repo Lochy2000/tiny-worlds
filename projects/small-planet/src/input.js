@@ -1,18 +1,38 @@
-// input.js: keyboard, touch stick, drag look and zoom.
-// Owns raw input state and the A/D sign convention. Does not move
-// anything itself; character.js reads the input each frame.
+// input.js: keyboard, touch stick, drag look and zoom, menu and
+// tool buttons. Owns raw input state and the A/D sign
+// convention. Does not move anything itself; character.js reads
+// the input each physics step. Tools act on press: 1, 2 and 3
+// on PC, tap or hold on touch. No selected tool, no Use button.
 import * as THREE from 'three';
 import { S } from './state.js';
-import { setTool, caption, updateCloseUpUI, updateSailUI } from './ui.js';
+import { caption, setHint, scheduleHintFade, PC_HINT, TOUCH_HINT,
+  updateSailUI, setSoundLabel } from './ui.js';
 import { ensureAudio } from './audio.js';
+import { CAM_DIST_MIN, CAM_DIST_MAX, CAM_PITCH_MIN, CAM_PITCH_MAX }
+  from './movement.js';
 
 export const keys = {};
 export const stickVec = { x: 0, y: 0 };
 
-// Callbacks wired by main.js: jump, useToolStart, useToolEnd, newPlanet.
+// Touch means a coarse primary pointer. A touchscreen PC driven
+// by mouse reports a fine pointer, so it gets WASD, 1/2/3 and
+// Space with no stick and no Jump button on screen.
+export function isTouchPointer() {
+  return typeof window !== 'undefined' &&
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(pointer: coarse)').matches;
+}
+
+// Callbacks wired by main.js: jump, toolPressStart, toolPressEnd,
+// toggleSail, newPlanet, toggleSound, postcard.
 let actions = {};
 export function initInput(canvas, acts) {
   actions = acts;
+  const touch = isTouchPointer();
+  if (touch) document.body.classList.add('touch');
+  setHint(touch ? TOUCH_HINT : PC_HINT);
+  scheduleHintFade();
+
 function markInteracted() {
   if (!S.interacted) {
     S.interacted = true;
@@ -21,66 +41,72 @@ function markInteracted() {
   ensureAudio();
 }
 
+const TOOL_KEYS = { Digit1: 'plant', Digit2: 'raise', Digit3: 'rain' };
 window.addEventListener('keydown', e => {
   keys[e.code] = true;
   markInteracted();
-  if (e.code === 'Digit1') setTool('plant');
-  if (e.code === 'Digit2') setTool('raise');
-  if (e.code === 'Digit3') setTool('rain');
+  if (TOOL_KEYS[e.code] && !e.repeat) {
+    actions.toolPressStart(TOOL_KEYS[e.code]);
+  }
   if (e.code === 'Space') { e.preventDefault(); actions.jump(); }
-  if (e.code === 'KeyE' && !e.repeat) actions.useToolStart();
 });
 window.addEventListener('keyup', e => {
   keys[e.code] = false;
-  if (e.code === 'KeyE') actions.useToolEnd();
+  if (TOOL_KEYS[e.code]) actions.toolPressEnd(TOOL_KEYS[e.code]);
 });
 
+// Tool buttons act on press, and Plant and Raise keep working
+// while held. Pointer events cover mouse and touch the same way.
 document.querySelectorAll('#tools button').forEach(b => {
-  b.addEventListener('click', () => { markInteracted(); setTool(b.dataset.tool); });
+  const name = b.dataset.tool;
+  b.addEventListener('pointerdown', e => {
+    e.preventDefault(); markInteracted(); actions.toolPressStart(name);
+  });
+  const end = () => actions.toolPressEnd(name);
+  b.addEventListener('pointerup', end);
+  b.addEventListener('pointerleave', end);
+  b.addEventListener('pointercancel', end);
+});
+
+// One Menu holds everything that is not play: new planet, sound,
+// postcard, how to play, and the project links in the shell.
+const menuBtn = document.getElementById('menuBtn');
+const menu = document.getElementById('menu');
+if (menuBtn && menu) menuBtn.addEventListener('click', () => {
+  markInteracted();
+  menu.hidden = !menu.hidden;
+  menuBtn.setAttribute('aria-expanded', menu.hidden ? 'false' : 'true');
+});
+const howBtn = document.getElementById('howBtn');
+const howText = document.getElementById('howText');
+if (howBtn && howText) howBtn.addEventListener('click', () => {
+  howText.hidden = !howText.hidden;
+  howBtn.setAttribute('aria-expanded', howText.hidden ? 'false' : 'true');
 });
 document.getElementById('newPlanet').addEventListener('click', () => {
   markInteracted();
+  if (menu) menu.hidden = true;
   actions.newPlanet();
 });
-document.querySelectorAll('#skyjump button').forEach(b => {
-  b.addEventListener('click', () => {
-    markInteracted();
-    if (actions.jumpToSky) actions.jumpToSky(b.dataset.sky);
-  });
-});
-// Close up: camera moves in on the character, Front, Side or
-// Back, so the model can be inspected. Same plain text style.
-const closeUpBtn = document.getElementById('closeUpBtn');
-if (closeUpBtn) closeUpBtn.addEventListener('click', () => {
+const soundBtn = document.getElementById('soundBtn');
+if (soundBtn) soundBtn.addEventListener('click', () => {
   markInteracted();
-  S.closeUp = !S.closeUp;
-  updateCloseUpUI();
+  if (actions.toggleSound) setSoundLabel(actions.toggleSound());
+});
+const postcardBtn = document.getElementById('postcardBtn');
+if (postcardBtn) postcardBtn.addEventListener('click', () => {
+  markInteracted();
+  if (actions.postcard) actions.postcard();
+});
 const sailBtn = document.getElementById('sailBtn');
 if (sailBtn) sailBtn.addEventListener('click', () => {
   markInteracted();
   if (actions.toggleSail) actions.toggleSail();
 });
-updateSailUI();
-  caption(S.closeUp ? 'Close up. Front, side or back.' : 'Back to the planet.');
-});
-document.querySelectorAll('#closeviews button').forEach(b => {
-  b.addEventListener('click', () => {
-    markInteracted();
-    S.closeUp = true;
-    S.closeView = b.dataset.view;
-    updateCloseUpUI();
-  });
-});
-updateCloseUpUI();
+updateSailUI(false);
 document.getElementById('jumpBtn').addEventListener('pointerdown', e => {
   e.preventDefault(); markInteracted(); actions.jump();
 });
-const useBtn = document.getElementById('useBtn');
-useBtn.addEventListener('pointerdown', e => {
-  e.preventDefault(); markInteracted(); actions.useToolStart();
-});
-useBtn.addEventListener('pointerup', actions.useToolEnd);
-useBtn.addEventListener('pointerleave', actions.useToolEnd);
 
 // Drag to look. Pointer capture on the canvas only, so UI buttons
 // and the joystick keep their own events.
@@ -93,17 +119,19 @@ canvas.addEventListener('pointerdown', e => {
 canvas.addEventListener('pointermove', e => {
   if (!dragging) return;
   S.camYaw -= (e.clientX - lastX) * 0.005;
-  S.camPitch = THREE.MathUtils.clamp(S.camPitch + (e.clientY - lastY) * 0.004, 0.18, 1.25);
+  S.camPitch = THREE.MathUtils.clamp(
+    S.camPitch + (e.clientY - lastY) * 0.004,
+    CAM_PITCH_MIN, CAM_PITCH_MAX);
   lastX = e.clientX; lastY = e.clientY;
 });
 canvas.addEventListener('pointerup', () => { dragging = false; });
 canvas.addEventListener('wheel', e => {
   e.preventDefault();
-  S.camDist = THREE.MathUtils.clamp(S.camDist + e.deltaY * 0.01, 4.5, 13);
+  S.camDist = THREE.MathUtils.clamp(
+    S.camDist + e.deltaY * 0.01, CAM_DIST_MIN, CAM_DIST_MAX);
 }, { passive: false });
 
 // Touch joystick. Shown only on touch devices via the body class.
-if ('ontouchstart' in window) document.body.classList.add('touch');
 const stick = document.getElementById('stick');
 const knob = document.getElementById('stickKnob');
 let stickId = null;

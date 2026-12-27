@@ -9,22 +9,25 @@ register('./three-loader.mjs', import.meta.url);
 
 // DOM stubs: ui.js reads elements at import time.
 const el = () => ({
-  textContent: '',
+  textContent: '', hidden: false,
   classList: { toggle() {}, add() {}, remove() {} },
-  addEventListener() {}
+  addEventListener() {}, setAttribute() {}
 });
 globalThis.document = {
   getElementById: () => el(),
+  querySelector: () => el(),
   querySelectorAll: () => [],
   body: { classList: { toggle() {}, add() {}, remove() {} } }
 };
 globalThis.window = { innerWidth: 1200, innerHeight: 800, addEventListener() {} };
 
-const { skyState, terrainColour, varyColour, CLOUD_COUNT, SKY_JUMPS } =
+const { skyState, terrainColour, varyColour, CLOUD_COUNT } =
   await import('../src/atmosphere.js');
 const THREE = await import('./three-stub.mjs');
 const { S } = await import('../src/state.js');
-const { R, SUN_DIR, BOARD_H, STONE_COUNT } = await import('../src/config.js');
+const { R, SUN_DIR, SUN_BASE, BOARD_H, STONE_COUNT } =
+  await import('../src/config.js');
+const movement = await import('../src/movement.js');
 const { makeNoise, mulberry32 } = await import('../src/noise.js');
 const planet = await import('../src/planet.js');
 const charMod = await import('../src/character.js');
@@ -72,8 +75,20 @@ function check(name, ok, detail = '') {
   check('fog matches horizon family at all three lights',
     [day, dusk, night].every(s =>
       Math.abs(s.fog[0] - s.horizon[0]) < 0.25));
-  check('sky jump targets ordered', SKY_JUMPS.day > SKY_JUMPS.dusk &&
-    SKY_JUMPS.dusk > SKY_JUMPS.night);
+  // Sun cycle: 300s, sunFace at the start point 1, 0, -1, 0, 1.
+  const axis = movement.sunAxisFor(SUN_BASE);
+  const out = new THREE.Vector3();
+  const faces = [0, 75, 150, 225, 300].map(t =>
+    movement.sunDirAt(t, SUN_BASE, axis, out).dot(SUN_BASE));
+  check('sun cycles itself over 300s', movement.DAY_PERIOD === 300 &&
+    Math.abs(faces[0] - 1) < 1e-6 && Math.abs(faces[1]) < 1e-6 &&
+    Math.abs(faces[2] + 1) < 1e-6 && Math.abs(faces[3]) < 1e-6 &&
+    Math.abs(faces[4] - 1) < 1e-6,
+    faces.map(f => f.toFixed(2)).join(' '));
+  const mutated = SUN_BASE.clone();
+  movement.updateSunCycle(150, mutated, SUN_BASE, axis);
+  check('sun cycle mutates SUN_DIR in place for uniforms',
+    mutated.dot(SUN_BASE) < -0.999);
   check('cloud count sane', CLOUD_COUNT >= 8 && CLOUD_COUNT <= 14,
     `${CLOUD_COUNT} clouds`);
 
@@ -144,6 +159,8 @@ function setChar(dir, heading) {
     .addScaledVector(dir, -heading.dot(dir)).normalize();
   char.jumpH = 0; char.jumpV = 0; char.grounded = true;
   char.idleTime = 0;
+  char.vel.set(0, 0, 0); char.moveAmt = 0; char.turnSm = 0;
+  S.suppressBoard = false; S.plantHeld = false; S.raiseHeld = false;
   input.clearDesiredLock();
   for (const k of Object.keys(input.keys)) delete input.keys[k];
   input.stickVec.x = 0; input.stickVec.y = 0;
@@ -239,10 +256,18 @@ function setChar(dir, heading) {
   // Tools: plant on land adds an object; raise grows a bump.
   const land = findDir(h => h > 0.3 && h < 0.55);
   setChar(land, new THREE.Vector3(0, 0, -1));
-  S.tool = 'plant';
   const beforeCount = S.placed.length;
-  tools.plant();
-  check('plant adds a placed object', S.placed.length === beforeCount + 1);
+  tools.toolPressStart('plant');
+  tools.toolPressEnd('plant');
+  check('plant press applies immediately',
+    S.placed.length === beforeCount + 1);
+  // Holding Plant repeats every 450ms on the physics step.
+  tools.toolPressStart('plant');
+  for (let i = 0; i < 120; i++) tools.updateToolHold(1 / 120);
+  tools.toolPressEnd('plant');
+  check('hold plant keeps planting',
+    S.placed.length >= beforeCount + 3,
+    `${S.placed.length - beforeCount} planted in about 1s of hold`);
   S.terrain = {
     geometry: {
       attributes: {
@@ -255,14 +280,31 @@ function setChar(dir, heading) {
   S.terrainBase = new Float32Array([
     land.x, land.y, land.z, land.x, land.y, land.z, land.x, land.y, land.z
   ]);
-  S.tool = 'raise';
-  tools.useToolStart();
-  for (let i = 0; i < 60; i++) tools.updateRaise(1 / 60);
-  tools.useToolEnd();
-  check('raise grows a capped bump',
+  tools.toolPressStart('raise');
+  check('raise tap leaves a small mound straight away',
+    S.bumps.length === 1 && S.bumps[0].amp > 0.03,
+    `amp ${S.bumps[0] && S.bumps[0].amp.toFixed(3)}`);
+  for (let i = 0; i < 120; i++) tools.updateRaise(1 / 120);
+  tools.toolPressEnd('raise');
+  check('raise hold grows a capped bump',
     S.bumps.length === 1 && S.bumps[0].amp > 0.3 && S.bumps[0].amp <= 1.1,
     `amp ${S.bumps[0] && S.bumps[0].amp.toFixed(2)}`);
   S.bumps = [];
+  // Rain toggles, and Plant and Raise refuse from the boat.
+  tools.toolPressStart('rain');
+  check('rain press starts rain', !!S.rainCloud);
+  tools.toolPressStart('rain');
+  check('rain press again stops it early', !S.rainCloud);
+  S.sailing = true;
+  const placedBefore = S.placed.length;
+  check('plant and raise refuse from the boat',
+    tools.applyTool('plant') === false &&
+    tools.applyTool('raise') === false &&
+    S.placed.length === placedBefore && S.bumps.length === 0);
+  check('rain still works from the boat',
+    tools.applyTool('rain') === true && !!S.rainCloud);
+  tools.finishRain(true);
+  S.sailing = false;
   check('five stones configured', STONE_COUNT === 5);
   check('sun direction is a unit vector',
     Math.abs(SUN_DIR.length() - 1) < 1e-6);
@@ -389,22 +431,35 @@ function setChar(dir, heading) {
     char.pose.walk > 0.95 &&
     Math.sign(char.legL.rotation.x) !== Math.sign(char.legR.rotation.x));
 
-  // Close up controls in both shells, Day Dusk Night kept,
-  // build marker updated.
+  // Declutter: no view buttons, no Use, one Menu, marker in
+  // both shells.
   const rootHtml = readFileSync(new URL('../../../index.html', import.meta.url), 'utf8');
   const projHtml = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
   const planetSrc2 = readFileSync(new URL('../src/planet.js', import.meta.url), 'utf8');
-  check('close up front side back in both shells',
+  const removed = ['closeUpBtn', 'data-view=', 'data-sky=', 'useBtn',
+    '>Use<', '>Day<', '>Dusk<', '>Night<', 'Close up'];
+  check('removed buttons absent from both shells',
     [rootHtml, projHtml].every(h =>
-      h.includes('id="closeUpBtn"') && h.includes('data-view="front"') &&
-      h.includes('data-view="side"') && h.includes('data-view="back"') &&
-      h.includes('data-sky="dusk"')));
-  check('build marker is boat stage in both shells',
+      removed.every(r => !h.includes(r))));
+  check('menu, tools and contextual sail in both shells',
     [rootHtml, projHtml].every(h =>
-      h.includes('small-planet-boat-2026-12-26')));
-  check('camera up vector defined, close up branch present',
-    planetSrc2.includes('const camUp') &&
-    planetSrc2.includes('S.closeUp'));
+      h.includes('id="menuBtn"') && h.includes('id="newPlanet"') &&
+      h.includes('id="soundBtn"') && h.includes('id="postcardBtn"') &&
+      h.includes('id="howBtn"') && h.includes('data-tool="plant"') &&
+      h.includes('data-tool="raise"') && h.includes('data-tool="rain"') &&
+      h.includes('id="sailBtn"') && h.includes('hidden>Sail') &&
+      h.includes('id="jumpBtn"')));
+  check('build marker visible in hint and menu, both shells',
+    [rootHtml, projHtml].every(h =>
+      (h.match(/small-planet-declutter-2026-12-27/g) || []).length >= 3));
+  check('root shell keeps project links in the menu',
+    rootHtml.includes('projects/parcel-island/') &&
+    rootHtml.includes('projects/collapse-village/') &&
+    rootHtml.indexOf('id="menu"') < rootHtml.indexOf('id="sitelinks"'));
+  check('camera spring and snap in planet source, no close up',
+    planetSrc2.includes('stepCameraSpring') &&
+    planetSrc2.includes('snapCamera') &&
+    !planetSrc2.includes('closeUp'));
 }
 
 /* ---------- boat and props redesign stage 3 ---------- */
@@ -443,7 +498,7 @@ function setChar(dir, heading) {
     Math.sign(heelR) === -Math.sign(heelL) && heelR !== 0,
     `right ${heelR.toFixed(3)}, left ${heelL.toFixed(3)}`);
   check('heel clamped', Math.abs(
-    boatMod.heelFor(new THREE.Vector3(50, 0, 0), fwd, up)) <= 0.20);
+    boatMod.heelFor(new THREE.Vector3(50, 0, 0), fwd, up)) <= 0.18);
 
   // Dock and mooring from a coastal spawn.
   const coast = findDir(h => h > 0.05 && h < 0.35);
@@ -493,8 +548,10 @@ function setChar(dir, heading) {
   char.dir.copy(deepAgain);
   S.sailing = true;
   boatMod.toggleSail();
-  check('Step ashore lands on land',
-    S.sailing === false && planet.heightAt(char.dir) > 0.15,
+  check('Step ashore lands on gentle land in the ring search',
+    S.sailing === false && planet.heightAt(char.dir) >= 0.06 &&
+    planet.heightAt(char.dir) <= 0.75 &&
+    planet.slopeAt(char.dir) <= 0.65,
     `shore height ${planet.heightAt(char.dir).toFixed(2)}`);
 
   // Props: house detail, tree second crown, source checks for
@@ -525,10 +582,179 @@ function setChar(dir, heading) {
     new URL('../../../index.html', import.meta.url), 'utf8');
   const projHtml3 = readFileSync(
     new URL('../index.html', import.meta.url), 'utf8');
-  check('Sail button in both shells beside Close up',
+  check('contextual Sail button in both shells, starts hidden',
     [rootHtml3, projHtml3].every(h =>
-      h.includes('id="sailBtn"') && h.includes('id="closeUpBtn"') &&
-      h.includes('data-sky="night"')));
+      h.includes('id="sailBtn"') && h.includes('hidden>Sail')));
+}
+
+
+/* ---------- declutter movement pass ---------- */
+{
+  // Fixed-step accumulator: clamps, caps, NaN guard.
+  const a1 = movement.advanceAccumulator(0, 1 / 60);
+  const a2 = movement.advanceAccumulator(0, 5);
+  const a3 = movement.advanceAccumulator(0, NaN);
+  const a4 = movement.advanceAccumulator(0, -1);
+  check('physics step is 1/120, capped at 12 a frame',
+    movement.PHYS_STEP === 1 / 120 && a1.steps === 2 &&
+    a2.steps === 12 && a3.steps === 0 && a4.steps === 0);
+
+  // Walk easing: 95 percent speed about 0.43s, stop under 0.25
+  // about 0.28s, same at any step rate.
+  for (const rate of [30, 60, 120]) {
+    const vel = new THREE.Vector3();
+    const target = new THREE.Vector3(3, 0, 0);
+    let t95 = 0;
+    for (let i = 0; i < rate * 2 && vel.length() < 2.85; i++) {
+      movement.stepWalkVelocity(vel, target, 1 / rate);
+      t95 += 1 / rate;
+    }
+    let tStop = 0;
+    const zero = new THREE.Vector3();
+    for (let i = 0; i < rate * 2 && vel.length() >= 0.25; i++) {
+      movement.stepWalkVelocity(vel, zero, 1 / rate);
+      tStop += 1 / rate;
+    }
+    check(`walk ease timing at ${rate}fps`,
+      Math.abs(t95 - 0.43) < 0.05 && Math.abs(tStop - 0.28) < 0.05,
+      `95% in ${t95.toFixed(2)}s, stop in ${tStop.toFixed(2)}s`);
+  }
+
+  // Camera spring: bounded, settles, same at 30/60/120fps. The
+  // desired point moves like a walking character target offset.
+  for (const rate of [30, 60, 120]) {
+    const pos = new THREE.Vector3(0, 11, 8);
+    const vel = new THREE.Vector3();
+    let maxDist = 0, finite = true;
+    for (let i = 0; i < rate * 15; i++) {
+      const t = i / rate;
+      const target = new THREE.Vector3(
+        Math.sin(t * 0.3) * 3, 10.7, Math.cos(t * 0.3) * 3);
+      const desired = target.clone().add(new THREE.Vector3(0, 3.5, 6.5));
+      movement.stepCameraSpring(pos, vel, desired, 1 / rate);
+      maxDist = Math.max(maxDist, pos.distanceTo(target));
+      if (!movement.isFiniteVec(pos) || !movement.isFiniteVec(vel)) {
+        finite = false;
+      }
+    }
+    check(`camera spring bounded at ${rate}fps`,
+      finite && maxDist < 14.5, `max dist ${maxDist.toFixed(2)}`);
+  }
+  check('camera spring constants are the preview values',
+    movement.CAMERA_K === 38 &&
+    Math.abs(movement.CAMERA_C - 12.33) < 0.01 &&
+    movement.CAM_DIST_MIN === 2.6 && movement.CAM_DIST_MAX === 13 &&
+    movement.CAM_FROM_MIN === 2.0 && movement.CAM_FROM_MAX === 14.5 &&
+    movement.CAM_PITCH_MIN === 0.06 && movement.CAM_PITCH_MAX === 1.25);
+
+  // Islet collision: head-on stops at 0.090 rad, grazing slides,
+  // houses do not block the boat.
+  const isletDir = findDir(h => h < -0.55);
+  const tangent = planet.randomTangent(isletDir);
+  const mkBoat = (offset, velDir, speed) => ({
+    dir: isletDir.clone().addScaledVector(tangent, offset).normalize(),
+    heading: velDir.clone(),
+    vel: velDir.clone().multiplyScalar(speed)
+  });
+  const colliders = [
+    { dir: isletDir.clone(), radius: 0.055, kind: 'islet' },
+    { dir: isletDir.clone(), radius: 0.068, kind: 'house' }
+  ];
+  const headOn = mkBoat(0.12, tangent.clone().negate(), 3);
+  let minAngle = 9;
+  for (let i = 0; i < 240; i++) {
+    const travel = headOn.vel.clone().normalize();
+    if (headOn.vel.length() > 0.001) {
+      const axis = headOn.dir.clone().cross(travel).normalize();
+      const q = new THREE.Quaternion().setFromAxisAngle(
+        axis, headOn.vel.length() / 120 / R);
+      headOn.dir.applyQuaternion(q).normalize();
+      headOn.vel.applyQuaternion(q);
+    }
+    movement.applyBoatCollision(headOn, colliders);
+    minAngle = Math.min(minAngle, headOn.dir.angleTo(isletDir));
+  }
+  check('boat stops on the islet, never through it',
+    Math.abs(minAngle - 0.090) < 0.002 && headOn.vel.length() < 0.05,
+    `min angle ${minAngle.toFixed(3)}, final speed ${headOn.vel.length().toFixed(2)}`);
+  const side = isletDir.clone().cross(tangent).normalize();
+  const graze = mkBoat(0.0, tangent.clone(), 3);
+  graze.dir.copy(isletDir.clone().addScaledVector(side, 0.085).normalize());
+  const grazeStart = graze.dir.clone();
+  for (let i = 0; i < 240; i++) {
+    const travel = graze.vel.clone().normalize();
+    const axis = graze.dir.clone().cross(travel).normalize();
+    const q = new THREE.Quaternion().setFromAxisAngle(
+      axis, graze.vel.length() / 120 / R);
+    graze.dir.applyQuaternion(q).normalize();
+    graze.vel.applyQuaternion(q);
+    movement.applyBoatCollision(graze, colliders);
+  }
+  check('grazing boat slides round the islet',
+    graze.dir.angleTo(isletDir) >= 0.089 &&
+    grazeStart.angleTo(graze.dir) > 0.05 && graze.vel.length() > 1,
+    `moved ${grazeStart.angleTo(graze.dir).toFixed(3)} rad`);
+
+  // Contextual Sail and stone pickup radii.
+  check('sail shows sailing, near boat, or wading only',
+    movement.sailVisible({ sailing: true, boatAngle: 9, height: 0.5 }) &&
+    movement.sailVisible({ sailing: false, boatAngle: 0.1, height: 0.5 }) &&
+    movement.sailVisible({ sailing: false, boatAngle: 9, height: 0.01 }) &&
+    !movement.sailVisible({ sailing: false, boatAngle: 0.5, height: 0.4 }));
+  check('islet stone pickup is wider than the rest',
+    movement.stonePickupRadius({ islet: true }) === 0.115 &&
+    movement.stonePickupRadius({ islet: false }) === 0.075);
+
+  // Step ashore on the islet, and no-shore refusal mid-ocean.
+  S.colliders = colliders;
+  setChar(isletDir.clone().addScaledVector(tangent, 0.12).normalize(),
+    tangent.clone().negate());
+  boatMod.boat.group = new THREE.Group();
+  boatMod.boat.group.userData = {};
+  boatMod.boat.dir.copy(char.dir);
+  boatMod.boat.heading.copy(char.heading);
+  boatMod.boat.lastDeepDir = char.dir.clone();
+  S.sailing = true;
+  boatMod.toggleSail();
+  check('step ashore near islet lands on the rocks',
+    S.sailing === false && char.dir.angleTo(isletDir) < 0.001 &&
+    S.suppressBoard === true);
+  const midOcean = findDir(h => h < -0.8);
+  // Only test no-shore if this seed really has no gentle land
+  // within the 0.30 ring of that spot.
+  const shoreNear = boatMod.findNear(midOcean,
+    (h, dir) => h >= 0.06 && h <= 0.75 && planet.slopeAt(dir) <= 0.65,
+    0.30);
+  if (!shoreNear) {
+    setChar(midOcean, new THREE.Vector3(0, 0, -1));
+    boatMod.boat.dir.copy(midOcean);
+    boatMod.boat.heading.copy(char.heading);
+    S.colliders = [];
+    S.sailing = true;
+    boatMod.toggleSail();
+    check('no shore in reach keeps you sailing', S.sailing === true);
+    S.sailing = false;
+  }
+  S.colliders = [];
+  S.suppressBoard = false;
+
+  // Input source: immediate keys, coarse pointer, no Use or E.
+  const inputSrc = readFileSync(
+    new URL('../src/input.js', import.meta.url), 'utf8');
+  const mainSrc = readFileSync(
+    new URL('../src/main.js', import.meta.url), 'utf8');
+  check('input acts on 1/2/3 press, no E, no Use, coarse pointer',
+    inputSrc.includes("Digit1: 'plant'") &&
+    inputSrc.includes('toolPressStart') &&
+    !inputSrc.includes('KeyE') && !inputSrc.includes('useBtn') &&
+    inputSrc.includes("(pointer: coarse)") &&
+    !inputSrc.includes('ontouchstart'));
+  check('main runs fixed steps and the sun cycle',
+    mainSrc.includes('advanceAccumulator') &&
+    mainSrc.includes('updateSunCycle') &&
+    mainSrc.includes('sailVisible') &&
+    mainSrc.includes('stonePickupRadius') &&
+    !mainSrc.includes('jumpToSky'));
 }
 
 

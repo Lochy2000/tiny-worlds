@@ -16,11 +16,11 @@ export const S = {
   mooringLine: null, oceanMat: null,
   popAnims: [], stonesFound: 0, flag: null,
   // play state
-  sailing: false, tool: 'plant', interacted: false,
-  raiseHeld: false, rainUntil: 0, rainCloud: null, rainDrops: null,
+  sailing: false, interacted: false,
+  raiseHeld: false, plantHeld: false, plantTimer: 0,
+  rainUntil: 0, rainStartedAt: 0, rainCloud: null, rainDrops: null,
+  sunTime: 0, suppressBoard: false,
   activeBump: null, wakeTimer: 0,
   // camera state, written by input.js, read by planet.js
-  camYaw: 0, camPitch: 0.62, camDist: 7.5, idleAngle: 0,
-  // close-up inspection camera, written by input.js
-  closeUp: false, closeView: 'front'
+  camYaw: 0, camPitch: 0.62, camDist: 7.5
 };

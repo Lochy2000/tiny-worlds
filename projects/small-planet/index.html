@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>Small Planet - Tiny Worlds</title>
-<meta name="build" content="small-planet-boat-2026-12-26">
+<meta name="build" content="small-planet-declutter-2026-12-27">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="styles.css">
@@ -18,27 +18,22 @@
 <div class="ui" id="topbar">
   <div>
     <div id="title">Small Planet</div>
-    <div id="hint">WASD to walk. Space to jump. E to use a tool. Wade in to sail.</div>
+    <div id="hint">WASD to walk. 1 Plant, 2 Raise, 3 Rain. Space to jump. small-planet-declutter-2026-12-27</div>
   </div>
   <div id="topright">
     <div id="stones">Stones 0 / 5</div>
     <div>Seed <span id="seedLabel"></span></div>
-    <button id="newPlanet" type="button">New planet</button>
-    <div id="skyjump">
-      <button type="button" data-sky="day">Day</button>
-      <button type="button" data-sky="dusk">Dusk</button>
-      <button type="button" data-sky="night">Night</button>
-    </div>
-    <div id="sailrow">
-      <button type="button" id="sailBtn">Sail</button>
-    </div>
-    <div id="closeup">
-      <button type="button" id="closeUpBtn">Close up</button>
-    </div>
-    <div id="closeviews" hidden>
-      <button type="button" data-view="front">Front</button>
-      <button type="button" data-view="side">Side</button>
-      <button type="button" data-view="back">Back</button>
+    <button id="menuBtn" type="button" aria-expanded="false">Menu</button>
+    <div id="menu" hidden>
+      <button id="newPlanet" type="button">New planet</button>
+      <button id="soundBtn" type="button">Sound on</button>
+      <button id="postcardBtn" type="button">Postcard</button>
+      <button id="howBtn" type="button" aria-expanded="false">How to play</button>
+      <div id="howText" hidden>Walk right round the planet. The far side is night, and the sun cycles on its own. Plant, Raise and Rain work the moment you press them, or press 1, 2 and 3. Wade into deep water to sail. Find the five stones.</div>
+      <nav id="sitelinks">
+        <a href="../../">Tiny Worlds</a><span class="sep">/</span><a href="https://github.com/Lochy2000/tiny-worlds">GitHub</a>
+      </nav>
+      <div id="buildMark">small-planet-declutter-2026-12-27</div>
     </div>
   </div>
 </div>
@@ -46,15 +41,24 @@
 <div class="ui" id="caption"></div>
 
 <div class="ui" id="tools">
-  <button type="button" data-tool="plant" class="active"><span class="key">1</span>Plant</button>
-  <button type="button" data-tool="raise"><span class="key">2</span>Raise</button>
-  <button type="button" data-tool="rain"><span class="key">3</span>Rain</button>
+  <button type="button" data-tool="plant" aria-label="Plant">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21v-8"/><path d="M12 13c0-4-3-6-7-6 0 4 3 6 7 6z"/><path d="M12 11c0-4 3-6 7-6 0 4-3 6-7 6z"/></svg>
+    <span class="toolLabel"><span class="key">1</span>Plant</span>
+  </button>
+  <button type="button" data-tool="raise" aria-label="Raise">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 20c4-6 7-9 9-9s5 3 9 9z"/><path d="M12 9V3"/><path d="M8.5 6.5 12 3l3.5 3.5"/></svg>
+    <span class="toolLabel"><span class="key">2</span>Raise</span>
+  </button>
+  <button type="button" data-tool="rain" aria-label="Rain" aria-pressed="false">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 15a4.5 4.5 0 1 1 .8-8.9A5.5 5.5 0 0 1 18.5 8 4 4 0 0 1 17.5 15z"/><path d="M8 18l-1 3M12.5 18l-1 3M17 18l-1 3"/></svg>
+    <span class="toolLabel"><span class="key">3</span>Rain</span>
+  </button>
 </div>
 
 <div class="ui" id="stick"><div id="stickKnob"></div></div>
 
 <div class="ui" id="actions">
-  <button class="actionbtn" id="useBtn" type="button">Use</button>
+  <button class="actionbtn" id="sailBtn" type="button" hidden>Sail</button>
   <button class="actionbtn" id="jumpBtn" type="button">Jump</button>
 </div>
 

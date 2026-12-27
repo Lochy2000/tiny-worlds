@@ -5,17 +5,20 @@
 // the centre. Start with docs/architecture.md for the module map and
 // docs/planet-maths.md for the maths worth reading.
 import * as THREE from 'three';
-import { R, SEA, SUN_DIR, BOARD_H } from './config.js';
+import { R, SEA, SUN_DIR, SUN_BASE, BOARD_H } from './config.js';
 import { S } from './state.js';
-import { heightAt, slopeAt, alignToNormal, initSky, updateCamera, updateSky, fireflies } from './planet.js';
-import { FOG_DENSITY, SKY_JUMPS } from './atmosphere.js';
+import { heightAt, alignToNormal, initSky, snapCamera, updateCamera, updateSky, fireflies } from './planet.js';
+import { FOG_DENSITY } from './atmosphere.js';
+import { PHYS_STEP, advanceAccumulator, updateSunCycle, sunAxisFor,
+  sailVisible, stonePickupRadius } from './movement.js';
 import { buildPlanet } from './world.js';
 import { char, buildCharacter, moveCharacter, updateJump, placeCharacter } from './character.js';
 import { boat, wake, buildBoat, placeBoat, boardBoat, toggleSail } from './boat.js';
-import { jump, useToolStart, useToolEnd, updateRaise, finishRain } from './tools.js';
-import { initInput, clearDesiredLock } from './input.js';
-import { caption, setStonesLabel } from './ui.js';
-import { blip } from './audio.js';
+import { jump, toolPressStart, toolPressEnd, updateToolHold,
+  updateRaise, finishRain, cancelRain } from './tools.js';
+import { initInput } from './input.js';
+import { caption, setStonesLabel, updateSailUI } from './ui.js';
+import { blip, setMuted, isMuted } from './audio.js';
 
 /* ---------- renderer and scene ---------- */
 
@@ -74,81 +77,87 @@ resize();
 initSky();
 buildCharacter();
 buildBoat();
-// Day, Dusk and Night buttons: move the character round the
-// planet to a spot facing the sun by the named amount, so the
-// three lights can be compared without walking half the world.
-// Searches round the sun axis for gentle land (or water, when
-// sailing) nearest the current azimuth.
-function jumpToSky(name) {
-  const target = SKY_JUMPS[name];
-  if (target === undefined) return;
-  S.interacted = true;
-  clearDesiredLock();
-  const s = SUN_DIR;
-  let u = char.dir.clone().addScaledVector(s, -char.dir.dot(s));
-  if (u.lengthSq() < 0.001) u = new THREE.Vector3(0, 1, 0)
-    .addScaledVector(s, -s.y);
-  u.normalize();
-  const w = s.clone().cross(u).normalize();
-  const ring = Math.sqrt(Math.max(0, 1 - target * target));
-  let best = null, bestScore = -1e9;
-  for (let i = 0; i < 72; i++) {
-    const a = (i / 72) * Math.PI * 2;
-    const dir = s.clone().multiplyScalar(target)
-      .addScaledVector(u, Math.cos(a) * ring)
-      .addScaledVector(w, Math.sin(a) * ring).normalize();
-    const h = heightAt(dir);
-    const ok = S.sailing ? h < -0.3
-      : h > 0.15 && h < 0.65 && slopeAt(dir) < 0.45;
-    if (!ok) continue;
-    const score = -Math.abs(Math.atan2(Math.sin(a), Math.cos(a)));
-    if (score > bestScore) { bestScore = score; best = dir; }
-  }
-  if (!best) {
-    best = s.clone().multiplyScalar(target).addScaledVector(u, ring).normalize();
-  }
-  const q = new THREE.Quaternion().setFromUnitVectors(char.dir, best);
-  char.dir.copy(best);
-  char.heading.applyQuaternion(q);
-  char.heading.addScaledVector(char.dir, -char.heading.dot(char.dir)).normalize();
-  if (S.sailing) {
-    boat.dir.copy(best);
-    boat.heading.copy(char.heading);
-    boat.vel.set(0, 0, 0);
-    boat.lastDeepDir = best.clone();
-  }
-  caption(name === 'day' ? 'Day side.' : name === 'dusk' ? 'Dusk. The horizon band.' : 'Night side. Lamps on.');
-}
-
 initInput(canvas, {
-  jump, useToolStart, useToolEnd, jumpToSky, toggleSail,
+  jump, toolPressStart, toolPressEnd, toggleSail,
   newPlanet() {
+    cancelRain();
     buildPlanet(Math.floor(Math.random() * 900000) + 100000);
+    snapCamera();
     caption('New planet. Seed ' + S.seed + '.');
+  },
+  toggleSound() {
+    return setMuted(!isMuted());
+  },
+  postcard() {
+    // Render one frame, then capture it. No UI in the picture.
+    S.renderer.render(S.scene, S.camera);
+    S.renderer.domElement.toBlob(blob => {
+      if (!blob) { caption('Postcard failed.'); return; }
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = 'small-planet-' + S.seed + '.png';
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+      caption('Postcard saved.');
+    }, 'image/png');
   }
 });
 
 /* ---------- main loop ---------- */
 
 const clock = new THREE.Clock();
+const SUN_AXIS = sunAxisFor(SUN_BASE);
+let physAcc = 0;
+let moving = false;
 
-function animate() {
-  requestAnimationFrame(animate);
-  const dt = Math.min(clock.getDelta(), 0.05);
-  const time = performance.now();
-
-  const moving = S.interacted ? moveCharacter(dt) : false;
-  updateJump(dt);
-  updateRaise(dt);
-  // Boarding threshold, checked every frame: wade below BOARD_H
-  // and the boat is under you this frame. Walking back into deep
-  // water near a moored boat re-boards with its own caption.
-  if (S.interacted && !S.sailing && char.grounded &&
-      heightAt(char.dir) < BOARD_H) {
+function physicsStep() {
+  moving = S.interacted ? moveCharacter(PHYS_STEP) : false;
+  updateJump(PHYS_STEP);
+  updateToolHold(PHYS_STEP);
+  updateRaise(PHYS_STEP);
+  // Boarding threshold, checked every physics step: wade below
+  // BOARD_H and the boat is under you that step. Walking back
+  // into deep water near a moored boat re-boards with its own
+  // caption. Standing on the rock islet suppresses boarding
+  // until you are clear of the rocks.
+  const islet = S.colliders.find(c => c.kind === 'islet');
+  if (S.suppressBoard &&
+      (!islet || char.dir.angleTo(islet.dir) >= 0.20)) {
+    S.suppressBoard = false;
+  }
+  if (S.interacted && !S.sailing && !S.suppressBoard &&
+      char.grounded && heightAt(char.dir) < BOARD_H) {
     const nearMoored = boat.group.visible &&
       boat.dir.angleTo(char.dir) < 0.14;
     boardBoat(nearMoored ? 'Back in the boat.' : 'Boat. Obviously.');
   }
+}
+
+function animate() {
+  requestAnimationFrame(animate);
+  const rawDt = clock.getDelta();
+  const dt = Number.isFinite(rawDt)
+    ? Math.min(Math.max(rawDt, 0), 0.1) : 0;
+  const time = performance.now();
+
+  // The sun cycles on its own. SUN_DIR rotates in place, so
+  // lights, discs and shader uniforms follow it round.
+  S.sunTime += dt;
+  updateSunCycle(S.sunTime, SUN_DIR, SUN_BASE, SUN_AXIS);
+
+  // Fixed-step physics: same movement at any frame rate.
+  const adv = advanceAccumulator(physAcc, rawDt);
+  physAcc = adv.acc;
+  for (let i = 0; i < adv.steps; i++) physicsStep();
+
+  // Sail is contextual: sailing, near the boat, or wading.
+  updateSailUI(sailVisible({
+    sailing: S.sailing,
+    boatAngle: boat.group && boat.group.visible
+      ? boat.dir.angleTo(char.dir) : Infinity,
+    height: heightAt(char.dir)
+  }));
+
   placeBoat(dt, time);
   placeCharacter(dt, moving);
   if (S.oceanMat) S.oceanMat.uniforms.uTime.value = time * 0.001;
@@ -185,7 +194,7 @@ function animate() {
     if (stone.taken) continue;
     stone.gem.rotation.y += dt * 1.6;
     stone.gem.position.y = 0.62 + Math.sin(time * 0.002 + stone.dir.x * 9) * 0.07;
-    if (S.interacted && char.dir.angleTo(stone.dir) < 0.075) {
+    if (S.interacted && char.dir.angleTo(stone.dir) < stonePickupRadius(stone)) {
       stone.taken = true;
       stone.group.visible = false;
       S.stonesFound++;
@@ -255,4 +264,5 @@ function animate() {
 
 buildPlanet(S.seed);
 placeCharacter(0, false);
+snapCamera();
 animate();

@@ -6,9 +6,12 @@
 import * as THREE from 'three';
 import { R, SEA, COL, BOARD_H, SHORE_H, SAIL_MAX_SPEED } from './config.js';
 import { S } from './state.js';
-import { heightAt, alignToNormal, slerpDir, randomTangent } from './planet.js';
+import { heightAt, slopeAt, alignToNormal, slerpDir, randomTangent } from './planet.js';
 import { char } from './character.js';
-import { caption, setHint, updateSailUI, WALK_HINT, SAIL_HINT } from './ui.js';
+import { caption, updateSailUI } from './ui.js';
+import { BOAT_THRUST, BOAT_THRUST_DIR_RATE, BOAT_DRAG,
+  BOAT_HEADING_RATE, BOAT_HEEL_RATE, BOAT_HEEL_MAX,
+  applyBoatCollision } from './movement.js';
 import { transportDesired, clearDesiredLock } from './input.js';
 import { blip } from './audio.js';
 
@@ -21,7 +24,8 @@ import { blip } from './audio.js';
 export const boat = {
   group: null, dir: new THREE.Vector3(0, 1, 0),
   heading: new THREE.Vector3(0, 0, -1),
-  vel: new THREE.Vector3(), pop: 0, lastDeepDir: null, heel: 0
+  vel: new THREE.Vector3(), thrustDir: new THREE.Vector3(),
+  pop: 0, lastDeepDir: null, heel: 0
 };
 
 // Hull stations, stern to bow: z, half width, sheer height, keel
@@ -404,7 +408,6 @@ export function buildDock() {
   }
   S.sailing = false;
   boat.vel.set(0, 0, 0);
-  setHint(WALK_HINT);
   updateSailUI();
   if (!best) { boat.dir.copy(char.dir); boat.group.visible = false; return; }
   boat.group.visible = true;
@@ -503,7 +506,7 @@ export function buildDock() {
 // Pure, so the harness can check the sign without rendering.
 export function heelFor(vel, heading, dir) {
   return THREE.MathUtils.clamp(
-    vel.clone().cross(heading).dot(dir) * 0.10, -0.20, 0.20);
+    vel.clone().cross(heading).dot(dir) * 0.10, -BOAT_HEEL_MAX, BOAT_HEEL_MAX);
 }
 
 export function placeBoat(dt, time) {
@@ -523,7 +526,7 @@ export function placeBoat(dt, time) {
   const heelTarget = moored
     ? Math.sin(time * 0.0013) * 0.045
     : heelFor(boat.vel, boat.heading, boat.dir);
-  boat.heel += (heelTarget - boat.heel) * (1 - Math.exp(-dt * 3.5));
+  boat.heel += (heelTarget - boat.heel) * (1 - Math.exp(-dt * BOAT_HEEL_RATE));
   boat.group.rotateZ(boat.heel + Math.sin(time * 0.0017) * 0.025);
   boat.group.rotateX(Math.sin(time * 0.0023) * 0.022);
   if (moored) boat.group.rotateY(Math.sin(time * 0.0009) * 0.05);
@@ -571,17 +574,18 @@ function updateMooringLine(moored) {
 
 export function boardBoat(captionText) {
   S.sailing = true;
-  S.raiseHeld = false;
+  S.raiseHeld = false; S.plantHeld = false;
+  S.suppressBoard = false;
   boat.dir.copy(char.dir);
   boat.heading.copy(char.heading);
   // Keep wading momentum so boarding does not stop you dead.
   boat.vel.copy(char.heading).multiplyScalar(1.2);
+  boat.thrustDir.copy(char.heading);
   boat.pop = 1;
   boat.group.visible = true;
   boat.lastDeepDir = char.dir.clone();
   caption(captionText);
   blip(240, 0.16, 0.05, 'triangle');
-  setHint(SAIL_HINT);
   updateSailUI();
 }
 
@@ -595,20 +599,18 @@ export function stepOff() {
   char.heading.copy(boat.heading);
   caption('Shore. The boat stays here.');
   blip(200, 0.12, 0.04, 'triangle');
-  setHint(WALK_HINT);
   updateSailUI();
 }
 
-// Sail button: straight into the boat on deep water near where
-// you stand, or step ashore back to land. Same plain-text jump
-// idea as Day, Dusk, Night and Close up.
+// Sail button, contextual: it only shows near the boat or
+// wading (Step ashore while sailing). No permanent button.
 
 // Nearest direction to `from` whose terrain height passes pred,
 // searching rings outward. Deterministic, unlike random probes,
 // so the Sail button always finds water or land if it exists
 // within reach.
 export function findNear(from, pred, maxAngle = 0.9) {
-  if (pred(heightAt(from))) return from.clone();
+  if (pred(heightAt(from), from)) return from.clone();
   const seed = Math.abs(from.y) < 0.9
     ? new THREE.Vector3(0, 1, 0) : new THREE.Vector3(1, 0, 0);
   const u = seed.clone().addScaledVector(from, -seed.dot(from)).normalize();
@@ -620,7 +622,7 @@ export function findNear(from, pred, maxAngle = 0.9) {
       const dir = from.clone().multiplyScalar(Math.cos(r))
         .addScaledVector(u, Math.cos(t) * Math.sin(r))
         .addScaledVector(w, Math.sin(t) * Math.sin(r)).normalize();
-      if (pred(heightAt(dir))) return dir;
+      if (pred(heightAt(dir), dir)) return dir;
     }
   }
   return null;
@@ -629,28 +631,54 @@ export function findNear(from, pred, maxAngle = 0.9) {
 export function toggleSail() {
   clearDesiredLock();
   if (S.sailing) {
-    // Find gentle land near the boat and step onto it.
-    const best = findNear(boat.dir, h => h > 0.15 && h < 0.85, 3.0);
-    if (best) {
-      char.dir.copy(best);
+    // Step ashore. Near the rock islet, land on the rocks and
+    // suppress auto-boarding until clear of them, since the
+    // terrain height there is deep water. Elsewhere search a
+    // ring for gentle land, and stay sailing if there is none.
+    const islet = S.colliders.find(c => c.kind === 'islet');
+    if (islet && boat.dir.angleTo(islet.dir) < 0.20) {
+      char.dir.copy(islet.dir);
       char.heading.copy(boat.heading);
+      char.vel.set(0, 0, 0);
+      S.sailing = false;
+      S.suppressBoard = true;
+      boat.vel.set(0, 0, 0);
+      if (boat.lastDeepDir) boat.dir.copy(boat.lastDeepDir);
+      caption('The rock islet. Mind the stone.');
+      updateSailUI();
+      return;
     }
+    const best = findNear(boat.dir,
+      (h, dir) => h >= 0.06 && h <= 0.75 && slopeAt(dir) <= 0.65, 0.30);
+    if (!best) {
+      caption('No shore near here.');
+      return;
+    }
+    char.dir.copy(best);
+    char.heading.copy(boat.heading);
+    char.vel.set(0, 0, 0);
     S.sailing = false;
     boat.vel.set(0, 0, 0);
     if (boat.lastDeepDir) boat.dir.copy(boat.lastDeepDir);
     caption('Ashore. The boat stays moored.');
-    setHint(WALK_HINT);
     updateSailUI();
     return;
   }
-  // Nearest deep water to where the character stands.
+  // Sail shows near the boat or wading, so board where the boat
+  // is. Wading away from it, find the nearest deep water.
+  if (boat.group && boat.group.visible &&
+      boat.dir.angleTo(char.dir) < 0.16) {
+    char.dir.copy(boat.dir);
+    boardBoat('Sailing. Steer with WASD or the stick.');
+    return;
+  }
   const best = findNear(char.dir, h => h < -0.35, 3.0);
   if (!best) {
     caption('No deep water near here.');
     return;
   }
   char.dir.copy(best);
-  boardBoat('Sailing. WASD to steer.');
+  boardBoat('Sailing. Steer with WASD or the stick.');
 }
 
 // Sailing: velocity is a tangent vector with drag, so the boat
@@ -659,13 +687,20 @@ export function toggleSail() {
 export function sailStep(dt, desired, strength) {
   const maxSpeed = SAIL_MAX_SPEED;
   if (desired) {
-    boat.vel.addScaledVector(desired, dt * 2.4 * strength);
+    // Thrust direction eases toward the input, so steering
+    // swings the push round instead of snapping it.
+    if (boat.thrustDir.lengthSq() < 0.001) boat.thrustDir.copy(desired);
+    boat.thrustDir.lerp(desired, 1 - Math.exp(-dt * BOAT_THRUST_DIR_RATE));
+    boat.thrustDir.addScaledVector(boat.dir,
+      -boat.thrustDir.dot(boat.dir)).normalize();
+    boat.vel.addScaledVector(boat.thrustDir,
+      dt * BOAT_THRUST * strength);
   }
-  boat.vel.multiplyScalar(Math.exp(-dt * 0.55));
+  boat.vel.multiplyScalar(Math.exp(-dt * BOAT_DRAG));
   if (boat.vel.length() > maxSpeed) boat.vel.setLength(maxSpeed);
   // Keep velocity tangent to the sphere at the boat.
   boat.vel.addScaledVector(boat.dir, -boat.vel.dot(boat.dir));
-  const speed = boat.vel.length();
+  let speed = boat.vel.length();
   if (speed > 0.05) {
     const travel = boat.vel.clone().normalize();
     const angle = (speed * dt) / R;
@@ -673,15 +708,20 @@ export function sailStep(dt, desired, strength) {
     const q = new THREE.Quaternion().setFromAxisAngle(axis, angle);
     boat.dir.applyQuaternion(q).normalize();
     boat.vel.applyQuaternion(q);
+    boat.thrustDir.applyQuaternion(q);
     transportDesired(q);
     boat.heading.applyQuaternion(q);
     boat.heading.addScaledVector(boat.dir, -boat.heading.dot(boat.dir)).normalize();
     const target = travel.clone()
       .addScaledVector(boat.dir, -travel.dot(boat.dir)).normalize();
-    boat.heading.lerp(target, 1 - Math.exp(-dt * 2.2)).normalize();
+    boat.heading.lerp(target,
+      1 - Math.exp(-dt * BOAT_HEADING_RATE)).normalize();
     S.wakeTimer -= dt;
     if (S.wakeTimer <= 0 && speed > 0.7) { dropWake(); S.wakeTimer = 0.16; }
   }
+  // The rock islet blocks the boat. Houses do not.
+  applyBoatCollision(boat, S.colliders);
+  speed = boat.vel.length();
   char.dir.copy(boat.dir);
   char.heading.copy(boat.heading);
   const h = heightAt(boat.dir);

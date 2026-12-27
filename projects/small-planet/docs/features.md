@@ -262,3 +262,67 @@ steering and the repo copy have no browser render check in
 this environment, so the live page wants eyes on those. The
 boat can still sail through the rock islet. Screenshots for
 this entry are outstanding, same as the others.
+
+## Declutter and movement pass, 27 Dec 2026
+
+Too many options on screen. Fourteen buttons was inspection
+tools leaking into the finished piece. The rule now: the screen
+shows what you need to play, time cycles itself, view buttons
+go, the rest sits behind one Menu, the hint fades.
+
+- Removed: Day, Dusk, Night, Close up, Front, Side, Back, the
+  permanent Sail button, and the Use button. Screen now: title,
+  Stones and Seed small, one Menu, Plant, Raise and Rain with
+  drawn icons bottom centre, touch stick and round Jump button
+  on touch only, Sail only near the boat or wading, Step ashore
+  while sailing. Menu holds New planet, Sound, Postcard, How to
+  play, and the project links on the site root. Hint names the
+  controls for the device and fades after 5.5 seconds.
+- Sun cycles itself over 300 seconds. `SUN_DIR` rotates in
+  place around the axis across the base direction, so lights,
+  sun and moon discs and shader uniforms follow with no extra
+  wiring. Far side is still night, dusk still glows.
+- Tools act on press. Tap or click Plant, Raise or Rain, or
+  press 1, 2, 3 on PC. No selected tool. Hold Plant to keep
+  planting every 450ms, hold Raise to keep raising, a tap of
+  Raise leaves a small mound, Rain toggles off early with
+  growth scaled to how long it fell and stays lit while
+  falling. Plant and Raise refuse from the boat. Rain works.
+  Touch is a coarse primary pointer, so a touchscreen PC driven
+  by mouse gets keys and no stick or Jump button.
+- Movement: fixed 120Hz physics step, capped at 12 a frame,
+  frame time clamped, NaN guards. Walk velocity eases in and
+  out, heading eases, body leans into turns. Camera is a
+  critically damped spring, stiffness 38, correct sign,
+  framed at spawn with zero velocity, distance and pitch
+  clamped, NaN re-snap. Boat thrust direction eases, drag and
+  heel as before with a tighter heel clamp.
+- Boat and islet: colliders carry a kind. The boat collides
+  with the rock islet only, sliding round a grazing pass and
+  stopping head-on at 0.090 rad. Islet stone pickup is wider,
+  0.115 against 0.075, so bumping the rocks collects it. Step
+  ashore near the islet lands on the rocks with auto-boarding
+  suppressed until clear. Elsewhere Step ashore searches a
+  ring for gentle land and stays sailing if there is none.
+
+Code: `src/movement.js` (new, pure maths), `src/main.js`,
+`src/input.js`, `src/tools.js`, `src/character.js`,
+`src/boat.js`, `src/planet.js`, `src/collision.js`,
+`src/settlement.js`, `src/ui.js`, `src/audio.js`,
+`src/config.js`, `src/state.js`, `src/world.js`,
+`src/atmosphere.js`, `styles.css`, both index shells. Tests:
+`tests/harness.mjs`, 94 checks, including sun cycle values,
+fixed-step caps, walk ease timing at 30, 60 and 120fps, camera
+spring bounded at all three rates, islet head-on stop and
+grazing slide, contextual Sail, stone radii, step ashore on
+the rocks, no-shore refusal, immediate and held tools, rain
+toggle, boat refusal, and removed buttons absent from both
+shells.
+
+Known limits: the preview was screenshot and probe checked on
+phone and approved 27 Dec 2026. Desktop capture timed out in
+the checker, so no Jump button and no stick on PC is
+code-verified, not screenshot-verified. The repo copy has no
+browser render check in this environment. Walk and boat feel,
+and the PC controls, want eyes and hands on the live page.
+Screenshots for this entry are outstanding, same as the others.

@@ -116,7 +116,7 @@ export function makeHouse(dir) {
   S.houses.push({ windowMat, smoke, dir });
   // Houses block movement. Radius is an angle: house half-width
   // plus character radius, divided by planet radius.
-  S.colliders.push({ dir: dir.clone(), radius: 0.068 });
+  S.colliders.push({ dir: dir.clone(), radius: 0.068, kind: 'house' });
   S.placed.push(g);
   return g;
 }
@@ -264,7 +264,8 @@ const rockMat = new THREE.MeshStandardMaterial({
 });
 islet.userData = { dir: isletDir, lift: -heightAt(isletDir) - 0.55, spin: 0 };
 S.placed.push(islet); S.world.add(islet);
-S.colliders.push({ dir: isletDir.clone(), radius: 0.055 });
+// Kind matters: the boat collides with the islet, not houses.
+S.colliders.push({ dir: isletDir.clone(), radius: 0.055, kind: 'islet' });
 // Message S.bottle drifting near the islet.
 S.bottle = new THREE.Group();
 const glass = new THREE.Mesh(
@@ -297,7 +298,7 @@ stoneDirs.forEach((dir, stoneIndex) => {
   const lift = stoneIndex === 4 ? -heightAt(dir) - 0.02 : 0;
   g.userData = { dir, lift, spin: S.rand() * Math.PI * 2 };
   S.placed.push(g);
-  S.stones.push({ group: g, gem, dir, taken: false });
+  S.stones.push({ group: g, gem, dir, taken: false, islet: stoneIndex === 4 });
   S.world.add(g);
 });
 

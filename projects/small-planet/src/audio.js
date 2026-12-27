@@ -4,6 +4,9 @@
 /* ---------- sound ---------- */
 
 let audio = null;
+let muted = false;
+export function setMuted(value) { muted = !!value; return muted; }
+export function isMuted() { return muted; }
 export function ensureAudio() {
   if (!audio) {
     try { audio = new (window.AudioContext || window.webkitAudioContext)(); }
@@ -12,7 +15,7 @@ export function ensureAudio() {
   if (audio && audio.state === 'suspended') audio.resume();
 }
 export function blip(freq, dur = 0.12, gain = 0.05, type = 'sine') {
-  if (!audio) return;
+  if (!audio || muted) return;
   const t = audio.currentTime;
   const osc = audio.createOscillator(), g = audio.createGain();
   osc.type = type; osc.frequency.setValueAtTime(freq, t);
