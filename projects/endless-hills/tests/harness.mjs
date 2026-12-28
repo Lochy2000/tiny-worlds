@@ -9,6 +9,8 @@ import { createToolState, applyTool, rainLit, TOOLS } from '../src/tools.js';
 import { keyVector } from '../src/input.js';
 import { CHUNK, RADIUS, DAY_SECONDS, SNOW_Y, PLANT_REPEAT, CAM_DIST, CAM_MIN, CAM_MAX } from '../src/config.js';
 import { readFileSync } from 'node:fs';
+import { COLOURS, PROPORTIONS } from '../../../shared/character-spec.js';
+import { poseAngles, blendedAngles, blinkScale, poseTargets, blendPose } from '../../../shared/traveller3d.js';
 
 let pass = 0, fail = 0;
 const check = (name, ok, detail = '') => {
@@ -182,7 +184,7 @@ for (const fps of [30, 144]) {
     shell.includes('id="menuBtn"') && shell.includes('New hills') &&
     shell.includes('How to play') && !shell.includes('useBtn') &&
     !shell.includes('>Use<') &&
-    shell.split('endless-hills-declutter-2026-12-27').length >= 3);
+    shell.split('endless-hills-traveller-2026-12-28').length >= 3);
   check('tool row order in shell',
     shell.indexOf('data-tool="plant"') < shell.indexOf('data-tool="rain"') &&
     shell.indexOf('data-tool="rain"') < shell.indexOf('data-tool="flag"'));
@@ -232,6 +234,44 @@ for (const fps of [30, 144]) {
     hexOf(night.zenith) !== hexOf(day.zenith) && dusk.day > 0.1 && dusk.day < 0.9 &&
     Math.abs(day.hemiIntensity - 0.8) < 0.02 && Math.abs(night.hemiIntensity - 0.55) < 0.02,
     `hemi day=${day.hemiIntensity.toFixed(2)} night=${night.hemiIntensity.toFixed(2)}`);
+}
+
+// --- Same traveller: shared spec, canonical poses, no old build ---
+{
+  check('canonical palette exact',
+    COLOURS.brick === '#A63A2A' && COLOURS.ochre === '#C98A1B' &&
+    COLOURS.coat === '#3E6B7E' && COLOURS.skin === '#E8C39A' &&
+    COLOURS.trousers === '#4A4238' && COLOURS.cream === '#EFE6D4' &&
+    COLOURS.canteen === '#2E6E7E');
+  check('canonical proportions',
+    PROPORTIONS.height === 1.47 && PROPORTIONS.headRadius === 0.22 &&
+    PROPORTIONS.scarfTailX === 0.16);
+  const jumpPose = poseAngles('jump', 0, 0);
+  check('jump pose flared, no superman',
+    jumpPose.flareL === -0.88 && jumpPose.flareR === 0.88 &&
+    jumpPose.armL === -0.65 && jumpPose.armR === -0.45 &&
+    jumpPose.legL === -0.58 && jumpPose.legR === 0.46);
+  const walkPose = poseAngles('walk', Math.PI / 2, 0);
+  check('walk pose canonical swing',
+    Math.abs(walkPose.legL - 0.72) < 1e-9 &&
+    Math.abs(walkPose.armL + 0.62) < 1e-9 && walkPose.bob > 0.05);
+  check('blink shuts then opens',
+    blinkScale(0.07) <= 0.09 && blinkScale(1) === 1);
+  const pose = { walk: 0, idle: 1, sit: 0, sail: 0, jump: 0 };
+  blendPose(pose, poseTargets({ moving: true, sailing: false, sitting: false, grounded: true }), 1 / 60);
+  const blended = blendedAngles(pose, 0, 0);
+  check('pose weights blend, never snap',
+    pose.walk > 0 && pose.walk < 0.2 && Number.isFinite(blended.legL));
+  const adapter = readFileSync(new URL('../src/character.js', import.meta.url), 'utf8');
+  const builder = readFileSync(new URL('../../../shared/traveller3d.js', import.meta.url), 'utf8');
+  check('adapter uses shared traveller, old cone build gone',
+    adapter.includes("from '../../../shared/traveller3d.js'") &&
+    !adapter.includes('ConeGeometry') && !builder.includes('ConeGeometry') &&
+    !adapter.includes('-2.4'));
+  check('builder carries identity pieces',
+    builder.includes('COLOURS.brick') && builder.includes('COLOURS.ochre') &&
+    builder.includes('bedroll') && builder.includes('canteen') &&
+    builder.includes('fringe') && builder.includes('smile'));
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);

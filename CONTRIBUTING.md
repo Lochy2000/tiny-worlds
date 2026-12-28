@@ -19,7 +19,10 @@ Thanks for looking. Fixes, improvements and new worlds are all welcome.
   say so in the README. Small pieces can be one file. Bigger ones
   should be split into modules with no build step, like Small Planet:
   a shell `index.html` plus focused files in `src/`, each with a
-  header saying what it owns.
+  header saying what it owns. Pieces may import shared code from
+  `shared/` at the repo root, for example the traveller in
+  `shared/traveller3d.js`; serving the repo root is what makes
+  those imports resolve.
 - **Comment the interesting part.** The maths, the shader, the physics
   trick: whatever makes the piece work gets explained in code comments
   and in the project README. This repo exists partly so other devs can

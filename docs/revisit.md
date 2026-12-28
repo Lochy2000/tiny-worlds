@@ -108,6 +108,10 @@ Write down what is off, fix it, then tick.
       touch only, hint fades. Fixed-step movement, clamped
       camera spring, gradient sky and jointed traveller aligned
       with Small Planet. Marker endless-hills-declutter-2026-12-27.
+- [ ] Same traveller, 28 Dec 2026: shared model and poses from
+      `shared/traveller3d.js`, canonical Small Planet build.
+      Marker endless-hills-traveller-2026-12-28. Tick after a
+      live look from front, side and back, walking and jumping.
 
 - [ ] Hold W for ten seconds, then after dragging the camera. No
       circling, no heading drift.

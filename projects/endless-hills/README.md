@@ -83,8 +83,11 @@ metres.
 - `src/movement.js`, `src/sky.js`, `src/weather.js`,
   `src/tools.js`: pure logic, tested in Node.
 - `src/world.js`: chunk meshes, scatter, ponds, finds.
-- `src/character.js`, `src/skyView.js`: the walker, and drawing
-  the sky, clouds, birds, fireflies and rain.
+- `src/character.js`, `src/skyView.js`: the traveller adapter,
+  and drawing the sky, clouds, birds, fireflies and rain. The
+  traveller model and poses are shared with the other pieces in
+  `shared/traveller3d.js`, palette in `shared/character-spec.js`,
+  so the character is the same one as Small Planet.
 - `src/input.js`, `src/ui.js`, `src/audio.js`, `src/main.js`:
   keys and stick, labels and postcard, quiet sound, wiring.
 - `tests/harness.mjs`: measurements, run with `node tests/harness.mjs`.
