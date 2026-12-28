@@ -3,7 +3,9 @@
 An isometric 3D room you can orbit and poke. It is based on a real
 room: teak sideboard and wall TV, two PC towers, a desk with a
 pegboard over it, a tan sofa, fish tanks by a floor-to-ceiling glass
-wall, and a balcony outside with brick houses beyond it.
+wall, and a balcony outside. The room sits in a grounded building
+slice with the street below and a brick row across it, so it reads
+as one flat in a block rather than a slab hovering in space.
 
 Open `index.html`. It loads Three.js 0.160.0 from the unpkg CDN, so it
 needs a network connection. There is no build step. Works with mouse
@@ -100,8 +102,13 @@ the interface. Plain text labels at the edges.
 
 ## Known limits
 
-- The backdrop houses and trees are flat shapes on purpose. They are
-  there to read as the street outside, not as a second scene.
+- The building view was picked on 28 Dec 2026 and left there for
+  now. Mapping the entire flat properly is deferred to a later
+  date. The facade is built around the room footprint (11 by 7.6,
+  glass wall, 3.4 balcony, 14.4 by 7.6 all in) so inside and
+  outside match if a traveller ever walks in.
+- The brick row and street trees across the road are simple shapes
+  on purpose. They read as the street outside, not a second scene.
 - Taps and sound need a real browser to check. The maths and structure
   are checked in Node, but if a tap does not land on your device,
   open an issue and say which object and which browser.

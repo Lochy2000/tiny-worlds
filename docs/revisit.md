@@ -47,6 +47,13 @@ Write down what is off, fix it, then tick.
       unless poked. One Menu: Light jump, Sound, How to play,
       Reset found. Hint fades at 16 seconds or first find.
       Marker room-declutter-2026-12-28 in hint and menu footer.
+- [ ] Building view, 28 Dec 2026: Lochlann picked the building
+      exterior and left it there. Room sits in a grounded block
+      slice, street below, brick row across, no exterior switcher.
+      Mapping the entire flat properly is deferred to a later date.
+      Marker room-building-2026-12-28 in hint and menu footer.
+      Check phone and desktop framing, ground corner in frame,
+      day, dusk and night.
 
 ## Small Planet
 

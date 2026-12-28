@@ -14,20 +14,20 @@
     font-family: Archivo, "Helvetica Neue", Arial, sans-serif;
     pointer-events: none; user-select: none; -webkit-user-select: none;
   }
-  #title { top: 18px; left: 20px; font-size: 20px; font-weight: 600; letter-spacing: 0.02em; }
-  #hint { top: 46px; left: 20px; font-size: 13px; color: #5A5348;
+  #title { top: calc(18px + env(safe-area-inset-top, 0px)); left: calc(20px + env(safe-area-inset-left, 0px)); font-size: 20px; font-weight: 600; letter-spacing: 0.02em; }
+  #hint { top: calc(46px + env(safe-area-inset-top, 0px)); left: calc(20px + env(safe-area-inset-left, 0px)); font-size: 13px; color: #5A5348;
     transition: opacity 1.2s ease; }
   #hint.faded { opacity: 0; }
-  #found { top: 20px; right: 92px; font-size: 13px; font-variant-numeric: tabular-nums; }
-  #caption { bottom: 20px; left: 20px; font-size: 14px; min-height: 1em; }
+  #found { top: calc(20px + env(safe-area-inset-top, 0px)); right: calc(92px + env(safe-area-inset-right, 0px)); font-size: 13px; font-variant-numeric: tabular-nums; }
+  #caption { bottom: calc(20px + max(env(safe-area-inset-bottom, 0px), var(--bottom-padding, 0px))); left: calc(20px + env(safe-area-inset-left, 0px)); font-size: 14px; min-height: 1em; }
   .label { transition: color 1.2s ease; }
   #menuBtn {
-    top: 16px; right: 20px; font-size: 14px; pointer-events: auto;
+    top: calc(16px + env(safe-area-inset-top, 0px)); right: calc(20px + env(safe-area-inset-right, 0px)); font-size: 14px; pointer-events: auto;
     background: none; border: none; padding: 4px 0; cursor: pointer;
     border-bottom: 1px solid #1A1714; font-family: inherit; color: #1A1714;
   }
   #menu {
-    position: fixed; z-index: 3; top: 48px; right: 20px; min-width: 190px;
+    position: fixed; z-index: 3; top: calc(48px + env(safe-area-inset-top, 0px)); right: calc(20px + env(safe-area-inset-right, 0px)); min-width: 190px;
     background: #F3EFE6; border: 1px solid #1A1714; padding: 10px 14px;
     font-family: Archivo, "Helvetica Neue", Arial, sans-serif; color: #1A1714;
   }
@@ -39,6 +39,7 @@
   #howText { font-size: 13px; line-height: 1.45; color: #5A5348;
     max-width: 240px; padding: 4px 0 8px; }
   #buildMark { font-size: 11px; color: #8A8178; padding-top: 8px; }
+  #caption { max-width: 42vw; }
   body.night .label, body.night #menuBtn { color: #EDE8DE; border-color: #EDE8DE; }
   body.night #hint { color: #B9B2A4; }
   body.night #menu { background: #23262E; border-color: #EDE8DE; color: #EDE8DE; }
@@ -51,7 +52,7 @@
 <body>
 <canvas id="scene"></canvas>
 <div class="label" id="title">The Room</div>
-<div class="label" id="hint">Drag to look around. Tap things. room-declutter-2026-12-28</div>
+<div class="label" id="hint">Drag to look around. Tap things. room-building-2026-12-28</div>
 <div class="label" id="found">Found 0 / 16</div>
 <div class="label" id="caption"></div>
 <button class="label" id="menuBtn" type="button" aria-expanded="false">Menu</button>
@@ -61,7 +62,7 @@
   <button id="howBtn" type="button" aria-expanded="false">How to play</button>
   <div id="howText" hidden>Drag to look around, scroll or pinch to zoom. Tap things: there are sixteen to find. The light cycles on its own, day to dusk to night to dawn. Light in this menu jumps to the next part of the cycle.</div>
   <button id="resetBtn" type="button">Reset found</button>
-  <div id="buildMark">room-declutter-2026-12-28</div>
+  <div id="buildMark">room-building-2026-12-28</div>
 </div>
 
 <script type="module">
@@ -83,7 +84,7 @@ renderer.outputColorSpace = THREE.SRGBColorSpace;
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(PAPER);
 
-const camera = new THREE.PerspectiveCamera(38, 1, 0.1, 120);
+const camera = new THREE.PerspectiveCamera(38, 1, 0.1, 400);
 
 /* --- Orbit, hand-rolled so the limits are exact -----------------------
    Azimuth is clamped to about +/-35 degrees around the default view and
@@ -111,8 +112,8 @@ const sun = new THREE.DirectionalLight(0xFFE3C0, 2.6);
 sun.position.set(-9, 10, 4);
 sun.castShadow = true;
 sun.shadow.mapSize.set(2048, 2048);
-sun.shadow.camera.left = -12; sun.shadow.camera.right = 8;
-sun.shadow.camera.top = 10; sun.shadow.camera.bottom = -8;
+sun.shadow.camera.left = -18; sun.shadow.camera.right = 10;
+sun.shadow.camera.top = 12; sun.shadow.camera.bottom = -12;
 sun.shadow.bias = -0.0004;
 scene.add(sun);
 const hemi = new THREE.HemisphereLight(0xFFF4E0, 0xCBB99A, 0.85);
@@ -281,39 +282,184 @@ foldingChair(-7.4, 2.05, Math.PI);
 foldingChair(-7.4, -0.25, 0);
 blob(-7.4, 0.9, 2.6, 3.2, 0.012);
 
-/* Backdrop: brick houses and trees, kept flat and low-detail so they
-   read as the street outside, not a second scene. Window material is
-   shared so night mode can light every window with one change. */
+/* --- Exterior: the building ------------------------------------------
+   The room used to hover: a thin slab, a floating balcony and cone
+   roofs clipped at the left edge. Lochlann picked the building view
+   on 28 Dec 2026: the room as one flat in a grounded block, street
+   below, brick row across it. Mapping the entire flat properly is
+   deferred to a later date; this is the view for now.
+   Nothing here is pokeable; the sixteen pokes are untouched. */
 const neighbourWindows = new THREE.MeshStandardMaterial({
   color: 0x3A4148, roughness: 0.6, emissive: 0xFFC98A, emissiveIntensity: 0 });
-function house(x, z, w, h, roofC, gable) {
-  const g = new THREE.Group(); g.position.set(x, 0, z); scene.add(g);
-  box(1.2, h, w, 0x9A5F4A, 0, h / 2 - 0.4, 0, g).castShadow = false;
-  const roof = new THREE.Mesh(new THREE.ConeGeometry(w * 0.72, 1.1, 4), mat(roofC));
-  roof.position.set(0, h + 0.15, 0); roof.rotation.y = Math.PI / 4;
-  roof.scale.x = 0.55; g.add(roof);
-  if (gable) box(0.3, 0.9, 0.3, 0x8A5540, 0, h + 0.7, w * 0.28, g);
-  for (let r = 0; r < 2; r++) for (let cIdx = 0; cIdx < Math.floor(w / 0.9); cIdx++) {
-    const win = box(0.06, 0.55, 0.42, neighbourWindows, 0.62, 0.7 + r * 1.25, -w / 2 + 0.7 + cIdx * 0.9, g);
-    win.castShadow = false;
+const BRICK = 0x9A5F4A, BRICK_D = 0x8A5540, STONE = 0xCFC4AE, WHITE = 0xF2EDE2;
+
+/* Triangular prism roof: ridge along z, slopes facing +/-x. A real
+   pitched roof, not a squashed cone. Flat-shaded, no bottom face. */
+function prismRoof(depth, h, len, c, x, y, z, parent) {
+  const d = depth / 2, l = len / 2;
+  const v = [
+    -d,0,-l,  0,h,-l,  0,h,l,   -d,0,-l,  0,h,l,  -d,0,l,   /* -x slope */
+     d,0,l,    0,h,l,   0,h,-l,   d,0,l,    0,h,-l,  d,0,-l,  /* +x slope */
+    -d,0,l,    d,0,l,   0,h,l,                                 /* +z gable */
+     d,0,-l,  -d,0,-l,  0,h,-l];                               /* -z gable */
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(v, 3));
+  geo.computeVertexNormals();
+  const m = new THREE.Mesh(geo, typeof c === 'number' ? mat(c) : c);
+  m.position.set(x, y, z); m.castShadow = false; m.receiveShadow = true;
+  parent.add(m); return m;
+}
+/* White sash window on a facade facing +x: frame, lit-at-night pane,
+   one vertical muntin and the horizontal sash bar. */
+function sash(parent, x, y, z, w = 0.62, h = 1.05) {
+  box(0.07, h, w, WHITE, x, y, z, parent).castShadow = false;
+  box(0.09, h - 0.13, w - 0.13, neighbourWindows, x + 0.012, y, z, parent).castShadow = false;
+  box(0.1, h - 0.13, 0.045, WHITE, x + 0.02, y, z, parent).castShadow = false;
+  box(0.1, 0.06, w - 0.13, WHITE, x + 0.02, y + h * 0.08, z, parent).castShadow = false;
+  box(0.14, 0.07, w + 0.12, STONE, x + 0.02, y - h / 2 - 0.03, z, parent).castShadow = false;
+}
+/* Brick house facing +x (toward the room): sash windows in rows,
+   stone band under the eaves, prism roof, chimney stacks with pots.
+   The green tarp variant drapes a skirt over the eaves, like the
+   roof being re-covered in the reference photo. */
+function brickHouse(parent, o) {
+  const g = new THREE.Group(); g.position.set(o.x, o.baseY, o.z); parent.add(g);
+  box(o.depth, o.h, o.w, o.brick || BRICK, 0, o.h / 2, 0, g).castShadow = false;
+  box(o.depth + 0.12, 0.22, o.w + 0.12, STONE, 0, o.h - 0.28, 0, g).castShadow = false;
+  box(o.depth + 0.1, 0.5, o.w + 0.1, BRICK_D, 0, 0.25, 0, g).castShadow = false;
+  const rows = Math.max(1, Math.round(o.h / 2.6));
+  const cols = Math.max(2, Math.floor(o.w / 1.55));
+  for (let r = 0; r < rows; r++) for (let cIdx = 0; cIdx < cols; cIdx++) {
+    if (o.door && r === 0 && cIdx === 0) continue;
+    sash(g, o.depth / 2 + 0.02, 1.35 + r * ((o.h - 1.9) / Math.max(rows - 1, 1) || 0) * (rows > 1 ? 1 : 0) + (rows === 1 ? o.h * 0.18 : 0),
+      -o.w / 2 + (cIdx + 0.5) * (o.w / cols), 0.66, 1.12);
   }
+  if (o.door) {
+    box(0.08, 1.9, 0.85, 0x2E3A34, o.depth / 2 + 0.03, 0.95, -o.w / 2 + 0.5 * (o.w / cols), g).castShadow = false;
+    box(0.16, 0.1, 1.05, STONE, o.depth / 2 + 0.05, 1.95, -o.w / 2 + 0.5 * (o.w / cols), g).castShadow = false;
+  }
+  prismRoof(o.depth + 0.55, o.roofH, o.w + 0.5, o.roof, 0, o.h, 0, g);
+  box(0.16, 0.1, o.w + 0.5, o.tarp ? 0x256B58 : 0x4A3E36, 0, o.h + o.roofH + 0.02, 0, g).castShadow = false;
+  if (o.tarp) { /* tarp skirt hanging over both eaves */
+    for (const sx of [-1, 1]) {
+      const skirt = box(0.05, 0.62, o.w + 0.55, 0x2E7D6B, sx * (o.depth / 2 + 0.3), o.h - 0.18, 0, g);
+      skirt.rotation.z = sx * 0.16; skirt.castShadow = false;
+    }
+  }
+  (o.chimneys || [0]).forEach(cz => {
+    box(0.62, 1.25, 0.95, BRICK_D, 0, o.h + o.roofH + 0.28, cz, g).castShadow = false;
+    box(0.74, 0.14, 1.07, STONE, 0, o.h + o.roofH + 0.92, cz, g).castShadow = false;
+    for (let i = -1; i <= 1; i++)
+      cyl(0.11, 0.13, 0.42, 0xB0603C, 0, o.h + o.roofH + 1.18, cz + i * 0.3, g, 10).castShadow = false;
+  });
   return g;
 }
-house(-12.6, -3.4, 4.6, 3.4, 0x5A4A42, true);
-house(-12.9, 0.9, 4.2, 3.0, 0x2E7D6B, true); /* the green tarp roof */
-house(-12.4, 4.6, 3.6, 2.7, 0x6B5548, false);
-function tree(x, z, s, c) {
-  cyl(0.09 * s, 0.13 * s, 1.6 * s, 0x5A4632, x, 0.5 * s, z).castShadow = false;
-  ball(0.95 * s, c, x, 1.9 * s, z).castShadow = false;
-  ball(0.65 * s, c, x + 0.5 * s, 1.45 * s, z + 0.3 * s).castShadow = false;
+/* Autumn street tree: tapered trunk, two branches, flattened
+   canopy blobs in mixed autumn colours. No lollipop balls. */
+function streetTree(parent, x, baseY, z, s, seed = 0) {
+  const g = new THREE.Group(); g.position.set(x, baseY, z); parent.add(g);
+  cyl(0.09 * s, 0.16 * s, 2.4 * s, 0x5A4632, 0, 1.2 * s, 0, g, 9).castShadow = false;
+  for (const a of [-0.5, 0.45]) {
+    const br = cyl(0.04 * s, 0.07 * s, 1.5 * s, 0x5A4632, Math.sin(a) * 0.55 * s, 2.7 * s, 0, g, 7);
+    br.rotation.z = -a; br.castShadow = false;
+  }
+  const cols = [0x8A7A35, 0xA8763A, 0x6E8B57, 0x7A7A3E, 0x96603A];
+  [[0, 4.1, 0, 1.1], [-0.85, 3.4, 0.35, 0.8], [0.85, 3.6, -0.3, 0.85],
+   [0.25, 4.85, 0.45, 0.75], [-0.4, 3.8, -0.7, 0.7], [0.55, 4.4, 0.7, 0.65]].forEach(([cx, cy, cz, r], i) => {
+    const m = ball(r * s, cols[(i + seed) % cols.length], cx * s, cy * s, cz * s, g);
+    m.scale.y = 0.78; m.castShadow = false;
+  });
+  return g;
 }
-tree(-11.2, -5.6, 1.25, 0x7A7A3E);
-tree(-11.0, 3.1, 1.05, 0x8A7A35);
-tree(-11.4, 6.2, 1.35, 0x6E8B57);
-/* Sky backdrop plane behind the houses; colour lerps with day/night. */
-const skyMat = new THREE.MeshBasicMaterial({ color: 0xDCE8E4 });
-const sky = new THREE.Mesh(new THREE.PlaneGeometry(52, 24), skyMat);
-sky.position.set(-15.5, 5, 0); sky.rotation.y = Math.PI / 2; scene.add(sky);
+/* Sky: one big gradient plane well behind everything, tinted by the
+   light cycle. The page background matches its mid tone so the
+   plane edge never shows. */
+const skyTex = canvasTex(16, 256, (g, w, h) => {
+  const grad = g.createLinearGradient(0, 0, 0, h);
+  grad.addColorStop(0, '#FFFFFF'); grad.addColorStop(0.62, '#D8DEDA');
+  grad.addColorStop(1, '#C2CCC2');
+  g.fillStyle = grad; g.fillRect(0, 0, w, h);
+});
+const skyMat = new THREE.MeshBasicMaterial({ map: skyTex.tex, color: 0xDCE8E4, side: THREE.BackSide, depthWrite: false });
+const sky = new THREE.Mesh(new THREE.SphereGeometry(160, 24, 16), skyMat);
+scene.add(sky);
+
+const extA = new THREE.Group();
+scene.add(extA);
+
+/* --- Grounded apartment block slice -------------------------------
+   The room is one storey of a rendered block: facade and two window
+   floors below the balcony, a parapet strip above the glass, the
+   street below, and the brick row across it at proper scale with
+   roofs just below the room's ceiling line, as in the photo.
+   Design rule (Lochlann, 28 Dec): no TARDIS interiors. If the
+   traveller walks into a house, the inside must match the outside,
+   so this facade is built around the room's exact footprint, not
+   the other way round: room 11 x 7.6, balcony 3.4 deep beyond the
+   glass wall at x -5.5, so the block slice is 14.4 x 7.6 with its
+   front face flush under the balustrade at x -8.9 and the glass
+   wall on the street side. The room template is 4.4 tall; floors
+   below repeat at the same 2.9-ish spacing the windows use. There
+   is no interior door modelled yet: when the enterable house gets
+   one, its position and traveller-height scale must be set in the
+   template first and the facade entrance moved to match, not
+   invented on the outside. This facade is only valid as a matched-
+   footprint facade; a prettier building that does not fit the
+   room is not an option. */
+{
+  const RENDER = 0xD9C8B0;
+  /* Block body under room and balcony; front face flush under the
+     balustrade so the balcony is carried, not floating. */
+  box(14.4, 8.7, 7.6, RENDER, -1.7, -4.65, 0, extA).castShadow = false;
+  box(14.85, 0.38, 7.95, STONE, -1.7, -0.48, 0, extA).castShadow = false; /* slab band */
+  box(14.7, 0.3, 7.8, 0xB8A888, -1.7, -3.55, 0, extA).castShadow = false;  /* floor band */
+  box(14.7, 0.3, 7.8, 0xB8A888, -1.7, -6.6, 0, extA).castShadow = false;
+  for (const fy of [-2.05, -5.1, -7.9])           /* front windows, facing street */
+    for (const wz of [-2.7, -0.9, 0.9, 2.7]) sash(extA, -8.93, fy, wz, 0.95, 1.5);
+  for (const fy of [-2.05, -5.1])                 /* side return windows */
+    for (const wx of [-6.5, -3.5, -0.5, 2.5]) {
+      box(0.95, 1.5, 0.07, WHITE, wx, fy, 3.83, extA).castShadow = false;
+      box(0.8, 1.36, 0.09, neighbourWindows, wx, fy, 3.84, extA).castShadow = false;
+      box(0.05, 1.36, 0.1, WHITE, wx, fy, 3.85, extA).castShadow = false;
+    }
+  /* Entrance at street level and a parapet hint above the glass. */
+  box(0.1, 2.3, 1.15, 0x2E3A34, -8.93, -7.85, 0, extA).castShadow = false;
+  box(0.85, 0.55, 7.95, RENDER, -5.8, 4.72, 0, extA).castShadow = false;
+  box(1.0, 0.12, 8.1, STONE, -5.8, 5.05, 0, extA).castShadow = false;
+  box(11.2, 0.4, 0.35, RENDER, 0, 4.6, -3.95, extA).castShadow = false;
+  /* Ground, pavements, kerbs and the street between the buildings. */
+  box(34, 0.55, 26, 0xDAD4BE, -12, -9.28, 0, extA).castShadow = false;
+  box(34.4, 0.18, 26.4, 0xB8AC90, -12, -9.6, 0, extA).castShadow = false;
+  box(3.2, 0.24, 26, 0xB8B2A4, -10.7, -8.98, 0, extA).castShadow = false;  /* near pavement */
+  box(5.6, 0.16, 26, 0x55565A, -15.1, -9.02, 0, extA).castShadow = false;  /* road */
+  box(2.0, 0.24, 26, 0xB8B2A4, -18.9, -8.98, 0, extA).castShadow = false;  /* far pavement */
+  for (let z = -12; z <= 12; z += 3)
+    box(0.22, 0.03, 1.4, 0xE8E2D4, -15.1, -8.92, z, extA).castShadow = false;
+  /* Brick row across the street: eaves below eye level, ridges
+     around the room's ceiling, one green tarp roof. */
+  brickHouse(extA, { x: -22.2, z: -6.9, baseY: -9, w: 6.8, h: 10.2, depth: 5.4, roof: 0x5A4A42, roofH: 2.5, chimneys: [-2.4, 2.4], door: true });
+  brickHouse(extA, { x: -22.2, z: 0, baseY: -9, w: 6.8, h: 9.4, depth: 5.4, roof: 0x2E7D6B, roofH: 2.3, tarp: true, chimneys: [2.2], door: true });
+  brickHouse(extA, { x: -22.2, z: 6.9, baseY: -9, w: 6.8, h: 10.8, depth: 5.4, roof: 0x6B5548, roofH: 2.6, brick: 0xA06A50, chimneys: [-2.2, 2.6], door: true });
+  streetTree(extA, -11.2, -9, -5.8, 1.55, 0);
+  streetTree(extA, -11.2, -9, 5.6, 1.4, 2);
+  streetTree(extA, -18.6, -9, -3.4, 1.25, 1);
+  streetTree(extA, -18.6, -9, 3.8, 1.35, 3);
+  /* One parked car for scale. */
+  const car = new THREE.Group(); car.position.set(-13.6, -8.94, 2.6); extA.add(car);
+  box(1.75, 0.55, 4.1, 0x7A8894, 0, 0.48, 0, car).castShadow = false;
+  box(1.55, 0.5, 2.1, 0x3A4148, 0, 0.98, -0.15, car).castShadow = false;
+  for (const sx of [-0.82, 0.82]) for (const sz of [-1.35, 1.35]) {
+    const wheel = cyl(0.34, 0.34, 0.2, DARK, sx, 0.34, sz, car, 16);
+    wheel.rotation.z = Math.PI / 2; wheel.castShadow = false;
+  }
+}
+
+/* Framing for the building view: target sits out toward the street
+   so block, road and brick row all fit, and distance scales by a
+   fixed factor on the base framing below. */
+const targetGoal = new THREE.Vector3(-8.0, -2.4, 1.2);
+const distScale = 2.25;
+TARGET.copy(targetGoal);
 
 /* --- Furniture ---------------------------------------------------------- */
 const R = {}; /* references the poke actions animate */
@@ -903,6 +1049,8 @@ document.getElementById('resetBtn').addEventListener('click', () => {
 setTimeout(() => document.getElementById('hint').classList.add('faded'), 16000);
 /* Check hook: lets a screenshot harness jump the cycle without
    waiting four minutes. No effect on play. */
+window.__roomCheck = () => ({ pokes: pokeables.size, exterior: 'building',
+  cycle: LIGHT_CYCLE, phase: lightClock % LIGHT_CYCLE });
 window.__roomLight = {
   setPhase(p) { lightClock = p; },
   state() { return { phase: lightClock % LIGHT_CYCLE, envT, amberT, lampLevel }; }
@@ -942,7 +1090,7 @@ canvas.addEventListener('pointermove', e => {
   } else if (pointers.size === 2) {
     const [a, b] = [...pointers.values()];
     const d = Math.hypot(a.x - b.x, a.y - b.y);
-    if (pinchDist > 0) { userZoomed = true; orbit.tDist = clamp(orbit.tDist * pinchDist / d, 12, 72); }
+    if (pinchDist > 0) { userZoomed = true; orbit.tDist = clamp(orbit.tDist * pinchDist / d, 12, 145); }
     pinchDist = d;
   }
 });
@@ -961,7 +1109,7 @@ canvas.addEventListener('pointercancel', endPointer);
 canvas.addEventListener('wheel', e => {
   e.preventDefault();
   userZoomed = true;
-  orbit.tDist = clamp(orbit.tDist + e.deltaY * 0.02, 12, 72);
+  orbit.tDist = clamp(orbit.tDist + e.deltaY * 0.02, 12, 145);
 }, { passive: false });
 function ndc(e) {
   return new THREE.Vector2((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
@@ -977,19 +1125,25 @@ function pokeMeshes() {
 }
 
 /* --- Resize: pull back on narrow screens so the balcony fits ----------- */
+function frameExterior(snap = false) {
+  const base = clamp(29.5 / camera.aspect, 27, 72) * distScale;
+  if (!userZoomed) {
+    orbit.tDist = clamp(base, 12, 145);
+    if (snap) orbit.dist = orbit.tDist;
+  }
+}
 function resize() {
   renderer.setSize(innerWidth, innerHeight);
   camera.aspect = innerWidth / innerHeight;
   camera.updateProjectionMatrix();
   /* Tall phones need to pull much further back or the balcony
-     and TV clip at the edges (found in the 28 Dec screenshot
-     check; 34 still clipped at 390px wide). Distance scales
-     as 27/aspect, about 58 on a tall phone, 19 on desktop.
-     Resizing reframes unless the user has zoomed. */
-  const base = clamp(27 / camera.aspect, 19, 72);
-  orbit.tDist = clamp(orbit.tDist, 12, 72);
+     and building clip at the edges. Distance scales as
+     29.5/aspect, about 64 on a tall phone, 27 on desktop, times
+     the building framing factor. Resizing reframes unless the
+     user has zoomed. */
+  orbit.tDist = clamp(orbit.tDist, 12, 145);
   if (!resize.done || !userZoomed) {
-    orbit.dist = orbit.tDist = base; resize.done = true;
+    frameExterior(!resize.done); resize.done = true;
   }
 }
 addEventListener('resize', resize);
@@ -1006,6 +1160,7 @@ function frame() {
   orbit.az += (orbit.tAz - orbit.az) * 0.08;
   orbit.pol += (orbit.tPol - orbit.pol) * 0.08;
   orbit.dist += (orbit.tDist - orbit.dist) * 0.08;
+  TARGET.lerp(targetGoal, 0.08);
   applyCamera();
   /* Tweens. */
   for (let i = tweens.length - 1; i >= 0; i--) {
@@ -1039,6 +1194,11 @@ function frame() {
   applyEnv();
   renderer.render(scene, camera);
 }
+/* Preview judging: ?phase=seconds picks the opening light phase.
+   No effect without the parameter. */
+const previewParams = new URLSearchParams(location.search);
+if (previewParams.has('phase')) lightClock = Number(previewParams.get('phase')) || 0;
+frameExterior(true);
 applyEnv();
 frame();
 </script>
