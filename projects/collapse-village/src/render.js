@@ -22,18 +22,47 @@ import { settledVariant } from './wfc.js';
 import { COLOURS, PROPORTIONS }
   from '../../../shared/character-spec.js';
 
-export function boardGeometry(w, h) {
-  // Board width is SIZE * tw. Board height is SIZE * th plus the
-  // cliff drop and headroom for roofs and the church spire.
+// Visual extent of the island in tile-width units, measured
+// from oy (the centre of tile 0,0). Above covers the church
+// spire on the back tile; below covers the front diamond point
+// plus the cliff drop. Centring uses these, so the whole
+// island, cliff included, sits in the middle of the band
+// between the top labels and the tool row. Anchoring oy near
+// the top of the screen instead left tall phones with the
+// board up under the counters and an empty bottom half.
+export const BOARD_VISUAL = { above: 1.42, below: 5.10 };
+
+export function boardBounds(geom) {
+  return {
+    top: geom.oy - BOARD_VISUAL.above * geom.tw,
+    bottom: geom.oy + BOARD_VISUAL.below * geom.tw,
+    left: geom.ox - SIZE * geom.tw / 2,
+    right: geom.ox + SIZE * geom.tw / 2
+  };
+}
+
+export function boardGeometry(w, h, layout) {
+  // layout.top and layout.bottom are the screen bands taken by
+  // the top labels and the tool row, in CSS pixels, measured
+  // by main.js. The board is centred in what is left. With no
+  // layout (the postcard) it centres in the whole frame.
+  const top = layout && layout.top ? layout.top : 0;
+  const bottom = layout && layout.bottom ? layout.bottom : 0;
+  const bandH = Math.max(120, h - top - bottom);
+  const visualH = BOARD_VISUAL.above + BOARD_VISUAL.below;
   const twByWidth = (w * 0.94) / SIZE;
-  const twByHeight = (h * 0.86) / (SIZE * 0.5 + 1.15);
+  const twByHeight = bandH / visualH;
   const tw = Math.min(twByWidth, twByHeight);
   const th = tw / 2;
+  const bandCentre = top + bandH / 2;
   return {
     tw, th,
     ox: w / 2,
-    oy: h * 0.06 + th,
-    cliff: tw * 0.85
+    oy: bandCentre -
+      (BOARD_VISUAL.below - BOARD_VISUAL.above) / 2 * tw,
+    cliff: tw * 0.85,
+    layoutTop: top,
+    layoutBottom: bottom
   };
 }
 
@@ -846,29 +875,37 @@ export function drawCharacter(ctx, geom, view) {
 }
 
 export function drawScene(ctx, w, h, view) {
-  const geom = boardGeometry(w, h);
+  const geom = boardGeometry(w, h, view.layout);
   const { palette, nightF, time } = view;
   ctx.fillStyle = lerpColour(palette.sky, '#141C2A', nightF);
   ctx.fillRect(0, 0, w, h);
 
+  // Sky dressing stays below the top labels. Clouds drift in
+  // the empty sky above the island, never behind the counters.
+  const skyTop = geom.layoutTop + 26;
+  const boardTop = boardBounds(geom).top;
   if (nightF > 0.03) {
     ctx.fillStyle = 'rgba(243,239,230,' +
       (0.85 * nightF).toFixed(3) + ')';
     for (let k = 0; k < 90; k++) {
-      const sx = hash(k, 1, 5) * w, sy = hash(k, 2, 6) * h * 0.55;
+      const sx = hash(k, 1, 5) * w;
+      const sy = skyTop + hash(k, 2, 6) *
+        Math.max(40, (h - geom.layoutBottom - skyTop) * 0.6);
       ctx.fillRect(sx, sy, 1.6, 1.6);
     }
+    const moonY = Math.max(skyTop + 8, boardTop - 34);
     ctx.fillStyle = 'rgba(243,239,230,' + nightF.toFixed(3) + ')';
-    ctx.beginPath(); ctx.arc(w * 0.86, h * 0.10, 17, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.arc(w * 0.86, moonY, 17, 0, Math.PI * 2); ctx.fill();
     ctx.fillStyle = lerpColour(palette.sky, '#141C2A', nightF);
-    ctx.beginPath(); ctx.arc(w * 0.86 + 8, h * 0.10 - 4, 14, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.arc(w * 0.86 + 8, moonY - 4, 14, 0, Math.PI * 2); ctx.fill();
   }
   if (nightF < 0.97) {
     ctx.fillStyle = 'rgba(255,255,255,' +
       (0.75 * (1 - nightF)).toFixed(3) + ')';
+    const cloudBand = Math.max(24, boardTop - 30 - skyTop);
     for (let k = 0; k < 4; k++) {
       const cx = ((hash(k, 3, 8) + time * 0.004 * (k + 1)) % 1.15 - 0.07) * w;
-      const cy = h * (0.05 + hash(k, 4, 9) * 0.10);
+      const cy = skyTop + hash(k, 4, 9) * cloudBand;
       for (const [ox, oy, r] of [[0, 0, 20], [18, 3, 14], [-18, 4, 13]]) {
         ctx.beginPath(); ctx.arc(cx + ox, cy + oy, r, 0, Math.PI * 2); ctx.fill();
       }

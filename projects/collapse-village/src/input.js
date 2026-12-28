@@ -8,7 +8,11 @@ export function attachInput(canvas, handlers) {
     const rect = canvas.getBoundingClientRect();
     const px = event.clientX - rect.left;
     const py = event.clientY - rect.top;
-    const geom = boardGeometry(rect.width, rect.height);
+    // Same layout insets the frame was drawn with, so a tap
+    // lands on the tile under the finger after the board moved
+    // to the centre of the screen.
+    const layout = handlers.layout ? handlers.layout() : null;
+    const geom = boardGeometry(rect.width, rect.height, layout);
     return pickCell(geom, px, py);
   }
 

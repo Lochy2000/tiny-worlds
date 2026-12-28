@@ -191,6 +191,12 @@ Write down what is off, fix it, then tick.
       walking away, scarf trailing. Marker
       collapse-traveller-2026-12-28. Tick after a live look
       day and night, both facings.
+- [ ] Board centred on a tall phone, 28 Dec 2026: island in
+      the middle of the band between the top labels and the
+      tool row, counters stacked under the title clear of the
+      board and clouds, taps still landing on the tile under
+      the finger. Marker collapse-layout-2026-12-28. Tick
+      after a live look.
 - [ ] Four seasons and night on a phone. Windows and lamps
       lit, ghost dots still readable at night, season fade
       smooth with no snap.

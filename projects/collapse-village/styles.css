@@ -20,33 +20,59 @@ body.night { background: #141C2A; color: var(--paper); }
 .ui { position: fixed; z-index: 5; }
 #topbar {
   top: 0; left: 0; right: 0;
-  display: flex; justify-content: space-between; align-items: flex-start;
-  gap: 12px;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  grid-template-areas:
+    "title menu"
+    "counters counters"
+    "seed seed";
+  column-gap: 12px; row-gap: 2px;
   padding: calc(12px + env(safe-area-inset-top))
     calc(16px + env(safe-area-inset-right)) 0
     calc(16px + env(safe-area-inset-left));
   pointer-events: none;
 }
-#title { font-size: 20px; font-weight: 700; letter-spacing: 0.01em; line-height: 1.1; white-space: nowrap; }
+#title {
+  grid-area: title;
+  font-size: 20px; font-weight: 700; letter-spacing: 0.01em;
+  line-height: 1.1; white-space: nowrap; align-self: center;
+}
+/* Counters and seed stack under the title on the left, one
+   line each. The old right-hand column wrapped into three
+   lines on a phone and sat on top of the board and clouds. */
+#counters {
+  grid-area: counters;
+  font-family: "IBM Plex Mono", monospace; font-size: 12px;
+  line-height: 1.5; font-variant-numeric: tabular-nums;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+#seedLabel {
+  grid-area: seed;
+  font-family: "IBM Plex Mono", monospace; font-size: 12px;
+  line-height: 1.5; opacity: 0.72; white-space: nowrap;
+}
+#menuBtn {
+  grid-area: menu; align-self: center;
+  font-family: "IBM Plex Mono", monospace; font-size: 12px;
+  color: inherit; background: none; border: none;
+  border-bottom: 2px solid currentColor; cursor: pointer;
+  padding: 6px 0 2px; pointer-events: auto;
+}
+/* The hint floats under the labels and fades out. It takes no
+   layout space, so the board band does not jump when it goes. */
 #hint {
+  position: absolute; top: calc(100% + 8px);
+  left: calc(16px + env(safe-area-inset-left));
   font-family: "IBM Plex Mono", monospace; font-size: 11px;
-  margin-top: 4px; max-width: 320px; line-height: 1.45;
+  max-width: 320px; line-height: 1.45;
   animation: hintFade 6.5s ease forwards;
 }
 @keyframes hintFade {
   0%, 78% { opacity: 0.72; }
   100% { opacity: 0; }
 }
-#topright { text-align: right; font-family: "IBM Plex Mono", monospace; font-size: 12px; line-height: 1.55; min-width: 0; }
-#counters { font-variant-numeric: tabular-nums; white-space: normal; overflow-wrap: break-word; }
-#seedLabel { opacity: 0.72; }
-#menuBtn {
-  font: inherit; color: inherit; background: none; border: none;
-  border-bottom: 2px solid currentColor; cursor: pointer;
-  padding: 6px 0 2px; pointer-events: auto;
-}
 #menu {
-  top: calc(96px + env(safe-area-inset-top));
+  top: calc(52px + env(safe-area-inset-top));
   right: calc(16px + env(safe-area-inset-right));
   display: flex; flex-direction: column; align-items: stretch;
   min-width: 190px; padding: 6px 0;
@@ -118,9 +144,9 @@ body.night .strip {
 
 @media (max-width: 700px) {
   #title { font-size: 17px; }
-  #hint { font-size: 10px; max-width: 168px; }
-  #topright { font-size: 11px; }
-  #caption { bottom: calc(108px + env(safe-area-inset-bottom)); font-size: 12px; }
+  #hint { font-size: 10px; max-width: 240px; }
+  #counters, #seedLabel, #menuBtn { font-size: 11px; }
+  #caption { font-size: 12px; }
   .strip button { font-size: 13px; padding: 8px 6px; min-height: 46px; }
   .strip .key { display: none; }
 }
@@ -129,7 +155,7 @@ body.night .strip {
    right edge. */
 @media (max-width: 400px) {
   #title { font-size: 15px; }
-  #hint { font-size: 9px; max-width: 132px; }
-  #topright { font-size: 10px; }
+  #hint { font-size: 9px; max-width: 200px; }
+  #counters, #seedLabel, #menuBtn { font-size: 10px; }
   .strip button { font-size: 12px; padding: 7px 5px; }
 }

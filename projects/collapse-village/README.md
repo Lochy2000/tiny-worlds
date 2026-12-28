@@ -136,7 +136,10 @@ away.
   (shared palette and proportions, face and pack facings,
   marker collapse-traveller-2026-12-28) was screenshot-checked
   from a preview on 28 Dec 2026, day and night, phone and
-  desktop. This repo copy has not had a browser render check
+  desktop. The layout pass (marker collapse-layout-2026-12-28)
+  centres the board between the top labels and the tool row
+  on tall phones and stacks the counters under the title.
+  This repo copy has not had a browser render check
   in the build environment, so tile taps and the look on a
   real phone are still the check that counts.
 - Forces next to settled tiles are often refused. That is the

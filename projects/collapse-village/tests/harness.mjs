@@ -23,7 +23,8 @@ import {
   counts, snapshot, restore
 } from '../src/wfc.js';
 import {
-  boardGeometry, pickCell, cellCentre, drawCharacter, TRAVELLER_DRAW
+  boardGeometry, boardBounds, pickCell, cellCentre,
+  drawCharacter, TRAVELLER_DRAW
 } from '../src/render.js';
 import { COLOURS, PROPORTIONS }
   from '../../../shared/character-spec.js';
@@ -190,6 +191,41 @@ for (const [w, h, label] of [[390, 844, 'phone'], [1440, 900, 'desktop'], [320, 
     'board ' + Math.round(boardW) + 'px of ' + w + 'px');
 }
 
+// Layout: the board centres in the band between the top labels
+// and the tool row, at tall-phone, phone, narrow and desktop
+// sizes. Regression for the 28 Dec phone screenshot: board up
+// under the counters, empty bottom half. Picking must stay
+// exact at the centred position, since input uses the same
+// layout insets as the frame.
+for (const [w, h, top, bottom, label] of [
+  [390, 867, 104, 64, 'tall phone 1080x2400 aspect'],
+  [390, 844, 104, 64, 'phone'],
+  [320, 640, 100, 60, 'narrow phone'],
+  [1440, 900, 104, 64, 'desktop'],
+  [1200, 1200, 36, 96, 'postcard']
+]) {
+  const geom = boardGeometry(w, h, { top, bottom });
+  const b = boardBounds(geom);
+  const bandCentre = top + (h - top - bottom) / 2;
+  const boardCentre = (b.top + b.bottom) / 2;
+  let picking = true;
+  for (let y = 0; y < SIZE; y++) {
+    for (let x = 0; x < SIZE; x++) {
+      const c = cellCentre(geom, x, y);
+      const picked = pickCell(geom, c.sx, c.sy);
+      if (!picked || picked.x !== x || picked.y !== y) picking = false;
+    }
+  }
+  check('board centred in band, ' + label,
+    Math.abs(boardCentre - bandCentre) < 1 &&
+    b.top >= top - 1 && b.bottom <= h - bottom + 1 &&
+    b.left >= 0 && b.right <= w,
+    'top ' + Math.round(b.top) + ' bottom ' + Math.round(b.bottom) +
+    ' band ' + top + '..' + (h - bottom) +
+    ' centre off by ' + Math.abs(boardCentre - bandCentre).toFixed(2));
+  check('picking exact after centring, ' + label, picking);
+}
+
 // Declutter shell: one tool row, one Menu, no Night button,
 // no second action row, visible build marker.
 {
@@ -203,7 +239,7 @@ for (const [w, h, label] of [[390, 844, 'phone'], [1440, 900, 'desktop'], [320, 
       'auto,speed,season,undo,reroll,reseed,postcard,sound,help' &&
       !html.includes('id="actions"'), actions.join());
   check('visible build marker',
-    (html.match(/collapse-traveller-2026-12-28/g) || []).length >= 2);
+    (html.match(/collapse-layout-2026-12-28/g) || []).length >= 2);
   const css = readFileSync(new URL('../styles.css', import.meta.url), 'utf8');
   check('hint fades at 6.5s', css.includes('hintFade 6.5s'));
   const ui = readFileSync(new URL('../src/ui.js', import.meta.url), 'utf8');

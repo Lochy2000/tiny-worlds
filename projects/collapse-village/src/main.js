@@ -40,6 +40,19 @@ const undoStack = [];
 
 const ui = createUi({ onTool, onAction });
 
+// Screen bands taken by the top labels and the tool row. The
+// board centres between them, so a tall phone gets the island
+// in the middle instead of up under the counters. Measured
+// from the DOM, so safe areas and wrapped rows count too.
+function layoutInsets() {
+  const topbar = document.getElementById('topbar');
+  const bottombar = document.getElementById('bottombar');
+  return {
+    top: Math.ceil(topbar.getBoundingClientRect().bottom) + 10,
+    bottom: Math.ceil(bottombar.getBoundingClientRect().height) + 10
+  };
+}
+
 function currentPalette() {
   return paletteForBlend(seasonBlend(cycle));
 }
@@ -160,7 +173,8 @@ function postcard() {
   const octx = off.getContext('2d');
   drawScene(octx, off.width, off.height, viewState({
     time: performance.now() / 1000, now: performance.now(),
-    ripples: null, hover: null
+    ripples: null, hover: null,
+    layout: { top: 36, bottom: 96 }
   }));
   octx.fillStyle =
     nightFactor(cycle.dayPhase) > 0.45 ? '#F3EFE6' : '#1A1714';
@@ -223,6 +237,7 @@ function onAction(action) {
 }
 
 attachInput(canvas, {
+  layout: layoutInsets,
   onTap,
   onHover(cell) { hover = cell; },
   onKey(key) {
@@ -282,7 +297,8 @@ function frame(now) {
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   drawScene(ctx, innerWidth, innerHeight, viewState({
-    time: now / 1000, now, ripples, hover
+    time: now / 1000, now, ripples, hover,
+    layout: layoutInsets()
   }));
   requestAnimationFrame(frame);
 }
