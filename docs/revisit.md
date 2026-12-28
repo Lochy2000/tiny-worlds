@@ -160,6 +160,13 @@ Write down what is off, fix it, then tick.
       postcard, sound, how to play), gravity/time sliders that dim
       when untouched, zoom buttons gone, hint fades. Shader,
       orbits and character untouched in that pass.
+- [ ] Same traveller, 28 Dec 2026: shared model from
+      `shared/traveller3d.js`, canonical Small Planet build,
+      waving on the rock, scarf streaming toward the hole.
+      Marker event-horizon-traveller-2026-12-28. Tick after a
+      live look at default, mid and top-down: hat band,
+      bedroll, face three-quarter, arcs unchanged over and
+      under the shadow.
 - [ ] Character on the rock: hat, backpack, scarf streaming in,
       inside the portrait frame.
 - [ ] Gravity and time speed toggles. Pause, clear, reset, mute.

@@ -353,6 +353,7 @@ function check(name, ok, detail = '') {
   const ui = read('../src/ui.js');
   const main = read('../src/main.js');
   const world = read('../src/world.js');
+  const character = read('../src/character.js');
   for (const id of ['menuBtn', 'pauseBtn', 'clearBtn', 'resetBtn',
       'postcardBtn', 'soundBtn', 'helpBtn', 'throwBtn', 'lookBtn',
       'gravitySlider', 'timeSlider']) {
@@ -363,7 +364,41 @@ function check(name, ok, detail = '') {
     check(`shell has no ${gone}`, !shell.includes(gone) && !ui.includes(gone));
   }
   check('marker visible in hint and menu',
-    (shell.match(/event-horizon-declutter-2026-12-27/g) || []).length >= 3);
+    (shell.match(/event-horizon-traveller-2026-12-28/g) || []).length >= 3
+      && ui.includes('event-horizon-traveller-2026-12-28')
+      && !shell.includes('event-horizon-declutter-2026-12-27')
+      && !ui.includes('event-horizon-declutter-2026-12-27'));
+  // Same traveller as the other pieces: the rock figure is
+  // the shared builder at 1.45 scale, posed in character.js.
+  // The old simplified figure and its colours are gone.
+  check('character imports the shared traveller builder',
+    character.includes("from '../../../shared/traveller3d.js'")
+      && character.includes('buildTraveller')
+      && character.includes('blinkScale'));
+  check('world uses the rock character adapter',
+    world.includes('buildRockCharacter(THREE)')
+      && world.includes('poseRockCharacter(character.userData, elapsed)')
+      && !world.includes('function buildCharacter()'));
+  check('old figure colours gone from character and world',
+    !character.includes('#D9A066') && !world.includes('#D9A066')
+      && !character.includes('#3A3F4A') && !world.includes('#3A3F4A'));
+  check('traveller scale and base match the old figure',
+    character.includes('TRAVELLER_SCALE = 1.45')
+      && character.includes('FIGURE_BASE_Y = 0.35')
+      && character.includes('Math.sin(elapsed * 1.7) * 0.04'));
+  check('rock meshes unchanged',
+    character.includes('DodecahedronGeometry(1.5, 0)')
+      && character.includes('rock.scale.set(1.25, 0.75, 1)')
+      && character.includes('DodecahedronGeometry(0.7, 0)'));
+  check('wave keeps the old speed and swing, arm raised',
+    character.includes('Math.sin(elapsed * 5.2)')
+      && character.includes('2.5 + wave * 0.38'));
+  check('scarf flipped to stream toward the hole',
+    character.includes('scarfBase = [1.9, 0.65, 0.15, -0.1]')
+      && character.includes('Math.sin(elapsed * 6 - i * 1.2)'));
+  check('braced legs and blink in the pose',
+    character.includes('t.legL.rotation.set(-0.18, 0, -0.16)')
+      && character.includes('blinkScale(elapsed)'));
   check('gravity slider range in shell',
     shell.includes('min="0.50" max="1.80" step="0.05" value="1.00"'));
   check('time slider range in shell',

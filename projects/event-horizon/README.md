@@ -98,8 +98,11 @@ speed is scaled against the circular orbit speed where the planet
 starts, so a thumb drag of about half the start radius reaches orbit
 speed at any camera distance.
 
-The character on the rock is holding on. His scarf streams toward the
-hole. He is fine.
+The traveller on the rock is the same traveller as the other pieces,
+built by the shared module in `shared/traveller3d.js`: brick hat with
+an ochre band, ochre backpack, cream bedroll. He is holding on with
+one hand and waving with the other, and his brick scarf streams
+toward the hole. He is fine.
 
 ## Structure
 
@@ -110,7 +113,8 @@ in Node: orbit stability, precession and energy drift on a tight
 pass, prediction accuracy, eating, merging, achievements, stretch
 cap, frame-rate independence, camera fit at phone and desktop shapes,
 throw scaling. `framing.js` holds the camera fit maths.
-`world.js` draws, `input.js`
+`world.js` draws the hole and planets, `character.js` builds and
+poses the traveller on his rock from the shared module, `input.js`
 reads gestures, `audio.js` hums, `ui.js` labels, `main.js` wires it.
 
 ## Running it

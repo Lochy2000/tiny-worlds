@@ -6,6 +6,7 @@ import { COL, TYPES, CHARACTER_POS, CHARACTER_SCALE } from './config.js';
 import { FOV_DEG } from './framing.js';
 import { stretchAt } from './physics.js';
 import { horizonOf } from './sim.js';
+import { buildRockCharacter, poseRockCharacter } from './character.js';
 
 // The hole, disc and lensed arcs are one camera-facing billboard
 // shader, not separate meshes. The mesh version read as two rings
@@ -302,81 +303,6 @@ function buildPlanetMesh(typeKey) {
   return group;
 }
 
-// The character on a rock at the edge, holding on, scarf streaming
-// toward the hole. Same little figure as Small Planet and Endless Hills.
-function buildCharacter() {
-  const g = new THREE.Group();
-  const mat = (c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.95, flatShading: true });
-
-  const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(1.5, 0), mat('#5A5148'));
-  rock.scale.set(1.25, 0.75, 1);
-  rock.position.y = -0.7;
-  g.add(rock);
-  const rock2 = new THREE.Mesh(new THREE.DodecahedronGeometry(0.7, 0), mat('#6B6156'));
-  rock2.position.set(1.3, -1.1, 0.4);
-  g.add(rock2);
-
-  const figure = new THREE.Group();
-  figure.position.y = 0.35;
-  g.add(figure);
-
-  const legs = new THREE.Mesh(new THREE.CylinderGeometry(0.21, 0.26, 0.55, 8), mat('#3A3F4A'));
-  legs.position.y = 0.28;
-  figure.add(legs);
-  const coat = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.42, 0.75, 10), mat(COL.teal));
-  coat.position.y = 0.9;
-  figure.add(coat);
-  const pack = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.62, 0.3), mat(COL.ochre));
-  pack.position.set(0, 0.95, -0.42);
-  figure.add(pack);
-  const bedroll = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 0.52, 8), mat(COL.paper));
-  bedroll.rotation.z = Math.PI / 2;
-  bedroll.position.set(0, 1.32, -0.42);
-  figure.add(bedroll);
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.32, 14, 10), mat('#D9A066'));
-  head.position.y = 1.58;
-  figure.add(head);
-  const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.46, 0.46, 0.07, 14), mat(COL.brick));
-  brim.position.y = 1.78;
-  figure.add(brim);
-  const crown = new THREE.Mesh(new THREE.CylinderGeometry(0.27, 0.33, 0.34, 12), mat(COL.brick));
-  crown.position.y = 1.96;
-  figure.add(crown);
-
-  // One arm waves, the other holds the rock.
-  const waveArm = new THREE.Group();
-  waveArm.position.set(0.36, 1.18, 0);
-  const waveMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.1, 0.62, 7), mat(COL.teal));
-  waveMesh.position.y = 0.3;
-  waveArm.add(waveMesh);
-  const hand = new THREE.Mesh(new THREE.SphereGeometry(0.11, 8, 6), mat('#D9A066'));
-  hand.position.y = 0.64;
-  waveArm.add(hand);
-  waveArm.rotation.z = -2.4;
-  figure.add(waveArm);
-  const holdArm = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.1, 0.66, 7), mat(COL.teal));
-  holdArm.position.set(-0.42, 0.85, 0.1);
-  holdArm.rotation.z = 0.7;
-  figure.add(holdArm);
-
-  // Scarf: three segments streaming toward the hole (+z in local space,
-  // the group is rotated to point that way).
-  const scarf = [];
-  for (let i = 0; i < 3; i++) {
-    const seg = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.13, 0.42), mat(COL.brick));
-    seg.position.set(0, 1.42, 0.35 + i * 0.4);
-    figure.add(seg);
-    scarf.push(seg);
-  }
-  const wrap = new THREE.Mesh(new THREE.TorusGeometry(0.27, 0.11, 8, 14), mat(COL.brick));
-  wrap.rotation.x = Math.PI / 2;
-  wrap.position.y = 1.4;
-  figure.add(wrap);
-
-  g.userData = { waveArm, scarf, figure };
-  return g;
-}
-
 export function createWorld(canvas, onResize = () => {}) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
@@ -406,7 +332,7 @@ export function createWorld(canvas, onResize = () => {}) {
   holePlane.renderOrder = 2;
   holeGroup.add(glowPlane, holePlane);
 
-  const character = buildCharacter();
+  const character = buildRockCharacter(THREE);
   character.scale.setScalar(CHARACTER_SCALE);
   character.position.set(CHARACTER_POS.x, CHARACTER_POS.y, CHARACTER_POS.z);
   character.lookAt(0, -2, 0);
@@ -552,13 +478,7 @@ export function createWorld(canvas, onResize = () => {}) {
     }
     discLight.intensity = 260 + sim.flare * 900;
 
-    const { waveArm, scarf, figure } = character.userData;
-    waveArm.rotation.z = -2.4 + Math.sin(elapsed * 5.2) * 0.38;
-    figure.position.y = 0.35 + Math.sin(elapsed * 1.7) * 0.04;
-    scarf.forEach((seg, i) => {
-      seg.position.y = 1.42 + Math.sin(elapsed * 6 - i * 1.2) * 0.07 * (i + 1);
-      seg.rotation.x = Math.sin(elapsed * 6 - i * 1.2) * 0.16;
-    });
+    poseRockCharacter(character.userData, elapsed);
     character.position.y = CHARACTER_POS.y + Math.sin(elapsed * 0.55) * 0.3;
 
     for (let i = flashes.length - 1; i >= 0; i--) {

@@ -76,7 +76,7 @@ export function createUi(callbacks) {
     hint.innerHTML = (mode === 'look'
       ? 'Drag to look around the hole. Pinch or scroll to zoom in close.'
       : 'Drag to throw. Tap Look to orbit the hole, pinch zooms right in.')
-      + '<br>event-horizon-declutter-2026-12-27';
+      + '<br>event-horizon-traveller-2026-12-28';
     showHint();
   }
   throwBtn.addEventListener('click', () => callbacks.onMode('throw'));
