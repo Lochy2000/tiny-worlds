@@ -15,16 +15,34 @@
     pointer-events: none; user-select: none; -webkit-user-select: none;
   }
   #title { top: 18px; left: 20px; font-size: 20px; font-weight: 600; letter-spacing: 0.02em; }
-  #hint { top: 46px; left: 20px; font-size: 13px; color: #5A5348; }
-  #found { top: 20px; right: 20px; font-size: 13px; font-variant-numeric: tabular-nums; }
+  #hint { top: 46px; left: 20px; font-size: 13px; color: #5A5348;
+    transition: opacity 1.2s ease; }
+  #hint.faded { opacity: 0; }
+  #found { top: 20px; right: 92px; font-size: 13px; font-variant-numeric: tabular-nums; }
   #caption { bottom: 20px; left: 20px; font-size: 14px; min-height: 1em; }
-  #daynight {
-    bottom: 16px; right: 20px; font-size: 14px; pointer-events: auto;
+  .label { transition: color 1.2s ease; }
+  #menuBtn {
+    top: 16px; right: 20px; font-size: 14px; pointer-events: auto;
     background: none; border: none; padding: 4px 0; cursor: pointer;
     border-bottom: 1px solid #1A1714; font-family: inherit; color: #1A1714;
   }
-  body.night .label, body.night #daynight { color: #EDE8DE; border-color: #EDE8DE; }
+  #menu {
+    position: fixed; z-index: 3; top: 48px; right: 20px; min-width: 190px;
+    background: #F3EFE6; border: 1px solid #1A1714; padding: 10px 14px;
+    font-family: Archivo, "Helvetica Neue", Arial, sans-serif; color: #1A1714;
+  }
+  #menu button {
+    display: block; width: 100%; text-align: left; background: none;
+    border: none; padding: 7px 0; cursor: pointer; font: inherit;
+    font-size: 14px; color: inherit;
+  }
+  #howText { font-size: 13px; line-height: 1.45; color: #5A5348;
+    max-width: 240px; padding: 4px 0 8px; }
+  #buildMark { font-size: 11px; color: #8A8178; padding-top: 8px; }
+  body.night .label, body.night #menuBtn { color: #EDE8DE; border-color: #EDE8DE; }
   body.night #hint { color: #B9B2A4; }
+  body.night #menu { background: #23262E; border-color: #EDE8DE; color: #EDE8DE; }
+  body.night #howText { color: #B9B2A4; }
 </style>
 <script type="importmap">
 { "imports": { "three": "https://unpkg.com/three@0.160.0/build/three.module.js" } }
@@ -33,10 +51,18 @@
 <body>
 <canvas id="scene"></canvas>
 <div class="label" id="title">The Room</div>
-<div class="label" id="hint">Drag to look around. Tap things.</div>
+<div class="label" id="hint">Drag to look around. Tap things. room-declutter-2026-12-28</div>
 <div class="label" id="found">Found 0 / 16</div>
 <div class="label" id="caption"></div>
-<button class="label" id="daynight" type="button">Night</button>
+<button class="label" id="menuBtn" type="button" aria-expanded="false">Menu</button>
+<div id="menu" hidden>
+  <button id="lightBtn" type="button">Light</button>
+  <button id="soundBtn" type="button">Sound on</button>
+  <button id="howBtn" type="button" aria-expanded="false">How to play</button>
+  <div id="howText" hidden>Drag to look around, scroll or pinch to zoom. Tap things: there are sixteen to find. The light cycles on its own, day to dusk to night to dawn. Light in this menu jumps to the next part of the cycle.</div>
+  <button id="resetBtn" type="button">Reset found</button>
+  <div id="buildMark">room-declutter-2026-12-28</div>
+</div>
 
 <script type="module">
 import * as THREE from 'three';
@@ -146,7 +172,9 @@ const bounce = k => Math.sin(k * Math.PI);
 
 /* --- Sound: quiet WebAudio, created on first tap, never autoplay ------ */
 let audio = null;
+let soundOn = true;
 function tone(freq, dur = 0.18, type = 'sine', gain = 0.05, when = 0) {
+  if (!soundOn) return;
   if (!audio) audio = new (window.AudioContext || window.webkitAudioContext)();
   if (audio.state === 'suspended') audio.resume();
   const o = audio.createOscillator(), g = audio.createGain();
@@ -284,7 +312,7 @@ tree(-11.0, 3.1, 1.05, 0x8A7A35);
 tree(-11.4, 6.2, 1.35, 0x6E8B57);
 /* Sky backdrop plane behind the houses; colour lerps with day/night. */
 const skyMat = new THREE.MeshBasicMaterial({ color: 0xDCE8E4 });
-const sky = new THREE.Mesh(new THREE.PlaneGeometry(34, 16), skyMat);
+const sky = new THREE.Mesh(new THREE.PlaneGeometry(52, 24), skyMat);
 sky.position.set(-15.5, 5, 0); sky.rotation.y = Math.PI / 2; scene.add(sky);
 
 /* --- Furniture ---------------------------------------------------------- */
@@ -688,6 +716,7 @@ function poke(id) {
   const caption = action();
   if (caption) captionEl.textContent = caption;
   if (!found.has(id)) {
+    if (found.size === 0) document.getElementById('hint').classList.add('faded');
     found.add(id);
     foundEl.textContent = 'Found ' + found.size + ' / ' + pokeables.size;
     if (found.size === pokeables.size) captionEl.textContent = "That's everything. For now.";
@@ -763,7 +792,10 @@ register('blind', [blind, blindRoll, blindBar], () => {
   return R.blindDown ? 'Blind down. Balcony gone.' : 'Blind up. There is the balcony.';
 });
 register('lamp', [R.lampShade], () => {
-  R.lampOn = !R.lampOn;
+  /* Poking the lamp takes it off the light cycle: it stays
+     as you left it instead of easing on at dusk. */
+  lampManual = true;
+  R.lampOn = lampLevel <= 0.5;
   return R.lampOn ? 'Lamp on.' : 'Lamp off.';
 });
 register('fish', [R.tankBig.group, R.tankSmall.group], () => {
@@ -785,11 +817,20 @@ register('cable-reel', [reel], () => {
   return 'Blue cable. There is always blue cable.';
 });
 
-/* --- Day and night -------------------------------------------------------
-   One parameter, envT, 0 for day and 1 for night. Every colour and
-   intensity below is a lerp on it, so the change is smooth and the
-   state can sit anywhere in between while it animates. */
-let envT = 0, envTarget = 0;
+/* --- Light cycle ---------------------------------------------------------
+   Declutter pass (28 Dec 2026): no Day/Night buttons. The light
+   cycles itself over 240 seconds: 80 day, 40 dusk, 80 night,
+   40 dawn, opening mid-day so dusk begins about 30 seconds in.
+   One parameter, envT, 0 for day and 1 for night, plus an amber
+   amount that peaks mid-dusk and mid-dawn. Every colour and
+   intensity is a lerp on those two, so the change is smooth
+   and can sit anywhere in between. The lamp eases on as dusk
+   falls and off at dawn, unless poked, which takes it manual.
+   Menu Light jumps to the next part of the cycle. */
+const LIGHT_CYCLE = 240, LIGHT_START = 50;
+let lightClock = LIGHT_START;
+let envT = 0, amberT = 0;
+let lampLevel = 0, lampManual = false;
 const DAY = {
   bg: new THREE.Color(PAPER), sky: new THREE.Color(0xDCE8E4),
   sun: 2.6, hemi: 0.85, sunCol: new THREE.Color(0xFFE3C0)
@@ -798,28 +839,74 @@ const NIGHT = {
   bg: new THREE.Color(0x23262E), sky: new THREE.Color(0x2A3140),
   sun: 0.25, hemi: 0.22, sunCol: new THREE.Color(0x9AB4D8)
 };
+const AMBER = {
+  bg: new THREE.Color(0xE8C9A8), sky: new THREE.Color(0xE8A868),
+  sunCol: new THREE.Color(0xE8873A)
+};
+const smooth = k => k * k * (3 - 2 * k);
+function lightState(phase) {
+  const p = ((phase % LIGHT_CYCLE) + LIGHT_CYCLE) % LIGHT_CYCLE;
+  if (p < 80) return { name: 'Day', env: 0, amber: 0 };
+  if (p < 120) { const k = (p - 80) / 40;
+    return { name: 'Dusk', env: smooth(k), amber: Math.sin(k * Math.PI) }; }
+  if (p < 200) return { name: 'Night', env: 1, amber: 0 };
+  const k = (p - 200) / 40;
+  return { name: 'Dawn', env: 1 - smooth(k), amber: Math.sin(k * Math.PI) };
+}
 function applyEnv() {
-  scene.background.copy(DAY.bg).lerp(NIGHT.bg, envT);
-  skyMat.color.copy(DAY.sky).lerp(NIGHT.sky, envT);
-  sun.intensity = DAY.sun + (NIGHT.sun - DAY.sun) * envT;
-  sun.color.copy(DAY.sunCol).lerp(NIGHT.sunCol, envT);
+  skyMat.color.copy(DAY.sky).lerp(NIGHT.sky, envT).lerp(AMBER.sky, amberT * 0.5);
+  /* Page background matches the sky, so the backdrop plane
+     edge never shows against it. */
+  scene.background.copy(skyMat.color);
+  sun.intensity = DAY.sun + (NIGHT.sun - DAY.sun) * envT + amberT * 0.5;
+  sun.color.copy(DAY.sunCol).lerp(NIGHT.sunCol, envT).lerp(AMBER.sunCol, amberT * 0.65);
   hemi.intensity = DAY.hemi + (NIGHT.hemi - DAY.hemi) * envT;
   neighbourWindows.emissiveIntensity = envT * 1.4;
-  lampLight.intensity = R.lampOn ? 14 + envT * 22 : 0;
-  R.lampShadeMat.emissiveIntensity = R.lampOn ? 0.55 + envT * 0.9 : 0;
+  lampLight.intensity = lampLevel * (14 + envT * 22);
+  R.lampShadeMat.emissiveIntensity = lampLevel * (0.55 + envT * 0.9);
   const peg = R.pegOn ? 1 : 0;
   R.pegLedMat.emissiveIntensity = peg * (0.9 + envT * 1.8);
   R.pegHalo.material.opacity = peg * (0.10 + envT * 0.22);
   pegLight.intensity = peg * (3 + envT * 9);
+  document.body.classList.toggle('night', envT > 0.5);
 }
-const dayNightBtn = document.getElementById('daynight');
-dayNightBtn.addEventListener('click', () => {
-  envTarget = envTarget ? 0 : 1;
-  dayNightBtn.textContent = envTarget ? 'Day' : 'Night';
-  document.body.classList.toggle('night', !!envTarget);
-  if (envTarget && !R.lampOn) R.lampOn = true;
-  captionEl.textContent = envTarget ? 'Night. Lamp on.' : 'Day again.';
+/* Menu: Light jump, Sound, How to play, Reset found. */
+const menuEl = document.getElementById('menu');
+const menuBtn = document.getElementById('menuBtn');
+menuBtn.addEventListener('click', () => {
+  menuEl.hidden = !menuEl.hidden;
+  menuBtn.setAttribute('aria-expanded', String(!menuEl.hidden));
 });
+document.getElementById('lightBtn').addEventListener('click', () => {
+  const bounds = [80, 120, 200, 240];
+  const next = bounds.find(b => lightClock % LIGHT_CYCLE < b) ?? 240;
+  lightClock += next - (lightClock % LIGHT_CYCLE);
+  captionEl.textContent = lightState(lightClock).name + '.';
+});
+const soundBtn = document.getElementById('soundBtn');
+soundBtn.addEventListener('click', () => {
+  soundOn = !soundOn;
+  soundBtn.textContent = soundOn ? 'Sound on' : 'Sound off';
+});
+const howBtn = document.getElementById('howBtn');
+howBtn.addEventListener('click', () => {
+  const how = document.getElementById('howText');
+  how.hidden = !how.hidden;
+  howBtn.setAttribute('aria-expanded', String(!how.hidden));
+});
+document.getElementById('resetBtn').addEventListener('click', () => {
+  found.clear();
+  foundEl.textContent = 'Found 0 / ' + pokeables.size;
+  captionEl.textContent = 'Found reset. Sixteen to find again.';
+});
+/* Hint fades after 16 seconds, or at the first find. */
+setTimeout(() => document.getElementById('hint').classList.add('faded'), 16000);
+/* Check hook: lets a screenshot harness jump the cycle without
+   waiting four minutes. No effect on play. */
+window.__roomLight = {
+  setPhase(p) { lightClock = p; },
+  state() { return { phase: lightClock % LIGHT_CYCLE, envT, amberT, lampLevel }; }
+};
 
 /* --- Input: drag to orbit, tap to poke -----------------------------------
    A tap is a press that moves less than 7px and lasts under 450ms.
@@ -827,7 +914,7 @@ dayNightBtn.addEventListener('click', () => {
    same pointer do both jobs without buttons. */
 const raycaster = new THREE.Raycaster();
 const pointers = new Map();
-let downAt = null, pinchDist = 0;
+let downAt = null, pinchDist = 0, userZoomed = false;
 canvas.addEventListener('pointerdown', e => {
   canvas.setPointerCapture(e.pointerId);
   pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
@@ -855,7 +942,7 @@ canvas.addEventListener('pointermove', e => {
   } else if (pointers.size === 2) {
     const [a, b] = [...pointers.values()];
     const d = Math.hypot(a.x - b.x, a.y - b.y);
-    if (pinchDist > 0) orbit.tDist = clamp(orbit.tDist * pinchDist / d, 12, 26);
+    if (pinchDist > 0) { userZoomed = true; orbit.tDist = clamp(orbit.tDist * pinchDist / d, 12, 72); }
     pinchDist = d;
   }
 });
@@ -873,7 +960,8 @@ canvas.addEventListener('pointerup', endPointer);
 canvas.addEventListener('pointercancel', endPointer);
 canvas.addEventListener('wheel', e => {
   e.preventDefault();
-  orbit.tDist = clamp(orbit.tDist + e.deltaY * 0.02, 12, 26);
+  userZoomed = true;
+  orbit.tDist = clamp(orbit.tDist + e.deltaY * 0.02, 12, 72);
 }, { passive: false });
 function ndc(e) {
   return new THREE.Vector2((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
@@ -893,9 +981,16 @@ function resize() {
   renderer.setSize(innerWidth, innerHeight);
   camera.aspect = innerWidth / innerHeight;
   camera.updateProjectionMatrix();
-  const base = camera.aspect < 0.8 ? 25 : camera.aspect < 1.2 ? 21.5 : 19;
-  orbit.tDist = clamp(orbit.tDist, 12, 26);
-  if (!resize.done) { orbit.dist = orbit.tDist = base; resize.done = true; }
+  /* Tall phones need to pull much further back or the balcony
+     and TV clip at the edges (found in the 28 Dec screenshot
+     check; 34 still clipped at 390px wide). Distance scales
+     as 27/aspect, about 58 on a tall phone, 19 on desktop.
+     Resizing reframes unless the user has zoomed. */
+  const base = clamp(27 / camera.aspect, 19, 72);
+  orbit.tDist = clamp(orbit.tDist, 12, 72);
+  if (!resize.done || !userZoomed) {
+    orbit.dist = orbit.tDist = base; resize.done = true;
+  }
 }
 addEventListener('resize', resize);
 resize();
@@ -935,8 +1030,12 @@ function frame() {
   if ((R.tvMode === 1 && tvTimer > 0.09) || (R.tvMode === 3 && tvTimer > 0.05)) {
     drawTV(t); tvTimer = 0;
   }
-  /* Day/night easing. */
-  if (Math.abs(envTarget - envT) > 0.001) envT += (envTarget - envT) * Math.min(dt * 2.2, 1);
+  /* Light cycle: advance, ease the lamp toward its target. */
+  lightClock += dt;
+  const ls = lightState(lightClock);
+  envT = ls.env; amberT = ls.amber;
+  const lampTarget = lampManual ? (R.lampOn ? 1 : 0) : (envT > 0.35 ? 1 : 0);
+  lampLevel += (lampTarget - lampLevel) * Math.min(dt * 1.5, 1);
   applyEnv();
   renderer.render(scene, camera);
 }

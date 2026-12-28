@@ -18,7 +18,8 @@ Everything else is in `src/`.
 | `src/planet.js` | Terrain maths and mesh, ocean, foam, clouds, sky, camera | Character, boat, tools |
 | `src/scatter.js` | Instanced nature and re-seating it after Raise | Collision |
 | `src/settlement.js` | Houses, paths, fences, lamps, stones, islet, bottle | Movement |
-| `src/character.js` | Character model, animation, walking, jump | Sailing |
+| `src/character.js` | Traveller adapter, walking, jump, placement | The model itself, sailing |
+| `shared/traveller3d.js` (repo root) | The traveller model and blended poses, same in every 3D piece | Placement, movement |
 | `src/boat.js` | Boat model, dock, boarding, sailing, mooring | Walking |
 | `src/tools.js` | Plant, Raise, Rain, jump | Input handling |
 | `src/input.js` | Keyboard, stick, drag look, zoom, A/D signs | Moving anything |

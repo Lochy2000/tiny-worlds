@@ -41,6 +41,12 @@ Write down what is off, fix it, then tick.
 - [ ] Fish tanks, drawers, stool and both balcony chairs in place.
 - [ ] Pegboard tap toggles the edge lighting. No flash.
 - [ ] Day and night. Night is dim, not muddy.
+- [ ] Declutter, 28 Dec 2026: no Day/Night buttons, light cycles
+      itself over 240 seconds (80 day, 40 dusk, 80 night, 40 dawn,
+      opens mid-day), amber dusk and dawn, lamp eases on and off
+      unless poked. One Menu: Light jump, Sound, How to play,
+      Reset found. Hint fades at 16 seconds or first find.
+      Marker room-declutter-2026-12-28 in hint and menu footer.
 
 ## Small Planet
 
@@ -53,6 +59,11 @@ Write down what is off, fix it, then tick.
       readable, lamps and windows lit.
 - [ ] Houses and fences block with sliding. Trees walk through.
 - [ ] Backpack and scarf look right walking, sitting and sailing.
+- [ ] Same traveller, 28 Dec 2026: this piece now builds him from
+      `shared/traveller3d.js` like the others, no local copy.
+      Geometry and pose numbers identical to the stage 2 build,
+      so nothing should look different. Marker
+      small-planet-shared-2026-12-28 in hint and menu, both shells.
 - [ ] Atmosphere stage 1 (26 Dec 2026): sky is a gradient, never
       flat white. Dusk glows toward the sun, night stays readable.
       Day, Dusk and Night buttons removed 27 Dec 2026, the sun

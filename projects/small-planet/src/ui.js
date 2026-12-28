@@ -4,7 +4,7 @@
 
 import { S } from './state.js';
 
-export const BUILD_MARKER = 'small-planet-declutter-2026-12-27';
+export const BUILD_MARKER = 'small-planet-shared-2026-12-28';
 
 const captionEl = document.getElementById('caption');
 let captionTimer = 0;

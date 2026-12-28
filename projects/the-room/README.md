@@ -19,9 +19,14 @@ and touch.
   sideboard door, the blind, the lamp, the fish tanks, the parts
   drawers, the pegboard and the cable reel. The counter at the top
   right keeps track.
-- **Night** (bottom right) switches day and night. The lamp comes on,
-  the neighbours' windows light up, and the pegboard edge lighting
-  gets brighter if you have switched it on.
+- **Light cycles on its own.** 240 seconds round: 80 day, 40 dusk,
+  80 night, 40 dawn, opening mid-day. The lamp eases on at dusk and
+  off at dawn unless you poke it, which leaves it as you set it.
+  The neighbours' windows light up at night, and the pegboard edge
+  lighting gets brighter if you have switched it on.
+- **Menu** (top right) holds Light, which jumps to the next part of
+  the cycle, Sound on or off, How to play, and Reset found. The hint
+  fades after 16 seconds or at your first find.
 
 A few worth finding: tap the TV four times to cycle through static, a
 test pattern and a small animated scene. Tap the blind to roll it down
@@ -67,12 +72,18 @@ that returns a caption. Raycasting only tests registered meshes. The
 Found counter denominator is the size of the registry, so the count
 cannot drift from the real number of things to find.
 
-### Day and night
+### The light cycle
 
-One parameter runs from 0 (day) to 1 (night). Background colour, sky,
-sun intensity and colour, hemisphere fill, neighbour window glow, lamp
-and pegboard lighting are all lerps on that parameter. Animating it
-gives a smooth change with no special cases in between.
+No Day and Night buttons. The light cycles itself over 240 seconds:
+80 day, 40 dusk, 80 night, 40 dawn, opening mid-day so dusk starts
+about 30 seconds in. One parameter runs from 0 (day) to 1 (night),
+with an amber amount peaking mid-dusk and mid-dawn. Background
+colour, sky, sun intensity and colour, hemisphere fill, neighbour
+window glow, lamp and pegboard lighting are all lerps on those two
+parameters, so every point in the cycle is smooth with no special
+cases. The lamp eases on as dusk falls and off at dawn. Poking the
+lamp takes it manual: it stays as you left it. Menu Light jumps the
+clock to the next part of the cycle.
 
 ### Sound
 

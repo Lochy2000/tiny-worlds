@@ -398,6 +398,14 @@ function setChar(dir, heading) {
   check('jointed limbs present',
     !!(char.elbowL && char.elbowR && char.kneeL && char.kneeR &&
        char.hat && char.eyes.length === 2 && char.scarfSegs.length === 4));
+  // Shared traveller: the model comes from shared/, no local
+  // copy of the builder left in character.js.
+  const charSrc = readFileSync(new URL('../src/character.js', import.meta.url), 'utf8');
+  check('traveller built by shared module',
+    charSrc.includes("from '../../../shared/traveller3d.js'") &&
+    charSrc.includes('buildTraveller(THREE)') &&
+    !charSrc.includes('LatheGeometry') &&
+    !charSrc.includes('CapsuleGeometry'));
 
   // Pose targets: exactly one pose at a time, weights sum to 1.
   const scenarios = [
@@ -519,7 +527,7 @@ function setChar(dir, heading) {
       h.includes('id="jumpBtn"')));
   check('build marker visible in hint and menu, both shells',
     [rootHtml, projHtml].every(h =>
-      (h.match(/small-planet-stick-2026-12-28/g) || []).length >= 3));
+      (h.match(/small-planet-shared-2026-12-28/g) || []).length >= 3));
   check('root shell keeps project links in the menu',
     rootHtml.includes('projects/parcel-island/') &&
     rootHtml.includes('projects/collapse-village/') &&
