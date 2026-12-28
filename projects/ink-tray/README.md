@@ -15,8 +15,9 @@ and touch.
   fine tine spacing. Drag one way, then across, for the classic
   feathered pattern.
 - **Stylus**: drag a single point to swirl and draw lines.
-- **Undo / Clear / Save print**: save downloads the pattern only, with
-  no labels in the image.
+- **Undo / Save print**: save downloads the pattern only, with no
+  labels in the image.
+- **Menu** (top right): Clear, and How to play.
 - Keys: `1` / `2` / `3` switch tools, `U` or `Ctrl+Z` undoes.
 
 ## How it works
@@ -69,19 +70,46 @@ approximation is invisible and the edges stay crisp.
 
 ### Performance notes
 
-- One render is one pass over the pixels, walking the operation list
-  per pixel. The internal resolution is capped at about 750k pixels,
-  so a render stays around a few hundred milliseconds even with many
-  operations. Flat colour upscales cleanly.
-- Strokes cache their bounding box, so pixels far from a stroke skip
-  it entirely.
-- Save print exports the already-rendered canvas bitmap with `toBlob`.
-  Re-rendering at print resolution on click would block the main
-  thread for seconds. Exporting the bitmap is instant whatever the
-  operation count.
-- The maths functions are pure and exported when run under Node, so
-  they can be unit-checked outside the browser: round-tripping the
-  drop displacement, area preservation, ring formation, comb profile.
+The tray used to slow down a lot as more dots were added.
+Re-running the exact inverse map for every operation costs
+O(pixels x operations), so every release replayed the whole
+history for every pixel. Measured before the fix, one exact
+render at 100 drops took about 610 ms at phone size and
+1825 ms at desktop size, and a combed tray took over 8 seconds.
+Full findings, numbers and trade-offs are in
+[docs/performance.md](docs/performance.md).
+
+So the pattern is also kept as a raster: one byte of colour index
+per pixel, internal resolution capped at about 750k pixels.
+
+- A new operation bakes into the raster in one pass, O(pixels),
+  however long the history is. A drop paints its disc with the new
+  ink and samples the previous raster at the inverse-displaced
+  point everywhere else. A stroke samples the previous raster at
+  `p - pull(p)`, with the pull field worked out on a coarse 4px
+  grid over the stroke bounding box and interpolated per pixel.
+  Measured in Node on the build machine: about 5.5ms per drop at
+  phone size and 6ms at desktop size, the same at 10 drops as at
+  200. A comb stroke is about 29ms phone, 16ms desktop.
+- Nearest sampling slowly erodes the thinnest rings (about 3% of
+  pixels differ from exact after 100 drops), so 500ms after the
+  last operation an exact refinement pass runs the true inverse
+  map in row slices between frames and swaps the result in. Any
+  new operation aborts and reschedules it. The settled pattern is
+  exact, and playing never waits for the pass.
+- Undo keeps a raster snapshot from before each operation, capped
+  at about 24MB. Past the cap, snapshots are pruned down to
+  checkpoints spread through the history, and undoing to a pruned
+  point rebuilds from the nearest checkpoint.
+- Clear and resize re-bake the operation list in order at the new
+  size, then schedule exact refinement.
+- Save print exports the canvas as it stands with `toBlob`. It is
+  already painted from the raster, so it is instant at any
+  operation count, even mid-refinement.
+- The maths and bake functions are pure and exported when run
+  under Node, so they can be checked outside the browser:
+  round-tripping the drop displacement, area preservation, ring
+  formation, comb profile, bake against exact, undo rebuilds.
 
 ### Palette
 

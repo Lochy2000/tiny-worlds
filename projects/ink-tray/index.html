@@ -12,6 +12,7 @@
     --hairline:rgba(26,23,20,.28);
   }
   *{box-sizing:border-box; margin:0; padding:0;}
+  [hidden]{display:none !important;}
   html,body{height:100%; overflow:hidden;}
   body{
     background:var(--paper); color:var(--ink);
@@ -19,15 +20,17 @@
     display:flex; flex-direction:column; height:100dvh;
     -webkit-user-select:none; user-select:none;
     -webkit-tap-highlight-color:transparent;
+    padding-bottom:max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px));
   }
   header,footer{
     display:flex; align-items:center; gap:1.4rem; flex-wrap:wrap;
     padding:.55rem 1rem; background:var(--paper); z-index:2;
   }
-  header{border-bottom:1px solid var(--hairline);}
+  header{border-bottom:1px solid var(--hairline); position:relative;}
   footer{border-top:1px solid var(--hairline); row-gap:.35rem;}
   h1{font-size:1rem; font-weight:700; letter-spacing:-.01em;}
-  .hint{font-size:.78rem; opacity:.72;}
+  .hint{font-size:.78rem; opacity:.72; transition:opacity .6s ease;}
+  .hint.faded{opacity:.35;}
   .spacer{flex:1;}
   button{
     appearance:none; background:none; border:0; color:var(--ink);
@@ -42,25 +45,50 @@
     display:inline-block; width:.72rem; height:.72rem; margin-right:.4rem;
     vertical-align:-.08rem; border:1px solid rgba(26,23,20,.35);
   }
+  #menu-panel{
+    position:absolute; top:100%; right:1rem; z-index:5;
+    background:var(--paper); border:1px solid var(--hairline);
+    padding:.7rem .9rem .55rem; min-width:15rem; max-width:min(20rem,92vw);
+  }
+  #menu-panel > button{display:block; padding:.4rem 0;}
+  #howto{font-size:.8rem; line-height:1.45; padding:.35rem 0 .2rem;}
+  #howto p{margin:.25rem 0;}
+  .menu-footer{
+    margin-top:.55rem; padding-top:.45rem;
+    border-top:1px solid var(--hairline);
+    font-size:.68rem; letter-spacing:.08em; opacity:.55;
+  }
   #tray-wrap{position:relative; flex:1; min-height:0;}
   canvas{position:absolute; inset:0; width:100%; height:100%; display:block; touch-action:none; cursor:crosshair;}
   #overlay{pointer-events:none;}
   @media (max-width:640px){
     header,footer{gap:.8rem; padding:.45rem .7rem;}
-    .hint{display:none;}
+    .hint{font-size:.68rem; flex-basis:100%; order:3;}
     button{font-size:.74rem; padding:.55rem .05rem;}
+    #menu-panel{right:.7rem;}
   }
 </style>
 </head>
 <body>
 <header>
   <h1>Ink Tray</h1>
-  <span class="hint">Tap to drop ink. Hold to grow it. Drag to comb.</span>
+  <span class="hint" id="hint">Tap to drop ink. Hold to grow it. Drag to comb. &middot; ink-fast-2026-12-28</span>
   <span class="spacer"></span>
   <div class="group" role="group" aria-label="Actions">
     <button id="undo" type="button">Undo</button>
-    <button id="clear" type="button">Clear</button>
     <button id="save" type="button">Save print</button>
+    <button id="menu" type="button" aria-expanded="false" aria-controls="menu-panel">Menu</button>
+  </div>
+  <div id="menu-panel" hidden>
+    <button id="clear" type="button">Clear</button>
+    <button id="howto-toggle" type="button" aria-expanded="false" aria-controls="howto">How to play</button>
+    <div id="howto" hidden>
+      <p><strong>Drop</strong> — tap to drop ink, hold to grow the drop, let go to land it. The ink cycles indigo, ochre, brick.</p>
+      <p><strong>Comb</strong> — drag to pull a comb through the tray. Pick wide, medium or fine spacing below. Drag one way, then across, for feathers.</p>
+      <p><strong>Stylus</strong> — drag one point to swirl and pull lines.</p>
+      <p>Keys: 1 Drop, 2 Comb, 3 Stylus, U or Ctrl+Z undo. Save print downloads the pattern as a PNG.</p>
+    </div>
+    <div class="menu-footer">ink-fast-2026-12-28</div>
   </div>
 </header>
 
@@ -96,29 +124,44 @@
 /*
  * Ink Tray — mathematical paper marbling.
  *
- * The pattern is never painted directly. Instead we keep an ordered list
- * of operations (drops and strokes) and work out the colour of each
- * output pixel by walking that list backwards — inverse mapping. That
- * is what keeps the colour regions flat with hairline boundaries: a
- * pixel belongs to exactly one drop, or to the paper. Nothing blends.
+ * The pattern is defined by an ordered list of operations (drops and
+ * strokes). The exact colour of an output pixel comes from walking
+ * that list backwards — inverse mapping. That is what keeps the
+ * colour regions flat with hairline boundaries: a pixel belongs to
+ * exactly one drop, or to the paper. Nothing blends.
  *
  * Drop displacement (the classic ebru model, after Aubrey Jaffer):
  * when a drop of radius r lands, every point already on the tray at
  * distance d from the drop centre is pushed radially out to
  * sqrt(d^2 + r^2). The map preserves area, so earlier colours are
  * compressed into thin rings around the new drop instead of being
- * covered by it. The inverse, used while rendering, is just as simple:
- * a point at distance d > r came from sqrt(d^2 - r^2); a point with
- * d <= r is inside the drop itself.
+ * covered by it. The inverse is just as simple: a point at distance
+ * d > r came from sqrt(d^2 - r^2); a point with d <= r is inside
+ * the drop itself.
  *
  * Comb and stylus strokes displace points along the direction of
- * travel. A comb has tines, so its displacement is periodic across the
- * stroke: full pull at each tine line, none halfway between, following
- * a raised cosine. A stylus is a single point, so its pull falls off
- * smoothly (Gaussian) with distance from the path. Rendering inverts a
- * stroke by subtracting the displacement evaluated at the output point
- * — an approximation, but a good one at these magnitudes, and it keeps
- * the edges crisp.
+ * travel. A comb has tines, so its displacement is periodic across
+ * the stroke: full pull at each tine line, none halfway between,
+ * following a raised cosine. A stylus is a single point, so its pull
+ * falls off smoothly (Gaussian) with distance from the path.
+ * Inverting a stroke subtracts the displacement evaluated at the
+ * output point — an approximation, but a good one at these
+ * magnitudes, and it keeps the edges crisp.
+ *
+ * Rendering, the fast way: re-running the exact inverse map over
+ * every pixel for every operation costs O(pixels x ops), which is
+ * what made the tray crawl after a few dozen drops. Instead the
+ * current pattern is kept as a raster of colour indices, one byte
+ * per pixel. A new operation transforms the previous raster in one
+ * pass, O(pixels), however long the history is: a drop paints its
+ * disc with the new ink and samples the old raster at the
+ * inverse-displaced point everywhere else; a stroke samples the old
+ * raster at p - pull(p), with the pull field worked out on a coarse
+ * grid and interpolated. Nearest sampling slowly erodes the
+ * thinnest rings, so half a second after the last operation an
+ * exact refinement pass re-runs the true inverse map in row slices
+ * between frames and swaps the result in. Playing never waits for
+ * it, and the settled pattern is exact.
  */
 
 var INKS = [
@@ -242,6 +285,222 @@ function colourAt(x, y, ops) {
   return -1;
 }
 
+/* ---- incremental raster bake ----
+ * A raster is an Int8Array of colour indices (-1 paper, 0..2 ink),
+ * one byte per buffer pixel, row-major. Operations are in CSS
+ * pixels; `scale` converts CSS pixels to buffer pixels. Baking one
+ * operation reads the previous raster and writes the next, so the
+ * cost of a drop or stroke never depends on how many came before.
+ */
+
+function blankRaster(n) {
+  var r = new Int8Array(n);
+  r.fill(-1);
+  return r;
+}
+
+/* Bake one drop: inside the disc is the new ink, everywhere else
+ * sample the previous raster at the inverse-displaced point. */
+function bakeDrop(prev, next, bw, bh, scale, op) {
+  var cx = op.x * scale, cy = op.y * scale;
+  var r2 = op.r * op.r * scale * scale; /* radius squared, buffer px */
+  var ink = op.ink;
+  for (var py = 0; py < bh; py++) {
+    var dy = py - cy;
+    var dy2 = dy * dy;
+    var row = py * bw;
+    for (var px = 0; px < bw; px++) {
+      var dx = px - cx;
+      var d2 = dx * dx + dy2;
+      if (d2 <= r2) { next[row + px] = ink; continue; }
+      /* sqrt(d2 - r2) / sqrt(d2), with one square root. The source
+       * point sits between the drop centre and this pixel, so it is
+       * inside the tray whenever the centre is; clamp anyway. */
+      var f = Math.sqrt(1 - r2 / d2);
+      var sx = (cx + dx * f + 0.5) | 0;
+      var sy = (cy + dy * f + 0.5) | 0;
+      if (sx < 0) sx = 0; else if (sx >= bw) sx = bw - 1;
+      if (sy < 0) sy = 0; else if (sy >= bh) sy = bh - 1;
+      next[row + px] = prev[sy * bw + sx];
+    }
+  }
+}
+
+/*
+ * Bake one stroke. The pull field is smooth, so it is worked out on
+ * a coarse grid (one node every 4 buffer pixels) over the stroke's
+ * bounding box and bilinearly interpolated per pixel. Segment maths
+ * is inlined with no per-pixel allocation, and the grid buffers live
+ * in `scratch` so repeated strokes reuse them. Pixels outside the
+ * box keep their colour.
+ */
+function bakeStroke(prev, next, bw, bh, scale, stroke, scratch) {
+  next.set(prev);
+  var pts = stroke.points;
+  var nSeg = pts.length - 1;
+  if (nSeg < 1) return;
+  var comb = stroke.tool === "comb";
+  var reach = comb ? stroke.spacing * 2.2 : 46;
+  var sigma = reach / 2.2;
+  var inv2s2 = 1 / (2 * sigma * sigma);
+
+  /* Precompute segments once, not per pixel. */
+  var seg = new Float64Array(nSeg * 6); /* ax ay abx aby len2 segLen, plus dir below */
+  var dir = new Float64Array(nSeg * 2);
+  var segBox = new Float64Array(nSeg * 4); /* segment bounds, grown by reach */
+  var minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  for (var i = 0; i < pts.length; i++) {
+    if (pts[i][0] < minX) minX = pts[i][0];
+    if (pts[i][0] > maxX) maxX = pts[i][0];
+    if (pts[i][1] < minY) minY = pts[i][1];
+    if (pts[i][1] > maxY) maxY = pts[i][1];
+  }
+  for (i = 0; i < nSeg; i++) {
+    var ax = pts[i][0], ay = pts[i][1];
+    var abx = pts[i + 1][0] - ax, aby = pts[i + 1][1] - ay;
+    var len2 = abx * abx + aby * aby;
+    var segLen = Math.sqrt(len2);
+    seg[i * 6] = ax; seg[i * 6 + 1] = ay;
+    seg[i * 6 + 2] = abx; seg[i * 6 + 3] = aby;
+    seg[i * 6 + 4] = len2; seg[i * 6 + 5] = segLen;
+    if (segLen >= 0.01) { dir[i * 2] = abx / segLen; dir[i * 2 + 1] = aby / segLen; }
+    segBox[i * 4] = Math.min(ax, ax + abx) - reach;
+    segBox[i * 4 + 1] = Math.min(ay, ay + aby) - reach;
+    segBox[i * 4 + 2] = Math.max(ax, ax + abx) + reach;
+    segBox[i * 4 + 3] = Math.max(ay, ay + aby) + reach;
+  }
+
+  /* Bounding box in buffer pixels, clamped to the tray. */
+  var x0 = Math.max(0, Math.floor((minX - reach) * scale));
+  var y0 = Math.max(0, Math.floor((minY - reach) * scale));
+  var x1 = Math.min(bw - 1, Math.ceil((maxX + reach) * scale));
+  var y1 = Math.min(bh - 1, Math.ceil((maxY + reach) * scale));
+  if (x1 < x0 || y1 < y0) return;
+
+  var step = 4;
+  var gw = Math.floor((x1 - x0) / step) + 2;
+  var gh = Math.floor((y1 - y0) / step) + 2;
+  if (!scratch.pullX || scratch.pullX.length < gw * gh) {
+    scratch.pullX = new Float32Array(gw * gh);
+    scratch.pullY = new Float32Array(gw * gh);
+  }
+  var pullX = scratch.pullX, pullY = scratch.pullY;
+  var phaseX = comb ? stroke.phase[0] : 0;
+  var phaseY = comb ? stroke.phase[1] : 0;
+  var spacing = stroke.spacing;
+
+  for (var gy = 0; gy < gh; gy++) {
+    var y = (y0 + gy * step) / scale;
+    for (var gx = 0; gx < gw; gx++) {
+      var x = (x0 + gx * step) / scale;
+      var sumX = 0, sumY = 0;
+      for (i = 0; i < nSeg; i++) {
+        var segLen2 = seg[i * 6 + 5];
+        if (segLen2 < 0.01) continue;
+        if (x < segBox[i * 4] || y < segBox[i * 4 + 1] ||
+            x > segBox[i * 4 + 2] || y > segBox[i * 4 + 3]) continue;
+        var sax = seg[i * 6], say = seg[i * 6 + 1];
+        var sabx = seg[i * 6 + 2], saby = seg[i * 6 + 3];
+        var t = ((x - sax) * sabx + (y - say) * saby) / seg[i * 6 + 4];
+        if (t < 0) t = 0; else if (t > 1) t = 1;
+        var qdx = x - (sax + sabx * t);
+        var qdy = y - (say + saby * t);
+        var dist2 = qdx * qdx + qdy * qdy;
+        if (dist2 > reach * reach) continue;
+        var amount = segLen2 * Math.exp(-dist2 * inv2s2);
+        var dirX = dir[i * 2], dirY = dir[i * 2 + 1];
+        if (comb) {
+          var perp = (x - phaseX) * -dirY + (y - phaseY) * dirX;
+          amount *= 0.5 + 0.5 * Math.cos(2 * Math.PI * perp / spacing);
+        }
+        sumX += dirX * amount;
+        sumY += dirY * amount;
+      }
+      pullX[gy * gw + gx] = sumX;
+      pullY[gy * gw + gx] = sumY;
+    }
+  }
+
+  /* Column grid indices and weights are the same for every row. */
+  var cols = x1 - x0 + 1;
+  if (!scratch.colGx || scratch.colGx.length < cols) {
+    scratch.colGx = new Int32Array(cols);
+    scratch.colTx = new Float32Array(cols);
+  }
+  for (var cxI = 0; cxI < cols; cxI++) {
+    var fx0 = cxI / step;
+    var gxI = Math.floor(fx0);
+    if (gxI > gw - 2) gxI = gw - 2;
+    var txI = fx0 - gxI; if (txI > 1) txI = 1;
+    scratch.colGx[cxI] = gxI;
+    scratch.colTx[cxI] = txI;
+  }
+
+  for (var py = y0; py <= y1; py++) {
+    var fy = (py - y0) / step;
+    var gy0 = Math.floor(fy);
+    if (gy0 > gh - 2) gy0 = gh - 2;
+    var ty = fy - gy0; if (ty > 1) ty = 1;
+    var row = py * bw;
+    var grow0 = gy0 * gw, grow1 = grow0 + gw;
+    for (var px = x0; px <= x1; px++) {
+      var gx0 = scratch.colGx[px - x0];
+      var tx = scratch.colTx[px - x0];
+      var a = grow0 + gx0, b = a + 1, c = grow1 + gx0, d = c + 1;
+      var pxPull = (pullX[a] * (1 - tx) + pullX[b] * tx) * (1 - ty) +
+                   (pullX[c] * (1 - tx) + pullX[d] * tx) * ty;
+      var pyPull = (pullY[a] * (1 - tx) + pullY[b] * tx) * (1 - ty) +
+                   (pullY[c] * (1 - tx) + pullY[d] * tx) * ty;
+      var sx = Math.round(px - pxPull * scale);
+      var sy = Math.round(py - pyPull * scale);
+      if (sx < 0) sx = 0; else if (sx >= bw) sx = bw - 1;
+      if (sy < 0) sy = 0; else if (sy >= bh) sy = bh - 1;
+      next[row + px] = prev[sy * bw + sx];
+    }
+  }
+}
+
+function bakeOp(prev, next, bw, bh, scale, op, scratch) {
+  if (op.type === "drop") bakeDrop(prev, next, bw, bh, scale, op);
+  else bakeStroke(prev, next, bw, bh, scale, op, scratch);
+}
+
+/* Exact raster for rows [y0, y1): the true inverse map, colourAt per
+ * pixel. Split by rows so the browser can refine between frames. */
+function exactRasterRows(ops, out, bw, scale, y0, y1) {
+  var inv = 1 / scale;
+  for (var py = y0; py < y1; py++) {
+    var y = py * inv;
+    var row = py * bw;
+    for (var px = 0; px < bw; px++) {
+      out[row + px] = colourAt(px * inv, y, ops);
+    }
+  }
+}
+
+/*
+ * Undo snapshots are kept under a byte cap. When they grow past it,
+ * drop the snapshot whose neighbours are closest together in op
+ * count, over and over. What is left is a set of checkpoints spread
+ * through the history, so undoing to a pruned point rebuilds from
+ * the nearest checkpoint instead of from scratch. The first and
+ * last snapshots are never dropped.
+ */
+function pruneSnapshots(snaps, capBytes) {
+  var total = 0, i;
+  for (i = 0; i < snaps.length; i++) total += snaps[i].data.byteLength;
+  while (total > capBytes && snaps.length > 2) {
+    var worst = 1, worstSpan = Infinity;
+    for (i = 1; i < snaps.length - 1; i++) {
+      var span = snaps[i + 1].count - snaps[i - 1].count;
+      if (span < worstSpan) { worstSpan = span; worst = i; }
+    }
+    total -= snaps[worst].data.byteLength;
+    snaps.splice(worst, 1);
+  }
+  return snaps;
+}
+
 if (typeof module !== "undefined" && module.exports) {
   module.exports = {
     INKS: INKS, PAPER: PAPER,
@@ -249,7 +508,13 @@ if (typeof module !== "undefined" && module.exports) {
     displaceDropInverse: displaceDropInverse,
     combProfile: combProfile,
     strokeDisplacement: strokeDisplacement,
-    colourAt: colourAt
+    colourAt: colourAt,
+    blankRaster: blankRaster,
+    bakeDrop: bakeDrop,
+    bakeStroke: bakeStroke,
+    bakeOp: bakeOp,
+    exactRasterRows: exactRasterRows,
+    pruneSnapshots: pruneSnapshots
   };
 }
 
@@ -258,6 +523,7 @@ if (typeof document !== "undefined") (function () {
   var wrap = document.getElementById("tray-wrap");
   var canvas = document.getElementById("tray");
   var overlay = document.getElementById("overlay");
+  var hint = document.getElementById("hint");
   var ctx = canvas.getContext("2d");
   var octx = overlay.getContext("2d");
 
@@ -267,6 +533,21 @@ if (typeof document !== "undefined") (function () {
   var spacing = 38;
   var W = 0, H = 0;          /* tray size in CSS pixels */
   var scale = 1;             /* internal render scale */
+  var bw = 0, bh = 0;        /* buffer size in pixels */
+
+  /* Raster state. `raster` is what is on screen. Bakes write into a
+   * scratch buffer and swap, so a snapshot array is never written
+   * into. Exact refinement ping-pongs between two dedicated buffers
+   * for the same reason. */
+  var raster = null;
+  var scratchA = null, scratchB = null;
+  var exactBufs = [null, null], exactFlip = 0;
+  var strokeScratch = {};
+  var snapshots = [];        /* {count, data} sorted by count */
+  var SNAP_CAP = 24 * 1024 * 1024;
+  var opGen = 0;             /* bumped whenever ops change */
+  var exactTimer = null, exactRaf = null;
+  var img = null;
 
   /* A restrained starter pattern, in tray-relative coordinates so it
    * composes at any size. Replaced by real ops on first resize. */
@@ -286,17 +567,195 @@ if (typeof document !== "undefined") (function () {
     seeded = true;
   }
 
+  /* A scratch buffer that is not `prev`, so baking never overwrites
+   * the raster it is sampling from. */
+  function otherBuffer(prev) {
+    if (prev !== scratchA) return scratchA;
+    return scratchB;
+  }
+
+  function allocBuffers() {
+    scratchA = new Int8Array(bw * bh);
+    scratchB = new Int8Array(bw * bh);
+    exactBufs = [null, null];
+    img = ctx.createImageData(bw, bh);
+  }
+
+  /* Bake ops[from..to) starting from `start`, return the result. */
+  function bakeRange(start, from, to) {
+    var prev = start;
+    for (var i = from; i < to; i++) {
+      var next = otherBuffer(prev);
+      bakeOp(prev, next, bw, bh, scale, ops[i], strokeScratch);
+      prev = next;
+    }
+    return prev;
+  }
+
+  /* Rebuild the whole pattern by baking every op in order, keeping
+   * a checkpoint snapshot every ten ops for undo. Used for the seed
+   * and after a resize. */
+  function rebakeAll() {
+    snapshots = [{ count: 0, data: blankRaster(bw * bh) }];
+    var prev = snapshots[0].data;
+    for (var i = 0; i < ops.length; i++) {
+      var next = otherBuffer(prev);
+      bakeOp(prev, next, bw, bh, scale, ops[i], strokeScratch);
+      prev = next;
+      if ((i + 1) % 10 === 0) {
+        snapshots.push({ count: i + 1, data: prev.slice() });
+      }
+    }
+    pruneSnapshots(snapshots, SNAP_CAP);
+    raster = prev;
+  }
+
+  /* Palette as packed 32-bit pixels (little-endian ABGR), so paint
+   * is one write per pixel. Index 0 is paper, 1..3 the inks. */
+  var PAL32 = [PAPER].concat(INKS).map(function (rgb) {
+    return (255 << 24) | (rgb[2] << 16) | (rgb[1] << 8) | rgb[0];
+  });
+  var littleEndian = new Uint8Array(new Uint32Array([1]).buffer)[0] === 1;
+
+  function paint() {
+    if (littleEndian) {
+      var data32 = new Uint32Array(img.data.buffer);
+      for (var i = 0; i < raster.length; i++) {
+        data32[i] = PAL32[raster[i] + 1];
+      }
+    } else {
+      var data = img.data;
+      var pal = [PAPER].concat(INKS);
+      for (var j = 0, k = 0; j < raster.length; j++, k += 4) {
+        var rgb = pal[raster[j] + 1];
+        data[k] = rgb[0]; data[k + 1] = rgb[1];
+        data[k + 2] = rgb[2]; data[k + 3] = 255;
+      }
+    }
+    ctx.putImageData(img, 0, 0);
+  }
+
+  /*
+   * Exact refinement: 500ms after the last change, run the true
+   * inverse map over the tray in row slices of about 8ms between
+   * frames, then swap the exact raster in. Any new operation bumps
+   * opGen, which aborts the pass and reschedules it. The baked
+   * raster stays on screen throughout, so nothing ever blocks.
+   */
+  function scheduleExact() {
+    clearTimeout(exactTimer);
+    if (exactRaf) { cancelAnimationFrame(exactRaf); exactRaf = null; }
+    if (!ops.length) return;
+    var gen = opGen;
+    exactTimer = setTimeout(function () {
+      if (gen !== opGen) return;
+      var opsCopy = ops.slice();
+      var out = exactBufs[exactFlip];
+      if (!out || out.length !== bw * bh) {
+        out = new Int8Array(bw * bh);
+        exactBufs[exactFlip] = out;
+      }
+      var row = 0;
+      var stepRows = function () {
+        exactRaf = null;
+        if (gen !== opGen) return; /* ops moved on; a new pass is queued */
+        var start = performance.now();
+        while (row < bh) {
+          var end = Math.min(bh, row + 8);
+          exactRasterRows(opsCopy, out, bw, scale, row, end);
+          row = end;
+          if (performance.now() - start > 8) break;
+        }
+        if (row < bh) { exactRaf = requestAnimationFrame(stepRows); return; }
+        raster = out;
+        exactFlip = 1 - exactFlip;
+        /* If a snapshot covers this exact op count, upgrade it from
+         * baked to exact so undoing back here is exact too. */
+        for (var i = 0; i < snapshots.length; i++) {
+          if (snapshots[i].count === ops.length) {
+            snapshots[i].data = raster.slice();
+            break;
+          }
+        }
+        paint();
+      };
+      exactRaf = requestAnimationFrame(stepRows);
+    }, 500);
+  }
+
+  function changed() {
+    opGen++;
+    paint();
+    scheduleExact();
+  }
+
+  /* Snapshot the raster before an op lands, so undo is a swap.
+   * Snapshots past the current count belong to an undone branch and
+   * are dropped when a new op diverges from it. */
+  function snapshotBefore() {
+    snapshots = snapshots.filter(function (s) { return s.count <= ops.length; });
+    var have = snapshots.some(function (s) { return s.count === ops.length; });
+    if (!have) {
+      snapshots.push({ count: ops.length, data: raster.slice() });
+      pruneSnapshots(snapshots, SNAP_CAP);
+    }
+  }
+
+  function addOp(op) {
+    snapshotBefore();
+    ops.push(op);
+    var next = otherBuffer(raster);
+    bakeOp(raster, next, bw, bh, scale, op, strokeScratch);
+    raster = next;
+    changed();
+  }
+
+  function undo() {
+    if (!ops.length) return;
+    ops.pop();
+    var target = ops.length;
+    /* Nearest snapshot at or before the target. */
+    var snap = null;
+    for (var i = 0; i < snapshots.length; i++) {
+      if (snapshots[i].count <= target) snap = snapshots[i];
+      else break;
+    }
+    if (snap && snap.count === target) {
+      raster = snap.data;
+    } else if (snap) {
+      /* The exact snapshot was pruned; rebuild from the checkpoint. */
+      raster = bakeRange(snap.data, snap.count, target);
+    } else {
+      raster = bakeRange(blankRaster(bw * bh), 0, target);
+    }
+    changed();
+  }
+
+  function clearTray() {
+    ops = [];
+    var next = otherBuffer(raster);
+    next.fill(-1);
+    raster = next;
+    snapshots = [{ count: 0, data: blankRaster(bw * bh) }];
+    changed();
+  }
+
   function resize() {
     var rect = wrap.getBoundingClientRect();
     var oldW = W, oldH = H;
-    W = Math.max(50, rect.width); H = Math.max(50, rect.height);
-    /* Cap total pixels so a render stays quick even with many ops.
-     * Flat colour upscales cleanly. */
+    var newW = Math.max(50, rect.width), newH = Math.max(50, rect.height);
+    if (seeded && newW === W && newH === H) return;
+    W = newW; H = newH;
+    /* Cap total pixels so a bake stays quick. Flat colour upscales
+     * cleanly. */
     scale = Math.min(window.devicePixelRatio || 1, 1.5, Math.sqrt(750000 / (W * H)));
-    canvas.width = Math.round(W * scale);
-    canvas.height = Math.round(H * scale);
-    overlay.width = canvas.width;
-    overlay.height = canvas.height;
+    bw = Math.round(W * scale);
+    bh = Math.round(H * scale);
+    canvas.width = bw;
+    canvas.height = bh;
+    overlay.width = bw;
+    overlay.height = bh;
+    allocBuffers();
     if (!seeded) seed();
     else if (oldW && (oldW !== W || oldH !== H)) {
       /* Keep the pattern composed when the tray changes size. */
@@ -311,24 +770,10 @@ if (typeof document !== "undefined") (function () {
         }
       });
     }
-    render();
-  }
-
-  function render() {
-    var w = canvas.width, h = canvas.height;
-    var img = ctx.createImageData(w, h);
-    var data = img.data;
-    var inv = 1 / scale;
-    var i = 0;
-    for (var py = 0; py < h; py++) {
-      var y = py * inv;
-      for (var px = 0; px < w; px++, i += 4) {
-        var c = colourAt(px * inv, y, ops);
-        var rgb = c < 0 ? PAPER : INKS[c];
-        data[i] = rgb[0]; data[i + 1] = rgb[1]; data[i + 2] = rgb[2]; data[i + 3] = 255;
-      }
-    }
-    ctx.putImageData(img, 0, 0);
+    /* Old snapshots are the wrong size now; bake the ops again in
+     * order at the new size, then let refinement make it exact. */
+    rebakeAll();
+    changed();
   }
 
   /* --- pointer handling --- */
@@ -380,6 +825,7 @@ if (typeof document !== "undefined") (function () {
 
   canvas.addEventListener("pointerdown", function (e) {
     canvas.setPointerCapture(e.pointerId);
+    hint.classList.add("faded");
     var p = pos(e);
     press = { x: p[0], y: p[1], time: performance.now(), points: [p], radius: 14 };
     if (tool === "drop") {
@@ -410,18 +856,17 @@ if (typeof document !== "undefined") (function () {
     if (!press) return;
     if (press.raf) cancelAnimationFrame(press.raf);
     if (tool === "drop") {
-      ops.push({ type: "drop", x: press.x, y: press.y, r: press.radius, ink: ink });
+      addOp({ type: "drop", x: press.x, y: press.y, r: press.radius, ink: ink });
       ink = (ink + 1) % INKS.length; /* cycle, so rings alternate */
       syncButtons();
     } else if (press.points.length > 1) {
-      ops.push({
+      addOp({
         type: "stroke", tool: tool, points: press.points,
         spacing: spacing, phase: press.points[0]
       });
     }
     press = null;
     drawOverlay();
-    render();
   }
   canvas.addEventListener("pointerup", release);
   canvas.addEventListener("pointercancel", function () {
@@ -442,8 +887,13 @@ if (typeof document !== "undefined") (function () {
     });
     document.getElementById("spacing-group").hidden = tool !== "comb";
   }
+  function setTool(next) {
+    tool = next;
+    hint.classList.add("faded");
+    syncButtons();
+  }
   document.querySelectorAll("[data-tool]").forEach(function (b) {
-    b.addEventListener("click", function () { tool = b.dataset.tool; syncButtons(); });
+    b.addEventListener("click", function () { setTool(b.dataset.tool); });
   });
   document.querySelectorAll("[data-ink]").forEach(function (b) {
     b.addEventListener("click", function () { ink = Number(b.dataset.ink); syncButtons(); });
@@ -451,15 +901,35 @@ if (typeof document !== "undefined") (function () {
   document.querySelectorAll("[data-spacing]").forEach(function (b) {
     b.addEventListener("click", function () { spacing = Number(b.dataset.spacing); syncButtons(); });
   });
-  document.getElementById("undo").addEventListener("click", function () {
-    ops.pop(); render();
+  document.getElementById("undo").addEventListener("click", undo);
+
+  /* Menu holds the secondary actions: Clear and How to play. */
+  var menuBtn = document.getElementById("menu");
+  var menuPanel = document.getElementById("menu-panel");
+  var howtoBtn = document.getElementById("howto-toggle");
+  var howto = document.getElementById("howto");
+  function setMenu(open) {
+    menuPanel.hidden = !open;
+    menuBtn.setAttribute("aria-expanded", String(open));
+  }
+  menuBtn.addEventListener("click", function () { setMenu(menuPanel.hidden); });
+  howtoBtn.addEventListener("click", function () {
+    howto.hidden = !howto.hidden;
+    howtoBtn.setAttribute("aria-expanded", String(!howto.hidden));
+  });
+  document.addEventListener("click", function (e) {
+    if (!menuPanel.hidden && !menuPanel.contains(e.target) && e.target !== menuBtn) {
+      setMenu(false);
+    }
   });
   document.getElementById("clear").addEventListener("click", function () {
-    ops = []; render();
+    clearTray();
+    setMenu(false);
   });
   document.getElementById("save").addEventListener("click", function () {
-    /* Export the already-rendered bitmap. Re-rendering at print size
-     * would block the main thread; this is instant at any op count. */
+    /* Export the canvas as it stands right now. It is already
+     * painted from the raster, so this is instant at any op count,
+     * even while exact refinement is still running. */
     canvas.toBlob(function (blob) {
       var a = document.createElement("a");
       a.href = URL.createObjectURL(blob);
@@ -470,13 +940,11 @@ if (typeof document !== "undefined") (function () {
   });
 
   document.addEventListener("keydown", function (e) {
-    if (e.key === "1") tool = "drop";
-    else if (e.key === "2") tool = "comb";
-    else if (e.key === "3") tool = "stylus";
-    else if (e.key === "u" || e.key === "U" || (e.key === "z" && (e.metaKey || e.ctrlKey))) {
-      ops.pop(); render(); return;
-    } else return;
-    syncButtons();
+    if (e.key === "Escape") { setMenu(false); return; }
+    if (e.key === "1") setTool("drop");
+    else if (e.key === "2") setTool("comb");
+    else if (e.key === "3") setTool("stylus");
+    else if (e.key === "u" || e.key === "U" || (e.key === "z" && (e.metaKey || e.ctrlKey))) undo();
   });
 
   var resizeTimer = null;

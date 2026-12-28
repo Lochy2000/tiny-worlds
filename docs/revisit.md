@@ -26,6 +26,12 @@ Write down what is off, fix it, then tick.
 - [ ] Undo and clear. No hang, no leftover ink.
 - [ ] Save print. PNG downloads with no interface in it.
 - [ ] Colours on paper still read as indigo, ochre and brick.
+- [ ] Fast bake, 28 Dec 2026: drop 100+ drops and comb through
+      them on a real phone. Each release should feel instant, no
+      slowdown as the tray fills, thin rings should sharpen back
+      up a moment after you stop. Menu holds Clear and How to
+      play, hint fades once you start. Marker
+      ink-fast-2026-12-28 in the hint and menu footer.
 
 ## The Room
 
