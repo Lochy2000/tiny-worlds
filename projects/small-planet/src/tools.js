@@ -63,11 +63,12 @@ export function updateToolHold(dt) {
 export function plant() {
   const side = char.dir.clone().cross(char.heading).normalize();
   const dir = char.dir.clone()
-    .addScaledVector(char.heading, 0.055)
-    .addScaledVector(side, (S.rand() - 0.5) * 0.05).normalize();
+    .addScaledVector(char.heading, 0.11)
+    .addScaledVector(side, (S.rand() - 0.5) * 0.08).normalize();
   if (heightAt(dir) < SEA + 0.05) { caption('Too wet to plant there.'); return; }
-  const obj = S.rand() < 0.65 ? makeTree(0.8 + S.rand() * 0.5) : makeFlower();
+  const obj = S.rand() < 0.65 ? makeTree(1.9 + S.rand() * 0.6) : makeFlower();
   obj.userData = { dir, lift: 0, spin: S.rand() * Math.PI * 2 };
+  if (obj.children.length <= 2) obj.scale.setScalar(1.35);
   S.placed.push(obj);
   S.world.add(obj);
   seatPlaced();
@@ -134,7 +135,7 @@ export function finishRain(early = false) {
     flower.userData = { dir, lift: 0, spin: S.rand() * Math.PI * 2 };
     S.placed.push(flower);
     S.world.add(flower);
-    S.popAnims.push({ obj: flower, t: 0, target: 1 });
+    S.popAnims.push({ obj: flower, t: 0, target: 1.35 });
     flower.scale.setScalar(0.01);
     grown++;
   }

@@ -2,7 +2,7 @@
 // Boarding is a terrain-height threshold checked in main.js each
 // frame. Stage 3 redesign: lofted plank hull, billowing sails,
 // rigging, cargo, lantern, wake and a built dock. The boat stays
-// small on purpose. The oceans are small.
+// grown to the frozen scale, 28 Dec 2026: 2.58 long.
 import * as THREE from 'three';
 import { R, SEA, COL, BOARD_H, SHORE_H, SAIL_MAX_SPEED } from './config.js';
 import { S } from './state.js';
@@ -14,6 +14,7 @@ import { BOAT_THRUST, BOAT_THRUST_DIR_RATE, BOAT_DRAG,
   applyBoatCollision } from './movement.js';
 import { transportDesired, clearDesiredLock } from './input.js';
 import { blip } from './audio.js';
+import { SCALE } from '../../../shared/scale.js';
 
 /* ---------- boat and dock ---------- */
 
@@ -40,7 +41,17 @@ export const HULL_STATIONS = [
   [0.62, 0.24, 0.33, 0.04],
   [0.80, 0.03, 0.40, 0.22]
 ];
-export const BOAT_LENGTH = 1.58; // bow to stern, small-ocean scale
+export const BOAT_LENGTH = SCALE.dinghyLength; // 2.58, 2.00 H
+export const BOAT_BEAM = SCALE.dinghyBeam;     // 1.10
+export const BOAT_MAST = SCALE.dinghyMast;     // 2.06
+// Model was built 1.58 by 0.72, mast 1.52. Group scale
+// stretches it to the frozen numbers exactly, proportions
+// of the loft kept. Length, beam and mast all land exact.
+export const BOAT_BASE_SCALE = {
+  x: SCALE.dinghyBeam / 0.72,
+  y: SCALE.dinghyMast / 1.52,
+  z: SCALE.dinghyLength / 1.58
+};
 
 function sectionPoints([z, w, sheer, keel]) {
   return [
@@ -338,7 +349,7 @@ export function buildBoat() {
     const z = -0.70 + Math.sin(a) * 0.075;
     g.add(bar(V(x, 0.46, z), V(x, 0.64, z), 0.008, darkWood));
   }
-  const lanternLight = new THREE.PointLight('#FFC46B', 0, 4.5, 1.6);
+  const lanternLight = new THREE.PointLight('#FFC46B', 0, 6, 1.6);
   lanternLight.position.copy(lantern.position);
   g.add(lanternLight);
 
@@ -372,16 +383,16 @@ export function buildBoat() {
 // its own starting opacity so main.js can fade it honestly.
 export const wake = [];
 export function dropWake() {
-  const quad = new THREE.Mesh(new THREE.CircleGeometry(0.30, 12),
+  const quad = new THREE.Mesh(new THREE.CircleGeometry(0.45, 12),
     new THREE.MeshBasicMaterial({
       color: '#F3EFE6', transparent: true, opacity: 0.34,
       depthWrite: false }));
   quad.geometry.rotateX(-Math.PI / 2);
   const behind = boat.dir.clone()
-    .addScaledVector(boat.heading, -0.085).normalize();
+    .addScaledVector(boat.heading, -0.14).normalize();
   quad.position.copy(behind).multiplyScalar(R + SEA + 0.045);
   alignToNormal(quad, behind);
-  quad.scale.set(1.1, 1, 2.0);
+  quad.scale.set(1.2, 1, 2.2);
   S.scene.add(quad);
   wake.push({ quad, life: 1, base: 0.34 });
   if (wake.length > 40) {
@@ -435,15 +446,15 @@ export function buildDock() {
   for (let i = 0; i < plankCount; i++) {
     const z = -half + (i / (plankCount - 1)) * half * 2;
     const plank = new THREE.Mesh(
-      new THREE.BoxGeometry(0.74, 0.05, 0.28), plankMat);
-    plank.position.set(0, 0.24, z);
+      new THREE.BoxGeometry(1.30, 0.07, 0.36), plankMat);
+    plank.position.set(0, 0.30, z);
     plank.castShadow = true; plank.receiveShadow = true;
     g.add(plank);
   }
   for (const sx of [-1, 1]) {
     const beam = new THREE.Mesh(
-      new THREE.BoxGeometry(0.09, 0.10, half * 2 + 0.2), darkWood);
-    beam.position.set(sx * 0.30, 0.17, 0);
+      new THREE.BoxGeometry(0.12, 0.13, half * 2 + 0.2), darkWood);
+    beam.position.set(sx * 0.52, 0.21, 0);
     beam.castShadow = true;
     g.add(beam);
   }
@@ -454,15 +465,15 @@ export function buildDock() {
     const z = -half + (i / pairs) * half * 2;
     for (const sx of [-1, 1]) {
       const post = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.045, 0.055, 0.85, 7), darkWood);
-      post.position.set(sx * 0.36, 0.05, z);
+        new THREE.CylinderGeometry(0.06, 0.075, 1.25, 7), darkWood);
+      post.position.set(sx * 0.62, 0.10, z);
       post.castShadow = true;
       g.add(post);
       const capTop = new THREE.Mesh(
-        new THREE.ConeGeometry(0.075, 0.09, 7), plankMat);
-      capTop.position.set(sx * 0.36, 0.52, z);
+        new THREE.ConeGeometry(0.10, 0.12, 7), plankMat);
+      capTop.position.set(sx * 0.62, 0.78, z);
       g.add(capTop);
-      if (sx > 0) postTops.push(V(0.36, 0.44, z));
+      if (sx > 0) postTops.push(V(0.62, 0.66, z));
     }
   }
   for (let i = 0; i < postTops.length - 1; i++) {
@@ -471,7 +482,7 @@ export function buildDock() {
     for (let j = 1; j <= 6; j++) {
       const t = j / 6;
       const p = a.clone().lerp(b, t);
-      p.y -= Math.sin(Math.PI * t) * 0.13;
+      p.y -= Math.sin(Math.PI * t) * 0.18;
       g.add(bar(prev, p, 0.014, ropeMat));
       prev = p;
     }
@@ -479,10 +490,10 @@ export function buildDock() {
   // Cleat at the water end. Its world position is kept so the
   // mooring line can be redrawn each frame while moored.
   const cleat = new THREE.Mesh(
-    new THREE.BoxGeometry(0.20, 0.05, 0.07), darkWood);
-  cleat.position.set(0.24, 0.30, half - 0.08);
+    new THREE.BoxGeometry(0.28, 0.06, 0.09), darkWood);
+  cleat.position.set(0.40, 0.38, half - 0.08);
   g.add(cleat);
-  g.add(bar(V(0.24, 0.24, half - 0.08), V(0.24, 0.31, half - 0.08),
+  g.add(bar(V(0.40, 0.30, half - 0.08), V(0.40, 0.39, half - 0.08),
     0.025, darkWood));
   S.world.add(g);
   g.updateMatrixWorld(true);
@@ -496,9 +507,11 @@ export function buildDock() {
     new THREE.LineBasicMaterial({ color: '#C9B08A' }));
   S.scene.add(S.mooringLine);
 
-  boat.dir.copy(best);
+  // Centre sits out in the water so the 2.58 hull clears
+  // the dock and the shore it is tied to.
+  boat.dir.copy(best).addScaledVector(heading, 0.10).normalize();
   boat.heading.copy(heading);
-  boat.lastDeepDir = best.clone();
+  boat.lastDeepDir = boat.dir.clone();
   placeBoat(0, 0);
 }
 
@@ -545,7 +558,8 @@ export function placeBoat(dt, time) {
   for (const mat of boat.group.userData.bowFoamMats || []) {
     mat.opacity = foam;
   }
-  boat.group.scale.setScalar(popScale);
+  boat.group.scale.set(BOAT_BASE_SCALE.x * popScale,
+    BOAT_BASE_SCALE.y * popScale, BOAT_BASE_SCALE.z * popScale);
   if (boat.pop > 0) boat.pop = Math.max(0, boat.pop - dt / 0.14);
   updateMooringLine(moored);
 }
@@ -558,7 +572,7 @@ function updateMooringLine(moored) {
     boat.dir.angleTo(S.dockDir || boat.dir) < 0.2;
   S.mooringLine.visible = show;
   if (!show) return;
-  const bow = V(0, 0.40, 0.76)
+  const bow = V(0, 0.40 * BOAT_BASE_SCALE.y, 0.76 * BOAT_BASE_SCALE.z)
     .applyQuaternion(boat.group.quaternion)
     .add(boat.group.position);
   const attr = S.mooringLine.geometry.attributes.position;
@@ -595,7 +609,7 @@ export function stepOff() {
   if (boat.lastDeepDir) boat.dir.copy(boat.lastDeepDir);
   boat.vel.set(0, 0, 0);
   char.dir.copy(boat.dir.clone()
-    .addScaledVector(boat.heading, 0.055).normalize());
+    .addScaledVector(boat.heading, 0.14).normalize());
   char.heading.copy(boat.heading);
   caption('Shore. The boat stays here.');
   blip(200, 0.12, 0.04, 'triangle');
@@ -636,7 +650,7 @@ export function toggleSail() {
     // terrain height there is deep water. Elsewhere search a
     // ring for gentle land, and stay sailing if there is none.
     const islet = S.colliders.find(c => c.kind === 'islet');
-    if (islet && boat.dir.angleTo(islet.dir) < 0.20) {
+    if (islet && boat.dir.angleTo(islet.dir) < 0.24) {
       char.dir.copy(islet.dir);
       char.heading.copy(boat.heading);
       char.vel.set(0, 0, 0);
@@ -667,7 +681,7 @@ export function toggleSail() {
   // Sail shows near the boat or wading, so board where the boat
   // is. Wading away from it, find the nearest deep water.
   if (boat.group && boat.group.visible &&
-      boat.dir.angleTo(char.dir) < 0.16) {
+      boat.dir.angleTo(char.dir) < 0.20) {
     char.dir.copy(boat.dir);
     boardBoat('Sailing. Steer with WASD or the stick.');
     return;

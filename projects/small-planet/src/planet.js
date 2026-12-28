@@ -432,7 +432,7 @@ let camReady = false;
 
 function cameraTarget() {
   const groundR = R + Math.max(heightAt(char.dir), SEA);
-  return char.dir.clone().multiplyScalar(groundR + 0.7);
+  return char.dir.clone().multiplyScalar(groundR + 0.62);
 }
 function cameraDesired() {
   const up = char.dir;

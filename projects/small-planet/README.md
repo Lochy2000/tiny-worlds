@@ -91,6 +91,13 @@ There is a message bottle drifting near it.
   boat thrust. The boat now slides to a stop on the rock islet
   instead of sailing through it, and Step ashore near the
   islet lands on the rocks.
+- Frozen split scale (28 Dec 2026): traveller at 0.88, 1.29
+  tall, houses grown to a 4.13 by 3.35 footprint with a 1.55
+  door, eaves 2.20 and ridge 3.10, dinghy 2.58 long with a
+  2.06 mast, trees about 3.20. Numbers live in
+  `shared/scale.js`. Houses are not enterable yet, the sizes
+  are ready for that stage. Camera sits closer, walk speed
+  unchanged.
 - Village of three houses with paths, fences and lamps. Trees,
   bushes, rocks, flowers and grass, mostly instanced.
 - Character with walk, jump, idle look-around, blink and
@@ -102,6 +109,8 @@ There is a message bottle drifting near it.
 
 ## Docs
 
+- [Scale and save](docs/scale-and-save.md): frozen sizes, and
+  the save design. Design only, no save in code yet.
 - [Architecture](docs/architecture.md): module map and how a frame
   runs. Read this before changing code.
 - [Features](docs/features.md): feature log by stage, with
@@ -117,5 +126,5 @@ There is a message bottle drifting near it.
 - Raised hills are capped, and there is no dig tool yet.
 - Sound is a few quiet WebAudio blips. It starts after your first
   tap or key press, never on load.
-- No seed in the URL yet, and changes are not saved. Both are on
-  the roadmap.
+- No seed in the URL yet, and changes are not saved. The save
+  shape is designed in docs/scale-and-save.md, not built.

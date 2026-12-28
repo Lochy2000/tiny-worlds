@@ -6,9 +6,9 @@ import { STONE_COUNT } from './config.js';
 import { S } from './state.js';
 import { makeNoise, mulberry32 } from './noise.js';
 import { buildTerrain, buildOceanAndFoam, buildClouds } from './planet.js';
-import { scatterNature, seatPlaced } from './scatter.js';
+import { scatterNature, seatPlaced, clearScatterAround } from './scatter.js';
 import { buildSettlement } from './settlement.js';
-import { resetCharacter } from './character.js';
+import { char, resetCharacter } from './character.js';
 import { buildDock } from './boat.js';
 import { setSeedLabel, setStonesLabel } from './ui.js';
 
@@ -40,7 +40,10 @@ export function buildPlanet(newSeed) {
   buildOceanAndFoam();
   scatterNature();
   buildSettlement();
+  clearScatterAround(S.houses.map(h => h.dir), 0.36);
   buildClouds();
   seatPlaced();
   resetCharacter(buildDock, seatPlaced);
+  // Phone spawn must open clear of grown canopies, every seed.
+  clearScatterAround([char.dir], 0.42);
 }

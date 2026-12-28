@@ -17,24 +17,24 @@ export const TURN_LEAN_MAX = 0.16;    // rad, body roll into a turn
 
 export const CAMERA_K = 38;           // spring stiffness
 export const CAMERA_C = 2 * Math.sqrt(38); // critical damping, 12.33
-export const CAM_DIST_MIN = 2.6;      // zoom target limits
+export const CAM_DIST_MIN = 2.3;      // zoom target limits
 export const CAM_DIST_MAX = 13;
 export const CAM_FROM_MIN = 2.0;      // actual distance from target limits
 export const CAM_FROM_MAX = 14.5;
 export const CAM_PITCH_MIN = 0.06;
 export const CAM_PITCH_MAX = 1.25;
 
-export const BOAT_THRUST = 2.4;
+export const BOAT_THRUST = 2.2;
 export const BOAT_THRUST_DIR_RATE = 2.5; // thrust direction ease, /s
 export const BOAT_DRAG = 0.55;           // velocity decay, exp(-0.55 dt)
-export const BOAT_HEADING_RATE = 2.2;
+export const BOAT_HEADING_RATE = 1.9;
 export const BOAT_HEEL_RATE = 3.5;
 export const BOAT_HEEL_MAX = 0.18;
 
-export const ISLET_BOAT_CLEARANCE = 0.035; // added to the rock radius
-export const ISLET_STONE_RADIUS = 0.115;   // pickup angle at the islet
+export const ISLET_BOAT_CLEARANCE = 0.095; // grown dinghy half-length
+export const ISLET_STONE_RADIUS = 0.17;   // pickup angle at the islet
 export const STONE_RADIUS = 0.075;         // pickup angle elsewhere
-export const SAIL_NEAR_ANGLE = 0.16;       // Sail shows this close to boat
+export const SAIL_NEAR_ANGLE = 0.20;       // Sail shows this close to boat
 export const SAIL_WADE_H = 0.02;           // or wading shallower than this
 export const RAISE_REBUILD_DELTA = 0.004;  // terrain rebuild throttle
 export const PLANT_REPEAT_MS = 450;        // hold Plant to keep planting

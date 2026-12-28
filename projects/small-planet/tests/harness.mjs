@@ -289,16 +289,17 @@ function setChar(dir, heading) {
 {
   // House collision stops head-on and slides diagonally.
   const houseDir = findDir(h => h > 0.2 && h < 0.6);
-  S.colliders = [{ dir: houseDir.clone(), radius: 0.068 }];
+  S.colliders = [{ dir: houseDir.clone(), kind: 'house', spin: 0,
+    halfW: 2.285, halfD: 1.895, radius: 0.297 }];
   const tangent = planet.randomTangent(houseDir);
-  setChar(houseDir.clone().addScaledVector(tangent, 0.12).normalize(),
+  setChar(houseDir.clone().addScaledVector(tangent, 0.40).normalize(),
     tangent.clone().negate());
   camFwd = char.heading.clone();
   input.keys.KeyW = true;
-  for (let i = 0; i < 240; i++) moveCharacter(1 / 60);
+  for (let i = 0; i < 300; i++) moveCharacter(1 / 60);
   const dist = char.dir.angleTo(houseDir);
-  check('house blocks, stops at its radius',
-    dist > 0.06 && dist < 0.09, `stopped at ${dist.toFixed(3)} rad`);
+  check('house footprint blocks, stops at its wall',
+    dist > 0.16 && dist < 0.32, `stopped at ${dist.toFixed(3)} rad`);
   S.colliders = [];
 }
 {
@@ -403,7 +404,7 @@ function setChar(dir, heading) {
   const charSrc = readFileSync(new URL('../src/character.js', import.meta.url), 'utf8');
   check('traveller built by shared module',
     charSrc.includes("from '../../../shared/traveller3d.js'") &&
-    charSrc.includes('buildTraveller(THREE)') &&
+    charSrc.includes('buildTraveller(THREE, { scale: SCALE.travellerScale })') &&
     !charSrc.includes('LatheGeometry') &&
     !charSrc.includes('CapsuleGeometry'));
 
@@ -527,7 +528,7 @@ function setChar(dir, heading) {
       h.includes('id="jumpBtn"')));
   check('build marker visible in hint and menu, both shells',
     [rootHtml, projHtml].every(h =>
-      (h.match(/small-planet-shared-2026-12-28/g) || []).length >= 3));
+      (h.match(/small-planet-scale-2026-12-28/g) || []).length >= 3));
   check('root shell keeps project links in the menu',
     rootHtml.includes('projects/parcel-island/') &&
     rootHtml.includes('projects/collapse-village/') &&
@@ -557,8 +558,9 @@ function setChar(dir, heading) {
     !!(boatMod.boat.group.userData.lanternMat &&
        boatMod.boat.group.userData.lanternHaloMat &&
        boatMod.boat.group.userData.bowFoamMats.length === 2));
-  check('boat stays small for small oceans',
-    boatMod.BOAT_LENGTH > 1.3 && boatMod.BOAT_LENGTH < 1.8,
+  check('dinghy at frozen scale, 2.58 long',
+    boatMod.BOAT_LENGTH === 2.58 && boatMod.BOAT_BEAM === 1.10 &&
+    boatMod.BOAT_MAST === 2.06,
     `${boatMod.BOAT_LENGTH} units`);
   const stations = boatMod.HULL_STATIONS;
   check('hull loft pinches at the bow, wide amidships',
@@ -648,7 +650,7 @@ function setChar(dir, heading) {
     new URL('../src/scatter.js', import.meta.url), 'utf8');
   check('fence rails and capped posts in source',
     settleSrc.includes('Two rails to the previous post') &&
-    settleSrc.includes('ConeGeometry(0.065'));
+    settleSrc.includes('ConeGeometry(0.10'));
   check('lamp cage and halo in source',
     settleSrc.includes('Cage bars round the bulb') &&
     settleSrc.includes('haloMat'));
@@ -719,11 +721,11 @@ function setChar(dir, heading) {
   check('camera spring constants are the preview values',
     movement.CAMERA_K === 38 &&
     Math.abs(movement.CAMERA_C - 12.33) < 0.01 &&
-    movement.CAM_DIST_MIN === 2.6 && movement.CAM_DIST_MAX === 13 &&
+    movement.CAM_DIST_MIN === 2.3 && movement.CAM_DIST_MAX === 13 &&
     movement.CAM_FROM_MIN === 2.0 && movement.CAM_FROM_MAX === 14.5 &&
     movement.CAM_PITCH_MIN === 0.06 && movement.CAM_PITCH_MAX === 1.25);
 
-  // Islet collision: head-on stops at 0.090 rad, grazing slides,
+  // Islet collision: head-on stops at 0.160 rad, grazing slides,
   // houses do not block the boat.
   const isletDir = findDir(h => h < -0.55);
   const tangent = planet.randomTangent(isletDir);
@@ -733,10 +735,10 @@ function setChar(dir, heading) {
     vel: velDir.clone().multiplyScalar(speed)
   });
   const colliders = [
-    { dir: isletDir.clone(), radius: 0.055, kind: 'islet' },
-    { dir: isletDir.clone(), radius: 0.068, kind: 'house' }
+    { dir: isletDir.clone(), radius: 0.065, kind: 'islet' },
+    { dir: isletDir.clone(), radius: 0.297, kind: 'house' }
   ];
-  const headOn = mkBoat(0.12, tangent.clone().negate(), 3);
+  const headOn = mkBoat(0.22, tangent.clone().negate(), 3);
   let minAngle = 9;
   for (let i = 0; i < 240; i++) {
     const travel = headOn.vel.clone().normalize();
@@ -751,11 +753,11 @@ function setChar(dir, heading) {
     minAngle = Math.min(minAngle, headOn.dir.angleTo(isletDir));
   }
   check('boat stops on the islet, never through it',
-    Math.abs(minAngle - 0.090) < 0.002 && headOn.vel.length() < 0.05,
+    Math.abs(minAngle - 0.160) < 0.002 && headOn.vel.length() < 0.05,
     `min angle ${minAngle.toFixed(3)}, final speed ${headOn.vel.length().toFixed(2)}`);
   const side = isletDir.clone().cross(tangent).normalize();
   const graze = mkBoat(0.0, tangent.clone(), 3);
-  graze.dir.copy(isletDir.clone().addScaledVector(side, 0.085).normalize());
+  graze.dir.copy(isletDir.clone().addScaledVector(side, 0.155).normalize());
   const grazeStart = graze.dir.clone();
   for (let i = 0; i < 240; i++) {
     const travel = graze.vel.clone().normalize();
@@ -767,7 +769,7 @@ function setChar(dir, heading) {
     movement.applyBoatCollision(graze, colliders);
   }
   check('grazing boat slides round the islet',
-    graze.dir.angleTo(isletDir) >= 0.089 &&
+    graze.dir.angleTo(isletDir) >= 0.159 &&
     grazeStart.angleTo(graze.dir) > 0.05 && graze.vel.length() > 1,
     `moved ${grazeStart.angleTo(graze.dir).toFixed(3)} rad`);
 
@@ -778,12 +780,12 @@ function setChar(dir, heading) {
     movement.sailVisible({ sailing: false, boatAngle: 9, height: 0.01 }) &&
     !movement.sailVisible({ sailing: false, boatAngle: 0.5, height: 0.4 }));
   check('islet stone pickup is wider than the rest',
-    movement.stonePickupRadius({ islet: true }) === 0.115 &&
+    movement.stonePickupRadius({ islet: true }) === 0.17 &&
     movement.stonePickupRadius({ islet: false }) === 0.075);
 
   // Step ashore on the islet, and no-shore refusal mid-ocean.
   S.colliders = colliders;
-  setChar(isletDir.clone().addScaledVector(tangent, 0.12).normalize(),
+  setChar(isletDir.clone().addScaledVector(tangent, 0.20).normalize(),
     tangent.clone().negate());
   boatMod.boat.group = new THREE.Group();
   boatMod.boat.group.userData = {};
@@ -831,6 +833,70 @@ function setChar(dir, heading) {
     mainSrc.includes('sailVisible') &&
     mainSrc.includes('stonePickupRadius') &&
     !mainSrc.includes('jumpToSky'));
+}
+
+
+/* ---------- frozen split scale, 28 Dec 2026 ---------- */
+{
+  const { SCALE, SCALE_RATIOS, H } =
+    await import('../../../shared/scale.js');
+  check('scale frozen at split 0.88, height 1.29',
+    SCALE.travellerScale === 0.88 && H === 1.29 &&
+    Math.abs(1.47 * SCALE.travellerScale - H) < 0.01);
+  check('door, eaves, ridge and footprint exact',
+    SCALE.doorHeight === 1.55 && SCALE.doorWidth === 0.58 &&
+    SCALE.eavesHeight === 2.20 && SCALE.ridgeHeight === 3.10 &&
+    SCALE.houseWidth === 4.13 && SCALE.houseDepth === 3.35);
+  check('ratios match frozen numbers',
+    Math.abs(SCALE.doorHeight / H - SCALE_RATIOS.doorHeight) < 0.01 &&
+    Math.abs(SCALE.dinghyLength / H - SCALE_RATIOS.dinghyLength) < 0.01 &&
+    Math.abs(SCALE.houseWidth / H - SCALE_RATIOS.houseWidth) < 0.01);
+  charMod.buildCharacter();
+  check('traveller built at 0.88 in Small Planet',
+    Math.abs(char.group.scale.x - 0.88) < 1e-9 &&
+    Math.abs(char.group.scale.y - 0.88) < 1e-9);
+  const settlement2 = await import('../src/settlement.js');
+  S.colliders = []; S.placed = []; S.houses = [];
+  const hd = findDir(h => h > 0.25 && h < 0.55);
+  settlement2.makeHouse(hd);
+  const hc = S.colliders.find(c => c.kind === 'house');
+  check('house collider is the footprint, not a circle',
+    !!hc && Math.abs(hc.halfW - (4.13 / 2 + 0.22)) < 1e-9 &&
+    Math.abs(hc.halfD - (3.35 / 2 + 0.22)) < 1e-9);
+  check('dinghy group scale lands length beam mast exact',
+    Math.abs(1.58 * boatMod.BOAT_BASE_SCALE.z - 2.58) < 1e-9 &&
+    Math.abs(0.72 * boatMod.BOAT_BASE_SCALE.x - 1.10) < 1e-9 &&
+    Math.abs(1.52 * boatMod.BOAT_BASE_SCALE.y - 2.06) < 1e-9);
+  const scatter2 = await import('../src/scatter.js');
+  const tree2 = scatter2.makeTree();
+  check('default tree about 3.20 tall',
+    Math.abs(tree2.scale.x * 1.42 - SCALE.treeHeight) < 0.01,
+    `scale ${tree2.scale.x.toFixed(2)}`);
+
+  // Spawn and house clearing for grown canopies.
+  const clearEntry = { mesh: { setMatrixAt() {}, instanceMatrix: {} },
+    items: [
+      { dir: hd.clone(), lift: 0, scale: 2.2, rot: 0 },
+      { dir: hd.clone().negate(), lift: 0, scale: 2.2, rot: 0 },
+      { dir: hd.clone(), lift: 0, scale: 0.8, rot: 0 }
+    ] };
+  S.instanced = [clearEntry];
+  scatter2.clearScatterAround([hd], 0.36);
+  check('spawn clearing wired in world build',
+    readFileSync(new URL('../src/world.js', import.meta.url), 'utf8')
+      .includes('clearScatterAround([char.dir], 0.42)'));
+  check('big scatter cleared round houses, small kept',
+    clearEntry.items[0].cleared === true &&
+    !clearEntry.items[1].cleared && !clearEntry.items[2].cleared);
+  const settleSrc2 = readFileSync(
+    new URL('../src/settlement.js', import.meta.url), 'utf8');
+  check('village spacing clears grown houses',
+    settleSrc2.includes('angleTo(cand) > 0.58'));
+  const saveDoc = readFileSync(
+    new URL('../docs/scale-and-save.md', import.meta.url), 'utf8');
+  check('save design documented, not faked in code',
+    saveDoc.includes('seed plus changes plus memory') &&
+    saveDoc.includes('no save in the code yet'));
 }
 
 

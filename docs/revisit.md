@@ -71,6 +71,13 @@ Write down what is off, fix it, then tick.
       Geometry and pose numbers identical to the stage 2 build,
       so nothing should look different. Marker
       small-planet-shared-2026-12-28 in hint and menu, both shells.
+- [ ] Frozen split scale, 28 Dec 2026: traveller 0.88 beside
+      a 1.55 door, house footprint 4.13 by 3.35, dinghy 2.58
+      with seated pose and tiller hand, trees about 3.20.
+      Check spawn, village spacing, sailing room and phone
+      readability walking. Marker
+      small-planet-scale-2026-12-28 in hint and menu, both
+      shells. Staged, not pushed yet.
 - [ ] Atmosphere stage 1 (26 Dec 2026): sky is a gradient, never
       flat white. Dusk glows toward the sun, night stays readable.
       Day, Dusk and Night buttons removed 27 Dec 2026, the sun

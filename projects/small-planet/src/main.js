@@ -122,13 +122,13 @@ function physicsStep() {
   // until you are clear of the rocks.
   const islet = S.colliders.find(c => c.kind === 'islet');
   if (S.suppressBoard &&
-      (!islet || char.dir.angleTo(islet.dir) >= 0.20)) {
+      (!islet || char.dir.angleTo(islet.dir) >= 0.24)) {
     S.suppressBoard = false;
   }
   if (S.interacted && !S.sailing && !S.suppressBoard &&
       char.grounded && heightAt(char.dir) < BOARD_H) {
     const nearMoored = boat.group.visible &&
-      boat.dir.angleTo(char.dir) < 0.14;
+      boat.dir.angleTo(char.dir) < 0.20;
     boardBoat(nearMoored ? 'Back in the boat.' : 'Boat. Obviously.');
   }
 }
@@ -221,9 +221,9 @@ function animate() {
   for (const house of S.houses) {
     for (const puff of house.smoke) {
       const phase = (time * 0.00012 + puff.userData.phase) % 1;
-      puff.position.y = 1.58 + phase * 0.9;
-      puff.position.x = 0.28 + phase * 0.25;
-      puff.scale.setScalar(0.6 + phase * 1.1);
+      puff.position.y = 3.78 + phase * 1.5;
+      puff.position.x = 1.25 + phase * 0.45;
+      puff.scale.setScalar(0.7 + phase * 1.3);
     }
   }
 

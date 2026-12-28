@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { R, SEA, COL } from './config.js';
 import { S } from './state.js';
 import { heightAt, slopeAt, groundPoint, randomDir, findLand, randomTangent, alignToNormal, slerpDir } from './planet.js';
+import { SCALE } from '../../../shared/scale.js';
 
 export function makeHouse(dir) {
   const g = new THREE.Group();
@@ -14,109 +15,128 @@ export function makeHouse(dir) {
     color: COL.trunk, roughness: 1 });
   const stoneMat = new THREE.MeshStandardMaterial({
     color: COL.stone, flatShading: true, roughness: 1 });
-  // Stone foundation, slightly wider than the walls.
+  // Frozen scale, 28 Dec 2026. Footprint 4.13 by 3.35,
+  // eaves 2.20, ridge 3.10, door 1.55 by 0.58. One house
+  // definition: the interior stage builds inside this same
+  // footprint, door in this same wall. Inside matches outside.
+  const W = SCALE.houseWidth, D = SCALE.houseDepth;
   const foundation = new THREE.Mesh(
-    new THREE.BoxGeometry(1.0, 0.16, 0.9), stoneMat);
-  foundation.position.y = 0.05;
+    new THREE.BoxGeometry(W + 0.22, 0.18, D + 0.22), stoneMat);
+  foundation.position.y = 0.09;
   foundation.castShadow = true; foundation.receiveShadow = true;
   const walls = new THREE.Mesh(
-    new THREE.BoxGeometry(0.9, 0.65, 0.8), wallMat);
-  walls.position.y = 0.42; walls.castShadow = true;
-  walls.receiveShadow = true;
+    new THREE.BoxGeometry(W, SCALE.eavesHeight - 0.18, D), wallMat);
+  walls.position.y = 0.18 + (SCALE.eavesHeight - 0.18) / 2;
+  walls.castShadow = true; walls.receiveShadow = true;
   g.add(foundation, walls);
-  // Layered tile roof: three shrinking pyramid tiers with a
-  // ridge cap, so the roof reads as tiles, not one cone.
+  // Layered tile roof: three shrinking tiers to the ridge.
+  // Cone radius is width over root two, depth squashed to
+  // the footprint ratio, so tiers overhang evenly.
   const roofMat = new THREE.MeshStandardMaterial({
     color: COL.brick, flatShading: true, roughness: 1 });
   const tiers = [
-    [0.86, 0.30, 0.86], [0.68, 0.28, 1.03], [0.48, 0.26, 1.19]
+    [4.75, 0.42, 2.29], [4.05, 0.38, 2.62], [3.25, 0.34, 2.93]
   ];
-  for (const [r, h, y] of tiers) {
-    const tier = new THREE.Mesh(new THREE.ConeGeometry(r, h, 4), roofMat);
+  for (const [w, h, y] of tiers) {
+    const tier = new THREE.Mesh(
+      new THREE.ConeGeometry(w / Math.SQRT2, h, 4), roofMat);
     tier.position.y = y; tier.rotation.y = Math.PI / 4;
+    tier.scale.z = D / W;
     tier.castShadow = true; tier.receiveShadow = true;
     g.add(tier);
   }
   const ridge = new THREE.Mesh(
-    new THREE.BoxGeometry(0.34, 0.07, 0.12), trimMat);
-  ridge.position.y = 1.34; ridge.castShadow = true;
+    new THREE.BoxGeometry(1.70, 0.14, 0.28), trimMat);
+  ridge.position.y = SCALE.ridgeHeight - 0.07;
+  ridge.castShadow = true;
   g.add(ridge);
-  // Windows with frames and mullions, front and side. One shared
-  // emissive material so planet.js lights them all at night.
+  // Windows with frames and mullions, front and side. One
+  // shared emissive material so planet.js lights them all
+  // at night. Sill about waist height on the traveller.
   const windowMat = new THREE.MeshStandardMaterial({
     color: '#3A3630', emissive: '#FFC46B', emissiveIntensity: 0 });
   function windowUnit(x, y, z, rotY) {
     const u = new THREE.Group();
     const frame = new THREE.Mesh(
-      new THREE.BoxGeometry(0.27, 0.27, 0.035), trimMat);
+      new THREE.BoxGeometry(0.85, 0.85, 0.07), trimMat);
     const glass = new THREE.Mesh(
-      new THREE.BoxGeometry(0.21, 0.21, 0.045), windowMat);
+      new THREE.BoxGeometry(0.68, 0.68, 0.09), windowMat);
     const mullV = new THREE.Mesh(
-      new THREE.BoxGeometry(0.025, 0.21, 0.05), trimMat);
+      new THREE.BoxGeometry(0.06, 0.68, 0.10), trimMat);
     const mullH = new THREE.Mesh(
-      new THREE.BoxGeometry(0.21, 0.025, 0.05), trimMat);
+      new THREE.BoxGeometry(0.68, 0.06, 0.10), trimMat);
     const sill = new THREE.Mesh(
-      new THREE.BoxGeometry(0.32, 0.04, 0.08), stoneMat);
-    sill.position.set(0, -0.16, 0.02);
+      new THREE.BoxGeometry(1.00, 0.09, 0.16), stoneMat);
+    sill.position.set(0, -0.48, 0.04);
     u.add(frame, glass, mullV, mullH, sill);
     u.position.set(x, y, z); u.rotation.y = rotY;
     return u;
   }
-  g.add(windowUnit(0.20, 0.50, 0.405, 0));
-  g.add(windowUnit(0.455, 0.50, -0.05, Math.PI / 2));
-  // Door with frame, lintel, knob and stone step.
+  g.add(windowUnit(1.05, 1.45, D / 2 + 0.01, 0));
+  g.add(windowUnit(W / 2 + 0.01, 1.45, -0.20, Math.PI / 2));
+  // Door he could walk through: 1.55 tall, 0.58 wide, in
+  // the front wall left of the window. Frame, lintel, knob
+  // and stone step at traveller height.
   const doorFrame = new THREE.Mesh(
-    new THREE.BoxGeometry(0.28, 0.50, 0.04), trimMat);
-  doorFrame.position.set(-0.20, 0.37, 0.405);
+    new THREE.BoxGeometry(0.72, 1.68, 0.08), trimMat);
+  doorFrame.position.set(-1.05, 0.98, D / 2 + 0.01);
   const door = new THREE.Mesh(
-    new THREE.BoxGeometry(0.21, 0.44, 0.05),
+    new THREE.BoxGeometry(SCALE.doorWidth, SCALE.doorHeight, 0.09),
     new THREE.MeshStandardMaterial({ color: '#7A4A2E', roughness: 1 }));
-  door.position.set(-0.20, 0.35, 0.41);
+  door.position.set(-1.05, 0.18 + SCALE.doorHeight / 2, D / 2 + 0.03);
   const lintel = new THREE.Mesh(
-    new THREE.BoxGeometry(0.36, 0.06, 0.09), stoneMat);
-  lintel.position.set(-0.20, 0.65, 0.42);
+    new THREE.BoxGeometry(0.95, 0.12, 0.18), stoneMat);
+  lintel.position.set(-1.05, 1.90, D / 2 + 0.05);
   const knob = new THREE.Mesh(
-    new THREE.SphereGeometry(0.025, 8, 6),
+    new THREE.SphereGeometry(0.045, 8, 6),
     new THREE.MeshStandardMaterial({ color: '#C98A1B', roughness: 0.5 }));
-  knob.position.set(-0.13, 0.35, 0.45);
+  knob.position.set(-0.84, 0.95, D / 2 + 0.10);
   const step = new THREE.Mesh(
-    new THREE.BoxGeometry(0.38, 0.08, 0.24), stoneMat);
-  step.position.set(-0.20, 0.04, 0.52); step.receiveShadow = true;
+    new THREE.BoxGeometry(0.95, 0.14, 0.55), stoneMat);
+  step.position.set(-1.05, 0.07, D / 2 + 0.34);
+  step.receiveShadow = true;
   g.add(doorFrame, door, lintel, knob, step);
   const flowerBox = new THREE.Mesh(
-    new THREE.BoxGeometry(0.32, 0.10, 0.11), trimMat);
-  flowerBox.position.set(0.20, 0.30, 0.46);
+    new THREE.BoxGeometry(0.95, 0.22, 0.24), trimMat);
+  flowerBox.position.set(1.05, 0.88, D / 2 + 0.14);
   const boxFlowers = new THREE.Mesh(
-    new THREE.IcosahedronGeometry(0.12, 0),
+    new THREE.IcosahedronGeometry(0.34, 0),
     new THREE.MeshStandardMaterial({
       color: '#A63A2A', flatShading: true, roughness: 1 }));
-  boxFlowers.position.set(0.20, 0.38, 0.46); boxFlowers.scale.y = 0.6;
+  boxFlowers.position.set(1.05, 1.08, D / 2 + 0.14);
+  boxFlowers.scale.y = 0.6;
   g.add(flowerBox, boxFlowers);
   // Chimney with a pot on top. Smoke starts above the pot.
   const chimney = new THREE.Mesh(
-    new THREE.BoxGeometry(0.16, 0.42, 0.16), stoneMat);
-  chimney.position.set(0.28, 1.18, -0.15); chimney.castShadow = true;
+    new THREE.BoxGeometry(0.55, 1.25, 0.55), stoneMat);
+  chimney.position.set(1.25, 2.75, -0.55); chimney.castShadow = true;
   const pot = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.055, 0.07, 0.14, 8),
+    new THREE.CylinderGeometry(0.16, 0.20, 0.38, 8),
     new THREE.MeshStandardMaterial({
       color: COL.brick, flatShading: true, roughness: 1 }));
-  pot.position.set(0.28, 1.45, -0.15); pot.castShadow = true;
+  pot.position.set(1.25, 3.52, -0.55); pot.castShadow = true;
   g.add(chimney, pot);
-  // Smoke: a few soft spheres looping up the local Y axis.
   const smoke = [];
   const smokeMat = new THREE.MeshStandardMaterial({
     color: '#FBF7EE', transparent: true, opacity: 0.35, roughness: 1 });
   for (let i = 0; i < 4; i++) {
-    const puff = new THREE.Mesh(new THREE.IcosahedronGeometry(0.11, 0), smokeMat);
-    puff.position.set(0.28, 1.58, -0.15);
+    const puff = new THREE.Mesh(new THREE.IcosahedronGeometry(0.30, 0), smokeMat);
+    puff.position.set(1.25, 3.78, -0.55);
     puff.userData.phase = i / 4;
     g.add(puff); smoke.push(puff);
   }
-  g.userData = { dir, lift: -0.03, spin: S.rand() * Math.PI * 2 };
+  const spin = S.rand() * Math.PI * 2;
+  g.userData = { dir, lift: -0.03, spin };
   S.houses.push({ windowMat, smoke, dir });
-  // Houses block movement. Radius is an angle: house half-width
-  // plus character radius, divided by planet radius.
-  S.colliders.push({ dir: dir.clone(), radius: 0.068, kind: 'house' });
+  // Houses block movement. Footprint collision, not a big
+  // circle: half extents plus traveller radius, turned by
+  // the same spin the model gets in seatPlaced. Radius is
+  // the broad-phase angle, half diagonal over planet radius.
+  S.colliders.push({
+    dir: dir.clone(), kind: 'house', spin,
+    halfW: W / 2 + 0.22, halfD: D / 2 + 0.22,
+    radius: Math.hypot(W / 2 + 0.22, D / 2 + 0.22) / R
+  });
   S.placed.push(g);
   return g;
 }
@@ -126,7 +146,7 @@ export function makeHouse(dir) {
 // to one side and registers a collision segment.
 export function buildPath(a, b) {
   const dist = a.angleTo(b);
-  const steps = Math.max(6, Math.floor(dist / 0.045));
+  const steps = Math.max(6, Math.floor(dist / 0.07));
   const pathMat = new THREE.MeshStandardMaterial({ color: '#C9B08A', roughness: 1 });
   const fenceMat = new THREE.MeshStandardMaterial({ color: COL.trunk, roughness: 1 });
   let fenceStart = null;
@@ -136,7 +156,7 @@ export function buildPath(a, b) {
     const dir = slerpDir(a, b, t);
     if (heightAt(dir) < SEA + 0.04) { fenceStart = null; lastPost = null; continue; }
     if (i > 1 && i < steps - 1) {
-      const disc = new THREE.Mesh(new THREE.CircleGeometry(0.24, 10), pathMat);
+      const disc = new THREE.Mesh(new THREE.CircleGeometry(0.50, 10), pathMat);
       disc.position.copy(groundPoint(dir, 0.025));
       alignToNormal(disc, dir); disc.rotateX(-Math.PI / 2);
       S.world.add(disc);
@@ -144,26 +164,26 @@ export function buildPath(a, b) {
     // Fence offset to the left of travel, in stretches.
     const travel = slerpDir(a, b, Math.min(1, t + 0.02)).sub(dir).normalize();
     const side = dir.clone().cross(travel).normalize();
-    const fenceDir = dir.clone().addScaledVector(side, 0.045).normalize();
+    const fenceDir = dir.clone().addScaledVector(side, 0.075).normalize();
     if (i % 2 === 0 && heightAt(fenceDir) > SEA + 0.04) {
-      const post = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.38, 0.06), fenceMat);
-      post.position.copy(groundPoint(fenceDir, 0.19));
+      const post = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.58, 0.09), fenceMat);
+      post.position.copy(groundPoint(fenceDir, 0.29));
       alignToNormal(post, fenceDir); post.castShadow = true;
       S.world.add(post);
       const capTop = new THREE.Mesh(
-        new THREE.ConeGeometry(0.065, 0.08, 4), fenceMat);
-      capTop.position.copy(groundPoint(fenceDir, 0.42));
+        new THREE.ConeGeometry(0.10, 0.12, 4), fenceMat);
+      capTop.position.copy(groundPoint(fenceDir, 0.64));
       alignToNormal(capTop, fenceDir); capTop.rotateY(Math.PI / 4);
       capTop.castShadow = true;
       S.world.add(capTop);
       // Two rails to the previous post, following the ground.
-      if (lastPost && lastPost.dir.angleTo(fenceDir) < 0.09) {
-        for (const lift of [0.30, 0.16]) {
+      if (lastPost && lastPost.dir.angleTo(fenceDir) < 0.15) {
+        for (const lift of [0.44, 0.24]) {
           const a = groundPoint(lastPost.dir, lift);
           const b = groundPoint(fenceDir, lift);
           const len = a.distanceTo(b);
           const rail = new THREE.Mesh(
-            new THREE.BoxGeometry(0.035, 0.05, len), fenceMat);
+            new THREE.BoxGeometry(0.05, 0.07, len), fenceMat);
           rail.position.copy(a).lerp(b, 0.5);
           alignToNormal(rail, fenceDir);
           rail.lookAt(b); rail.rotateX(Math.PI / 2);
@@ -179,7 +199,7 @@ export function buildPath(a, b) {
       }
     }
     if (i % 9 === 4) {
-      const lampDir = dir.clone().addScaledVector(side, -0.04).normalize();
+      const lampDir = dir.clone().addScaledVector(side, -0.07).normalize();
       if (heightAt(lampDir) > SEA + 0.04) {
         const g = new THREE.Group();
         const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.035, 0.62, 6), fenceMat);
@@ -211,6 +231,8 @@ export function buildPath(a, b) {
           barMesh.position.set(Math.cos(a) * 0.105, 0.70, Math.sin(a) * 0.105);
           g.add(barMesh);
         }
+        // Lamp 1.68 tall, 1.30 traveller heights.
+        g.scale.setScalar(SCALE.lampHeight / 0.915);
         g.userData = { dir: lampDir, lift: 0, spin: 0 };
         S.placed.push(g); S.world.add(g);
         S.lamps.push({ bulbMat, haloMat, dir: lampDir });
@@ -228,10 +250,10 @@ for (let i = 0; i < 2; i++) {
   let dir = village, guard2 = 0;
   while (guard2++ < 600) {
     const cand = village.clone()
-      .addScaledVector(randomTangent(village), 0.3 + S.rand() * 0.35).normalize();
+      .addScaledVector(randomTangent(village), 0.55 + S.rand() * 0.35).normalize();
     const h = heightAt(cand);
     if (h > 0.2 && h < 0.6 && slopeAt(cand) < 0.35 &&
-        houseDirs.every(d => d.angleTo(cand) > 0.24)) { dir = cand; break; }
+        houseDirs.every(d => d.angleTo(cand) > 0.58)) { dir = cand; break; }
   }
   houseDirs.push(dir);
 }
@@ -262,18 +284,19 @@ const rockMat = new THREE.MeshStandardMaterial({
   const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(r, 0), rockMat);
   rock.position.y = y; rock.castShadow = true; islet.add(rock);
 });
-islet.userData = { dir: isletDir, lift: -heightAt(isletDir) - 0.55, spin: 0 };
+islet.scale.setScalar(1.2);
+  islet.userData = { dir: isletDir, lift: -heightAt(isletDir) - 0.55, spin: 0 };
 S.placed.push(islet); S.world.add(islet);
 // Kind matters: the boat collides with the islet, not houses.
-S.colliders.push({ dir: isletDir.clone(), radius: 0.055, kind: 'islet' });
+S.colliders.push({ dir: isletDir.clone(), radius: 0.065, kind: 'islet' });
 // Message S.bottle drifting near the islet.
 S.bottle = new THREE.Group();
 const glass = new THREE.Mesh(
-  new THREE.CylinderGeometry(0.07, 0.07, 0.3, 8),
+  new THREE.CylinderGeometry(0.09, 0.09, 0.42, 8),
   new THREE.MeshStandardMaterial({ color: '#3E7A5E', roughness: 0.3 }));
 glass.rotation.z = Math.PI / 2.4;
 const note = new THREE.Mesh(
-  new THREE.CylinderGeometry(0.04, 0.04, 0.18, 6),
+  new THREE.CylinderGeometry(0.05, 0.05, 0.25, 6),
   new THREE.MeshStandardMaterial({ color: '#F3EFE6', roughness: 1 }));
 note.rotation.z = Math.PI / 2.4;
 S.bottle.add(glass, note);
@@ -296,9 +319,10 @@ stoneDirs.forEach((dir, stoneIndex) => {
   gem.position.y = 0.62; gem.castShadow = true;
   g.add(plinth, gem);
   const lift = stoneIndex === 4 ? -heightAt(dir) - 0.02 : 0;
+  g.scale.setScalar(1.55);
   g.userData = { dir, lift, spin: S.rand() * Math.PI * 2 };
-  S.placed.push(g);
-  S.stones.push({ group: g, gem, dir, taken: false, islet: stoneIndex === 4 });
+    S.placed.push(g);
+    S.stones.push({ group: g, gem, dir, taken: false, islet: stoneIndex === 4 });
   S.world.add(g);
 });
 

@@ -22,5 +22,5 @@ export const S = {
   sunTime: 0, suppressBoard: false,
   activeBump: null, wakeTimer: 0,
   // camera state, written by input.js, read by planet.js
-  camYaw: 0, camPitch: 0.62, camDist: 7.5
+  camYaw: 0, camPitch: 0.62, camDist: 6.6 // closer, he is 0.88 now
 };

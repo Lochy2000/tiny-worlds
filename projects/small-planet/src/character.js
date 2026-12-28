@@ -19,6 +19,7 @@ import { stepWalkVelocity, easeAmount, HEADING_RATE, MOVE_AMT_RATE,
   TURN_LEAN_MAX } from './movement.js';
 import { buildTraveller, poseTargets, blendPose, blendedAngles,
   applyTravellerPose } from '../../../shared/traveller3d.js';
+import { SCALE } from '../../../shared/scale.js';
 export { poseTargets, blendPose, blinkScale, poseAngles,
   blendedAngles } from '../../../shared/traveller3d.js';
 
@@ -41,7 +42,8 @@ export const char = {
 let trav = null;
 
 export function buildCharacter() {
-  trav = buildTraveller(THREE);
+  // Frozen split scale, 28 Dec 2026: 0.88, height 1.29.
+  trav = buildTraveller(THREE, { scale: SCALE.travellerScale });
   char.group = trav.group;
   char.body = trav.body;
   char.torso = trav.torso;
@@ -66,7 +68,22 @@ export function resetCharacter(buildDock, seatPlaced) {
     const dir = randomDir();
     const h = heightAt(dir);
     if (h < 0.18 || h > 0.6 || slopeAt(dir) > 0.4) continue;
-    const score = dir.dot(SUN_DIR);
+    // Spawn clear of grown canopies and houses, or the
+    // phone frame opens inside a tree. Penalty, not a hard
+    // reject, so a crowded seed still spawns somewhere.
+    let minTree = 9, minHouse = 9;
+    for (const entry of S.instanced) {
+      for (const item of entry.items) {
+        if (item.cleared || item.scale < 1.4) continue;
+        minTree = Math.min(minTree, dir.angleTo(item.dir));
+      }
+    }
+    for (const house of S.houses) {
+      minHouse = Math.min(minHouse, dir.angleTo(house.dir));
+    }
+    const score = dir.dot(SUN_DIR)
+      - Math.max(0, 0.42 - minTree) * 6
+      - Math.max(0, 0.55 - minHouse) * 4;
     if (score > bestScore) { bestScore = score; best = dir; }
   }
   char.dir.copy(best || new THREE.Vector3(0, 1, 0));
@@ -79,13 +96,13 @@ export function resetCharacter(buildDock, seatPlaced) {
   if (S.flag) { S.world.remove(S.flag); S.placed = S.placed.filter(p => p !== S.flag); }
   S.flag = new THREE.Group();
   const pole = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.03, 0.03, 1.1, 6),
+    new THREE.CylinderGeometry(0.035, 0.035, 1.55, 6),
     new THREE.MeshStandardMaterial({ color: COL.trunk, roughness: 1 }));
-  pole.position.y = 0.55; pole.castShadow = true;
+  pole.position.y = 0.78; pole.castShadow = true;
   const cloth = new THREE.Mesh(
-    new THREE.BoxGeometry(0.5, 0.3, 0.02),
+    new THREE.BoxGeometry(0.68, 0.40, 0.02),
     new THREE.MeshStandardMaterial({ color: COL.brick, roughness: 1 }));
-  cloth.position.set(0.27, 0.92, 0);
+  cloth.position.set(0.37, 1.30, 0);
   S.flag.add(pole, cloth);
   const flagDir = char.dir.clone()
     .addScaledVector(char.heading, 0.09).normalize();
@@ -161,7 +178,8 @@ export function moveCharacter(dt) {
   char.turnSm = easeAmount(char.turnSm, leanTarget, MOVE_AMT_RATE, dt);
   char.heading.lerp(face, 1 - Math.exp(-dt * HEADING_RATE)).normalize();
   applyCollision();
-  char.walkPhase += dt * speed * 3.4;
+  // Stride rate rises as he shrinks, so feet match ground.
+  char.walkPhase += dt * speed * 3.4 / SCALE.travellerScale;
   return speed > 0.12;
 }
 
@@ -180,7 +198,8 @@ export function updateJump(dt) {
 
 export function placeCharacter(dt, moving) {
   const groundR = R + Math.max(heightAt(char.dir), SEA);
-  const seatLift = S.sailing ? 0.3 : 0;
+  // Bench top in the grown dinghy, less the sail pose drop.
+  const seatLift = S.sailing ? 0.30 : 0;
   const pos = char.dir.clone().multiplyScalar(groundR + char.jumpH + seatLift);
   char.group.position.copy(pos);
   // Basis: Y is up (the direction), local +Z faces along heading.
