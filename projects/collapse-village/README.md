@@ -10,8 +10,11 @@ river, a wood. Its neighbours narrow down in a ripple. Force a
 river and banks and bridges form around it. Lock the tiles you
 love, re-roll the rest, save the village as a postcard. Day
 and seasons turn on their own, windows and lamps light at
-night, and the little character wanders whatever streets
-exist.
+night, and the traveller wanders whatever streets
+exist, the same brick-hatted figure as Small Planet, drawn
+flat: face toward the camera walking east or south, pack and
+cream bedroll toward the camera walking north or west, scarf
+trailing behind either way.
 
 ## Controls
 
@@ -115,7 +118,8 @@ away.
   force, lock, re-roll, counters. Pure logic, tested in Node.
 - `src/cycle.js`: day and season timing, pure logic.
 - `src/render.js`: isometric drawing, tile art, picking,
-  season palettes and the night blend.
+  season palettes, the night blend and the traveller sprite,
+  fed by `shared/character-spec.js`.
 - `src/character.js`: the walker, eased steering and route
   choices.
 - `src/input.js`, `src/ui.js`, `src/audio.js`, `src/main.js`:
@@ -128,10 +132,13 @@ away.
 - The preview was screenshot-checked on desktop and phone and
   approved from a phone on 26 Dec 2026. The declutter pass
   (one Menu, automatic day and seasons, eased walker) was
-  approved from a preview on 27 Dec 2026. This repo copy has
-  not had a browser render check in the build environment, so
-  tile taps and the look on a real phone are still the check
-  that counts.
+  approved from a preview on 27 Dec 2026. The traveller pass
+  (shared palette and proportions, face and pack facings,
+  marker collapse-traveller-2026-12-28) was screenshot-checked
+  from a preview on 28 Dec 2026, day and night, phone and
+  desktop. This repo copy has not had a browser render check
+  in the build environment, so tile taps and the look on a
+  real phone are still the check that counts.
 - Forces next to settled tiles are often refused. That is the
   socket rules working, but it can feel stubborn. Undo and
   re-roll are the way out.

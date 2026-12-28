@@ -16,6 +16,11 @@
 import { SIZE, COL } from './config.js';
 import { VARIANTS } from './tiles.js';
 import { settledVariant } from './wfc.js';
+// The walker is the same traveller as every other piece. The
+// palette and proportions come from the shared spec, pure data,
+// so this flat drawing cannot drift into a different person.
+import { COLOURS, PROPORTIONS }
+  from '../../../shared/character-spec.js';
 
 export function boardGeometry(w, h) {
   // Board width is SIZE * tw. Board height is SIZE * th plus the
@@ -444,7 +449,39 @@ function drawTile(ctx, geom, view, x, y) {
   }
 }
 
-function drawCharacter(ctx, geom, view) {
+// Traveller metrics in draw units, for the harness. Height is
+// the old wanderer's 57 units; everything else is the shared
+// spec scaled by that height, so the head stays about 30
+// percent of the figure like Small Planet.
+export const TRAVELLER_DRAW = {
+  height: 57,
+  headRatio: (2 * PROPORTIONS.headRadius) / PROPORTIONS.height,
+  brimRatio: (2 * PROPORTIONS.hatBrimRadius) / PROPORTIONS.height
+};
+
+function roundedRect(ctx, x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.lineTo(x + w - r, y);
+  ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+  ctx.lineTo(x + w, y + h - r);
+  ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+  ctx.lineTo(x + r, y + h);
+  ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+  ctx.lineTo(x, y + r);
+  ctx.quadraticCurveTo(x, y, x + r, y);
+  ctx.closePath();
+}
+
+// The traveller, drawn flat. Brick brimmed hat with ochre band,
+// big head, teal coat, brick scarf trailing opposite the walk,
+// ochre pack with a cream bedroll. Facing comes from the walk
+// direction in character.js: east and south walk toward the
+// camera (front-side, face showing), north and west walk away
+// (back-side, pack showing). dirF flips left and right and
+// eases through the turn, so the figure narrows mid-turn
+// instead of snapping. Steering and speed are untouched.
+export function drawCharacter(ctx, geom, view) {
   const c = view.character;
   if (!c) return;
   const { sx, sy } = cellCentre(geom, c.x, c.y);
@@ -455,50 +492,357 @@ function drawCharacter(ctx, geom, view) {
   const baseY = sy + geom.th * 0.18;
   ctx.fillStyle = 'rgba(26,23,20,0.25)';
   ctx.beginPath();
-  ctx.ellipse(sx, baseY, 9 * s, 3.4 * s, 0, 0, Math.PI * 2);
+  ctx.ellipse(sx, baseY, 10.5 * s, 3.6 * s, 0, 0, Math.PI * 2);
   ctx.fill();
-  const y = baseY - bob;
-  const swing = Math.sin(phase) * 5 * s * speedF;
+
+  // Canonical units to draw units.
+  const k = TRAVELLER_DRAW.height / PROPORTIONS.height;
+  const headR = PROPORTIONS.headRadius * k;
+  const headCy = -PROPORTIONS.headCentreY * k;
+  const hatY = -(PROPORTIONS.headCentreY + 0.14) * k;
+  const brimRx = PROPORTIONS.hatBrimRadius * k;
+
+  // Screen facing. dirX/dirY is the grid heading; east and
+  // south run down-screen toward the camera, north and west
+  // run up-screen away from it. Cardinal walks are all
+  // three-quarter views, so front and back are 0.71 at most.
+  const dirX = c.dirX === undefined ? 1 : c.dirX;
+  const dirY = c.dirY === undefined ? 0 : c.dirY;
+  const front = (dirX + dirY) / Math.SQRT2;
+  const frontF = Math.max(0, front);
+  const backF = Math.max(0, -front);
   const face = c.dirF === undefined ? 1 : c.dirF;
-  // Legs, coat, backpack, scarf, head, brick hat. Same little
-  // figure as Small Planet and Event Horizon, drawn flat.
-  ctx.strokeStyle = '#33414E';
-  ctx.lineWidth = 4.4 * s;
+  const faceSign = face < 0 ? -1 : 1;
+  const squash = 0.7 + 0.3 * Math.abs(face);
+
+  // Night dims the figure a little, like the buildings, but
+  // never enough to lose the hat, scarf and bedroll.
+  const dimF = mix(1, 0.8, view.nightF || 0);
+  const C = (hex) => shade(hex, dimF);
+  const swing = Math.sin(phase) * 5.2 * speedF;
+  const time = view.time || 0;
+
+  ctx.save();
+  ctx.translate(sx, baseY - bob);
+  ctx.scale(s * squash, s);
   ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+
+  function arm(sideSign, colour, swingAmt) {
+    const shX = sideSign * 6.8, shY = -31.5;
+    const handX = sideSign * 8.6 + faceSign * swingAmt;
+    const handY = -19 + Math.abs(swingAmt) * 0.25;
+    const elX = (shX + handX) / 2 + sideSign * 1.2;
+    const elY = (shY + handY) / 2;
+    ctx.strokeStyle = C(colour);
+    ctx.lineWidth = 4.4;
+    ctx.beginPath();
+    ctx.moveTo(shX, shY);
+    ctx.lineTo(elX, elY);
+    ctx.lineTo(handX, handY);
+    ctx.stroke();
+    // Cream cuff, then the mitten hand.
+    ctx.strokeStyle = C(COLOURS.cream);
+    ctx.lineWidth = 4.2;
+    ctx.beginPath();
+    ctx.moveTo(handX - (handX - elX) * 0.22,
+      handY - (handY - elY) * 0.22);
+    ctx.lineTo(handX, handY);
+    ctx.stroke();
+    ctx.fillStyle = C(COLOURS.skin);
+    ctx.beginPath();
+    ctx.arc(handX, handY + 0.6, 2.0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  function pack() {
+    // Side-on the pack peeks out behind the coat; walking away
+    // it swings round to cover the back. Bedroll on top either
+    // way, brick flap under it, canteen on the side.
+    const cx = -faceSign * 9.0 * (1 - backF);
+    const w = 7.5 + 9.5 * backF;
+    const bedW = 10.5 + 11 * backF;
+    ctx.fillStyle = C(COLOURS.cream);
+    roundedRect(ctx, cx - bedW / 2, -40.2, bedW, 5.6, 2.8);
+    ctx.fill();
+    ctx.fillStyle = C(COLOURS.bedrollShade);
+    ctx.beginPath();
+    ctx.ellipse(cx - faceSign * (bedW / 2 - 1.2), -36.8,
+      1.3, 2.0, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = C(COLOURS.brown);
+    ctx.lineWidth = 1.4;
+    for (const tx of [-0.28, 0.28]) {
+      ctx.beginPath();
+      ctx.moveTo(cx + tx * bedW, -40.2);
+      ctx.lineTo(cx + tx * bedW, -34.2);
+      ctx.stroke();
+    }
+    ctx.fillStyle = C(COLOURS.ochre);
+    roundedRect(ctx, cx - w / 2, -34.6, w, 17, 3);
+    ctx.fill();
+    ctx.fillStyle = C(COLOURS.brick);
+    roundedRect(ctx, cx - w / 2, -34.6, w, 5.2, 2.4);
+    ctx.fill();
+    if (backF > 0.25) {
+      // Back view: brick pocket low, brown straps, cream buckles.
+      ctx.globalAlpha = Math.min(1, backF * 1.8);
+      ctx.fillStyle = C(COLOURS.brick);
+      roundedRect(ctx, cx - 3.6, -24.5, 7.2, 5.4, 1.6);
+      ctx.fill();
+      ctx.strokeStyle = C(COLOURS.brown);
+      ctx.lineWidth = 1.8;
+      for (const sxOff of [-4.4, 4.4]) {
+        ctx.beginPath();
+        ctx.moveTo(cx + sxOff, -29.4);
+        ctx.lineTo(cx + sxOff, -18.4);
+        ctx.stroke();
+        ctx.fillStyle = C(COLOURS.cream);
+        ctx.fillRect(cx + sxOff - 1.1, -22.6, 2.2, 2.2);
+      }
+      ctx.globalAlpha = 1;
+    }
+    // Canteen hanging on the pack side, the one ocean teal.
+    const canX = cx - faceSign * (w / 2 + 0.7);
+    ctx.fillStyle = C(COLOURS.canteen);
+    roundedRect(ctx, canX - 1.7, -27.5, 3.4, 5, 1.5);
+    ctx.fill();
+    ctx.fillStyle = C(COLOURS.brown);
+    ctx.fillRect(canX - 0.9, -29.2, 1.8, 1.8);
+  }
+
+  // Far arm first, in the darker coat tone, then the pack when
+  // it sits behind the body.
+  arm(-faceSign, COLOURS.coatDark, swing * 0.8);
+  if (front >= 0) pack();
+
+  // Legs in trousers, boots with dark soles, toes pointing
+  // the way the walk faces.
+  ctx.strokeStyle = C(COLOURS.trousers);
+  ctx.lineWidth = 4.6;
+  const feet = [
+    { hip: -3.4, foot: -3.6 + faceSign * swing },
+    { hip: 3.4, foot: 3.6 - faceSign * swing }
+  ];
+  for (const leg of feet) {
+    ctx.beginPath();
+    ctx.moveTo(leg.hip, -16.5);
+    ctx.lineTo(leg.foot, -2.4);
+    ctx.stroke();
+  }
+  for (const leg of feet) {
+    const toe = faceSign * (2.2 + 2.6 * Math.abs(front));
+    ctx.fillStyle = C(COLOURS.hairBoots);
+    roundedRect(ctx, Math.min(leg.foot - 2, leg.foot + toe),
+      -3.4, Math.abs(toe) + 2, 3.2, 1.4);
+    ctx.fill();
+    ctx.fillStyle = C(COLOURS.ink);
+    ctx.fillRect(Math.min(leg.foot - 2, leg.foot + toe),
+      -1.1, Math.abs(toe) + 2, 1.1);
+  }
+
+  // Coat: flared hem, pinched waist, rounded shoulders.
+  ctx.fillStyle = C(COLOURS.coat);
   ctx.beginPath();
-  ctx.moveTo(sx, y - 16 * s); ctx.lineTo(sx - 4 * s + swing, y);
-  ctx.moveTo(sx, y - 16 * s); ctx.lineTo(sx + 4 * s - swing, y);
-  ctx.stroke();
-  ctx.fillStyle = COL.ochre;
-  ctx.fillRect(sx - face * 11 * s - (face < 0 ? 8 * s : 0), y - 34 * s, 8 * s, 15 * s);
-  ctx.fillStyle = COL.paper;
-  ctx.fillRect(sx - face * 11 * s - (face < 0 ? 8 * s : 0), y - 38 * s, 8 * s, 5 * s);
-  ctx.fillStyle = '#2E4A5E';
+  ctx.moveTo(-8.6, -11);
+  ctx.quadraticCurveTo(-7.2, -18, -6.4, -22);
+  ctx.quadraticCurveTo(-7.4, -29, -6.2, -33.4);
+  ctx.quadraticCurveTo(-3.4, -35.6, 0, -35.6);
+  ctx.quadraticCurveTo(3.4, -35.6, 6.2, -33.4);
+  ctx.quadraticCurveTo(7.4, -29, 6.4, -22);
+  ctx.quadraticCurveTo(7.2, -18, 8.6, -11);
+  ctx.quadraticCurveTo(0, -8.8, -8.6, -11);
+  ctx.closePath();
+  ctx.fill();
+
+  if (front < 0) pack();
+
+  // Belt all the way round; buckle, placket, buttons and
+  // shoulder straps only where the front shows.
+  ctx.fillStyle = C(COLOURS.brown);
+  ctx.fillRect(-6.7, -21.6, 13.4, 2.9);
+  if (frontF > 0.12) {
+    ctx.globalAlpha = Math.min(1, frontF * 1.9);
+    ctx.fillStyle = C(COLOURS.ochre);
+    ctx.fillRect(-1.7, -21.5, 3.4, 2.7);
+    ctx.fillStyle = C(COLOURS.cream);
+    ctx.fillRect(-0.8, -20.8, 1.6, 1.3);
+    ctx.strokeStyle = C(COLOURS.coatDark);
+    ctx.lineWidth = 1.7;
+    ctx.beginPath();
+    ctx.moveTo(faceSign * 0.9, -34.6);
+    ctx.lineTo(faceSign * 0.9, -11.6);
+    ctx.stroke();
+    ctx.fillStyle = C(COLOURS.ochre);
+    for (const by of [-30.5, -26.5]) {
+      ctx.beginPath();
+      ctx.arc(faceSign * 0.9, by, 1.05, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    // Pack shoulder straps over the coat front, chest strap
+    // joining them.
+    ctx.strokeStyle = C(COLOURS.brown);
+    ctx.lineWidth = 2.1;
+    for (const sxOff of [-4.3, 4.3]) {
+      ctx.beginPath();
+      ctx.moveTo(sxOff, -34.2);
+      ctx.lineTo(sxOff * 0.92, -21.8);
+      ctx.stroke();
+    }
+    ctx.beginPath();
+    ctx.moveTo(-4.1, -27.6);
+    ctx.lineTo(4.1, -27.6);
+    ctx.stroke();
+    ctx.fillStyle = C(COLOURS.ochre);
+    ctx.fillRect(-1.1, -28.6, 2.2, 2);
+    ctx.globalAlpha = 1;
+  }
+
+  // Scarf tail trailing opposite the walk, offset to the side
+  // so it streams clear of the pack. Shorter and droopier at
+  // a standstill, longer and wavier at speed.
+  const tailLen = 0.55 + 0.45 * speedF;
+  const wave = Math.sin(time * 3 + phase * 0.6) * 1.8;
+  const tailEndX = -(dirX - dirY) * 13.5 * tailLen;
+  const tailEndY = -33.5 - (dirX + dirY) * 3.4 * tailLen
+    + wave + (1 - speedF) * 3.5;
+  ctx.strokeStyle = C(COLOURS.brick);
+  ctx.lineWidth = 4.7;
   ctx.beginPath();
-  ctx.moveTo(sx - 7 * s, y - 15 * s);
-  ctx.lineTo(sx + 7 * s, y - 15 * s);
-  ctx.lineTo(sx + 5.5 * s, y - 36 * s);
-  ctx.lineTo(sx - 5.5 * s, y - 36 * s);
-  ctx.closePath(); ctx.fill();
-  ctx.strokeStyle = '#2E4A5E';
-  ctx.lineWidth = 4 * s;
-  ctx.beginPath();
-  ctx.moveTo(sx + face * 5 * s, y - 33 * s);
-  ctx.lineTo(sx + face * 10 * s - swing * 0.7, y - 20 * s);
-  ctx.stroke();
-  ctx.strokeStyle = COL.brick;
-  ctx.lineWidth = 4.6 * s;
-  ctx.beginPath();
-  ctx.moveTo(sx - face * 3 * s, y - 38 * s);
+  ctx.moveTo(-faceSign * 2.4, -36.6);
   ctx.quadraticCurveTo(
-    sx - face * 15 * s, y - 36 * s + Math.sin(view.time * 3) * 2 * s,
-    sx - face * 20 * s, y - 30 * s + Math.sin(view.time * 3 + 1) * 2.4 * s);
+    -(dirX - dirY) * 8.5 * tailLen - faceSign * 1.5,
+    -41.6 + wave * 0.6,
+    tailEndX, tailEndY);
   ctx.stroke();
-  ctx.fillStyle = '#E8B98F';
-  ctx.beginPath(); ctx.arc(sx, y - 43 * s, 7 * s, 0, Math.PI * 2); ctx.fill();
-  ctx.fillStyle = COL.brick;
-  ctx.fillRect(sx - 8.5 * s, y - 50 * s, 17 * s, 3.4 * s);
-  ctx.fillRect(sx - 6 * s, y - 57 * s, 12 * s, 7.5 * s);
+  ctx.lineWidth = 3.4;
+  ctx.beginPath();
+  ctx.moveTo(tailEndX, tailEndY);
+  ctx.lineTo(tailEndX - (dirX - dirY) * 3.2 * tailLen,
+    tailEndY + 1.6 + wave * 0.4);
+  ctx.stroke();
+
+  // Near arm over the coat, counter-swinging with the legs.
+  arm(faceSign, COLOURS.coat, -swing * 0.8);
+
+  // Scarf wrap and knot at the neck.
+  ctx.fillStyle = C(COLOURS.brick);
+  ctx.beginPath();
+  ctx.ellipse(0, -35.9, 6.5, 3.1, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = shade(COLOURS.brick, dimF * 0.88);
+  ctx.beginPath();
+  ctx.arc(faceSign * 4.9, -34.7, 2.35, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Head. Hair cap behind and above the skin, so the back
+  // view reads as hair and the front keeps a fringe tuft
+  // under the brim.
+  ctx.fillStyle = C(COLOURS.hairBoots);
+  ctx.beginPath();
+  ctx.arc(-faceSign * (1.1 + 1.6 * backF), headCy - 1.1 - backF,
+    headR * (1.01 + 0.04 * backF), 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = C(COLOURS.skin);
+  ctx.beginPath();
+  ctx.arc(faceSign * (0.7 + 1.4 * frontF),
+    headCy + 0.4 + 2.6 * backF,
+    headR * (0.97 - 0.16 * backF), 0, Math.PI * 2);
+  ctx.fill();
+  if (backF > 0.12) {
+    // Back of the head is hair, down to the scarf.
+    ctx.globalAlpha = Math.min(1, backF * 1.9);
+    ctx.fillStyle = C(COLOURS.hairBoots);
+    ctx.beginPath();
+    ctx.ellipse(-faceSign * 0.8, headCy + 0.4,
+      headR * 0.94, headR * 0.98, 0, 0, Math.PI * 2);
+    ctx.fill();
+    // A cheek of skin low on the facing side, nothing more.
+    ctx.fillStyle = C(COLOURS.skin);
+    ctx.beginPath();
+    ctx.ellipse(faceSign * 3.4, headCy + 4.6, 4.6, 3.4,
+      0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.globalAlpha = 1;
+  }
+  if (frontF > 0.12) {
+    ctx.globalAlpha = Math.min(1, frontF * 1.9);
+    // Fringe tuft under the brim.
+    ctx.fillStyle = C(COLOURS.hairBoots);
+    ctx.beginPath();
+    ctx.ellipse(faceSign * 1.6, headCy - headR + 2.6,
+      4.4, 2.1, faceSign * 0.25, 0, Math.PI * 2);
+    ctx.fill();
+    // Face, shifted toward the facing side: eyes, brows,
+    // cheek, nose, smile. Small, but it is there.
+    const eyeSep = 3.0 * (0.45 + 0.55 * frontF);
+    const eyeCx = faceSign * (1.4 + 1.6 * frontF);
+    ctx.fillStyle = C(COLOURS.ink);
+    for (const e of [-1, 1]) {
+      ctx.beginPath();
+      ctx.ellipse(eyeCx + e * eyeSep, headCy - 0.4,
+        1.0, 1.45, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.strokeStyle = C(COLOURS.hairBoots);
+    ctx.lineWidth = 1.15;
+    for (const e of [-1, 1]) {
+      ctx.beginPath();
+      ctx.moveTo(eyeCx + e * eyeSep - 1.5, headCy - 3.1);
+      ctx.lineTo(eyeCx + e * eyeSep + 1.5,
+        headCy - 3.1 - e * faceSign * 0.5);
+      ctx.stroke();
+    }
+    ctx.fillStyle = C(COLOURS.cheek);
+    ctx.beginPath();
+    ctx.arc(eyeCx + faceSign * 3.4, headCy + 2.7, 1.75,
+      0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = C(COLOURS.nose);
+    ctx.beginPath();
+    ctx.arc(eyeCx + faceSign * 2.2, headCy + 1.5, 1.1,
+      0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = C(COLOURS.ink);
+    ctx.lineWidth = 1.1;
+    ctx.beginPath();
+    ctx.arc(eyeCx + faceSign * 0.8, headCy + 3.1, 2.3,
+      Math.PI * 0.18, Math.PI * 0.82);
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+  }
+
+  // Hat: brick brim and crown, ochre band at the crown base,
+  // the canonical slight tilt. Never a cone, never a cap.
+  ctx.save();
+  ctx.translate(0, hatY);
+  ctx.rotate(faceSign * PROPORTIONS.hatTiltZ);
+  ctx.fillStyle = C(COLOURS.brick);
+  ctx.beginPath();
+  ctx.ellipse(0, 0, brimRx, 3.5, 0, 0, Math.PI * 2);
+  ctx.fill();
+  const crownBase = 0.20 * k, crownTop = 0.155 * k;
+  const crownH = 0.20 * k;
+  ctx.beginPath();
+  ctx.moveTo(-crownBase, 0.6);
+  ctx.lineTo(-crownTop, -crownH + 1.6);
+  ctx.quadraticCurveTo(0, -crownH - 1.8, crownTop, -crownH + 1.6);
+  ctx.lineTo(crownBase, 0.6);
+  ctx.quadraticCurveTo(0, 2.2, -crownBase, 0.6);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = C(COLOURS.ochre);
+  ctx.beginPath();
+  ctx.moveTo(-crownBase + 0.25, -0.5);
+  ctx.lineTo(-crownBase + 0.85, -3.4);
+  ctx.lineTo(crownBase - 0.85, -3.4);
+  ctx.lineTo(crownBase - 0.25, -0.5);
+  ctx.quadraticCurveTo(0, 0.9, -crownBase + 0.25, -0.5);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+
+  ctx.restore();
 }
 
 export function drawScene(ctx, w, h, view) {

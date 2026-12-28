@@ -185,6 +185,12 @@ Write down what is off, fix it, then tick.
 - [x] Declutter, 27 Dec 2026. One tool row and one Menu, day
       and seasons cycle on their own, walker steering eased.
       Marker collapse-declutter-2026-12-27.
+- [ ] Same traveller, 28 Dec 2026: flat drawing fed by
+      shared/character-spec.js, brick brimmed hat with ochre
+      band, face walking toward the camera, pack and bedroll
+      walking away, scarf trailing. Marker
+      collapse-traveller-2026-12-28. Tick after a live look
+      day and night, both facings.
 - [ ] Four seasons and night on a phone. Windows and lamps
       lit, ghost dots still readable at night, season fade
       smooth with no snap.

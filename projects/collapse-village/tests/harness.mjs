@@ -22,7 +22,11 @@ import {
   solveAll, rerollUnlocked, rerollTile, settledCount, checkBoard,
   counts, snapshot, restore
 } from '../src/wfc.js';
-import { boardGeometry, pickCell, cellCentre } from '../src/render.js';
+import {
+  boardGeometry, pickCell, cellCentre, drawCharacter, TRAVELLER_DRAW
+} from '../src/render.js';
+import { COLOURS, PROPORTIONS }
+  from '../../../shared/character-spec.js';
 
 let passed = 0, failed = 0;
 function check(name, ok, detail = '') {
@@ -199,7 +203,7 @@ for (const [w, h, label] of [[390, 844, 'phone'], [1440, 900, 'desktop'], [320, 
       'auto,speed,season,undo,reroll,reseed,postcard,sound,help' &&
       !html.includes('id="actions"'), actions.join());
   check('visible build marker',
-    (html.match(/collapse-declutter-2026-12-27/g) || []).length >= 2);
+    (html.match(/collapse-traveller-2026-12-28/g) || []).length >= 2);
   const css = readFileSync(new URL('../styles.css', import.meta.url), 'utf8');
   check('hint fades at 6.5s', css.includes('hintFade 6.5s'));
   const ui = readFileSync(new URL('../src/ui.js', import.meta.url), 'utf8');
@@ -295,6 +299,86 @@ for (const [w, h, label] of [[390, 844, 'phone'], [1440, 900, 'desktop'], [320, 
   check('walker facing and step phase live',
     Math.abs(c.dirF) <= 1 && c.stepPhase > 10,
     'dirF ' + c.dirF.toFixed(2) + ' phase ' + c.stepPhase.toFixed(1));
+}
+
+// Traveller: the walker is the shared character, drawn flat.
+// Canonical palette and proportions from shared/character-spec.js,
+// front-side face toward the camera, pack toward the back,
+// scarf trailing opposite the walk. Logic only; the look still
+// wants eyes on the preview.
+{
+  const render = readFileSync(
+    new URL('../src/render.js', import.meta.url), 'utf8');
+  check('traveller imports the shared spec',
+    render.includes("from '../../../shared/character-spec.js'") &&
+    render.includes('COLOURS') && render.includes('PROPORTIONS'));
+  check('old wanderer colours gone',
+    !render.includes('#2E4A5E') && !render.includes('#33414E') &&
+    !render.includes('#E8B98F'));
+  check('head about 30 percent of height',
+    Math.abs(TRAVELLER_DRAW.headRatio - 0.30) < 0.01 &&
+    Math.abs(TRAVELLER_DRAW.headRatio -
+      2 * PROPORTIONS.headRadius / PROPORTIONS.height) < 1e-9,
+    'ratio ' + TRAVELLER_DRAW.headRatio.toFixed(3));
+  check('brim wider than the head',
+    TRAVELLER_DRAW.brimRatio > TRAVELLER_DRAW.headRatio,
+    'brim ' + TRAVELLER_DRAW.brimRatio.toFixed(3));
+
+  // Draw all four cardinal facings against a recording stub
+  // and collect every colour the figure actually uses.
+  function drawFacing(dirX, dirY) {
+    const styles = [];
+    const ctx = { globalAlpha: 1 };
+    for (const m of ['beginPath', 'ellipse', 'arc', 'fill', 'stroke',
+      'moveTo', 'lineTo', 'quadraticCurveTo', 'closePath', 'fillRect',
+      'save', 'restore', 'translate', 'scale', 'rotate']) {
+      ctx[m] = () => {};
+    }
+    for (const prop of ['fillStyle', 'strokeStyle', 'lineWidth',
+      'lineCap', 'lineJoin']) {
+      let value = '';
+      Object.defineProperty(ctx, prop, {
+        get: () => value,
+        set: (v) => { value = v; styles.push(String(v)); }
+      });
+    }
+    const geom = boardGeometry(1440, 900);
+    drawCharacter(ctx, geom, {
+      time: 2, nightF: 0,
+      character: {
+        x: 4, y: 4, dirX, dirY,
+        dirF: (dirX - dirY) >= 0 ? 1 : -1,
+        speedF: 1, stepPhase: 1.2
+      }
+    });
+    return styles.join(' ');
+  }
+  const rgb = (hex) => {
+    const n = parseInt(hex.slice(1), 16);
+    return 'rgb(' + ((n >> 16) & 255) + ',' + ((n >> 8) & 255) +
+      ',' + (n & 255) + ')';
+  };
+  const facings = {
+    east: drawFacing(1, 0), south: drawFacing(0, 1),
+    north: drawFacing(0, -1), west: drawFacing(-1, 0)
+  };
+  const identity = ['brick', 'ochre', 'coat', 'skin', 'cream',
+    'trousers', 'hairBoots', 'brown'];
+  for (const [name, styles] of Object.entries(facings)) {
+    check('traveller palette, ' + name,
+      identity.every((key) => styles.includes(rgb(COLOURS[key]))),
+      identity.filter((key) => !styles.includes(rgb(COLOURS[key])))
+        .join(',') || 'all present');
+  }
+  check('face colours only toward the camera',
+    facings.east.includes(rgb(COLOURS.cheek)) &&
+    facings.south.includes(rgb(COLOURS.cheek)) &&
+    !facings.north.includes(rgb(COLOURS.cheek)) &&
+    !facings.west.includes(rgb(COLOURS.cheek)));
+  check('bedroll and canteen every facing',
+    Object.values(facings).every((styles) =>
+      styles.includes(rgb(COLOURS.cream)) &&
+      styles.includes(rgb(COLOURS.canteen))));
 }
 
 console.log('\n' + passed + '/' + (passed + failed) + ' checks passed');
