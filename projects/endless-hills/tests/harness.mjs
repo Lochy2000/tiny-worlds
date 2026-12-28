@@ -52,15 +52,90 @@ for (const fps of [30, 144]) {
   }
   check('A left, D right', a.x < -6 && d.x > 6, `A x=${a.x.toFixed(1)} D x=${d.x.toFixed(1)}`);
 }
-// Dragging the camera while holding W steers by the drag only.
+// Dragging the camera while holding W steers by the drag only:
+// the target direction turns the full drag amount at once, the
+// walked direction eases after it.
 {
   const m = createMover(0, 0);
   for (let i = 0; i < 60; i++) stepMover(m, { ix: 0, iz: 1 }, 0, 0, 1 / 60, flat);
-  const before = [m.dirX, m.dirZ];
+  const before = [m.tDirX, m.tDirZ];
   stepMover(m, { ix: 0, iz: 1 }, 0.5, 0.5, 1 / 60, flat);
-  const turned = Math.acos(Math.min(1, before[0] * m.dirX + before[1] * m.dirZ));
+  const turned = Math.acos(Math.min(1, before[0] * m.tDirX + before[1] * m.tDirZ));
   check('camera drag steers held direction', Math.abs(turned - 0.5) < 0.01,
-    `turned=${turned.toFixed(3)} rad for 0.5 rad drag`);
+    `target turned=${turned.toFixed(3)} rad for 0.5 rad drag`);
+}
+// Held stick sweep, never released: up -> right -> down -> left
+// -> up over 4 seconds. The target must follow the stick the
+// whole way round and the walked direction and heading after it.
+// Regression for 28 Dec: the old capture only recaptured on a
+// >0.35 input jump between steps, so a thumb sweep never turned.
+{
+  const wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
+  for (const fps of [30, 60, 120]) {
+    const m = createMover(0, 0);
+    const camYaw = 0.6, dt = 1 / fps;
+    let maxTargetErr = 0, maxDirErr = 0, quarterErr = [];
+    const steps = fps * 4;
+    for (let i = 0; i <= steps; i++) {
+      const th = (i / steps) * Math.PI * 2;   // 0 up, + clockwise
+      const input = { ix: Math.sin(th), iz: Math.cos(th) };
+      stepMover(m, input, camYaw, 0, dt, flat);
+      const [dx, dz] = inputDirection(input.ix, input.iz, camYaw);
+      const want = Math.atan2(dx, dz);
+      maxTargetErr = Math.max(maxTargetErr,
+        Math.abs(wrap(Math.atan2(m.tDirX, m.tDirZ) - want)));
+      if (i > fps / 2) maxDirErr = Math.max(maxDirErr,
+        Math.abs(wrap(Math.atan2(m.dirX, m.dirZ) - want)));
+      if (i % (steps / 4) === 0 && i > 0)
+        quarterErr.push(Math.abs(wrap(m.heading - want)));
+    }
+    check(`held stick sweep turns at ${fps}fps`,
+      maxTargetErr < 0.01 && maxDirErr < 0.35 &&
+      Math.max(...quarterErr) < 0.6,
+      `target err=${(maxTargetErr * 180 / Math.PI).toFixed(1)}deg ` +
+      `walked err max=${(maxDirErr * 180 / Math.PI).toFixed(0)}deg ` +
+      `heading err at quarters=${quarterErr.map(e => (e * 180 / Math.PI).toFixed(0)).join('/')}deg`);
+  }
+  // Sweep and hold each direction: velocity ends up pointing
+  // where the stick points, without ever releasing.
+  const m = createMover(0, 0);
+  const camYaw = 0.6;
+  let px = 0, pz = 0, worst = 0;
+  for (let q = 0; q < 4; q++) {
+    const th = q * Math.PI / 2;
+    // Sweep to this direction over 0.5s, then hold 1s.
+    for (let i = 0; i < 60; i++) {
+      const a = th - Math.PI / 2 + (i / 60) * Math.PI / 2;
+      const ang = q === 0 ? 0 : a;
+      stepMover(m, { ix: Math.sin(ang), iz: Math.cos(ang) }, camYaw, 0, 1 / 120, flat);
+    }
+    px = m.x; pz = m.z;
+    for (let i = 0; i < 120; i++)
+      stepMover(m, { ix: Math.sin(th), iz: Math.cos(th) }, camYaw, 0, 1 / 120, flat);
+    const [dx, dz] = inputDirection(Math.sin(th), Math.cos(th), camYaw);
+    const vx = m.x - px, vz = m.z - pz;
+    const err = Math.acos(Math.min(1,
+      (vx * dx + vz * dz) / (Math.hypot(vx, vz) || 1)));
+    worst = Math.max(worst, err);
+  }
+  check('sweep then hold walks each direction', worst < 0.05,
+    `worst velocity err=${(worst * 180 / Math.PI).toFixed(1)}deg over up/right/down/left`);
+  // Magnitude proportional, deadzone and release stop.
+  const speeds = {};
+  for (const mag of [0.1, 0.3, 0.56, 1]) {
+    const mm = createMover(0, 0);
+    for (let i = 0; i < 240; i++)
+      stepMover(mm, { ix: 0, iz: mag }, 0, 0, 1 / 120, flat);
+    speeds[mag] = mm.speed;
+  }
+  check('stick magnitude proportional, deadzone stops',
+    speeds[0.1] === 0 && speeds[0.3] > 0.6 && speeds[0.3] < 1.1 &&
+    Math.abs(speeds[0.56] - 2.1) < 0.15 && Math.abs(speeds[1] - 4.2) < 0.05,
+    Object.entries(speeds).map(([k, v]) => `${k}:${v.toFixed(2)}`).join(' '));
+  const mr = createMover(0, 0);
+  for (let i = 0; i < 120; i++) stepMover(mr, { ix: 0, iz: 1 }, 0, 0, 1 / 120, flat);
+  for (let i = 0; i < 240; i++) stepMover(mr, { ix: 0, iz: 0 }, 0, 0, 1 / 120, flat);
+  check('release stops', mr.speed === 0 && !mr.moving, `speed=${mr.speed}`);
 }
 // Jump lands back on the heightfield.
 {
@@ -184,7 +259,7 @@ for (const fps of [30, 144]) {
     shell.includes('id="menuBtn"') && shell.includes('New hills') &&
     shell.includes('How to play') && !shell.includes('useBtn') &&
     !shell.includes('>Use<') &&
-    shell.split('endless-hills-traveller-2026-12-28').length >= 3);
+    shell.split('endless-hills-stick-2026-12-28').length >= 3);
   check('tool row order in shell',
     shell.indexOf('data-tool="plant"') < shell.indexOf('data-tool="rain"') &&
     shell.indexOf('data-tool="rain"') < shell.indexOf('data-tool="flag"'));

@@ -181,26 +181,44 @@ export function readInput() {
 // heading, so recomputing "forward" from the camera every frame
 // made the desired direction rotate with the character: any
 // camera yaw offset, or A/D strafing, ran in circles. Instead the
-// direction is captured when the input changes, then parallel
-// transported over the sphere as the character moves (see
-// transportDesired, called with the movement rotation). Dragging
-// the camera while holding a key still steers: the locked
-// direction rotates by the drag amount.
-let lockedDir = null, lockedSig = null, lockedYaw = 0;
+// direction is captured from the camera when the input starts,
+// then parallel transported over the sphere as the character moves
+// (see transportDesired, called with the movement rotation).
+//
+// Steering a held input rotates the locked direction by however
+// much the input itself rotated since the last step. Sweeping a
+// held stick up -> right -> down turns smoothly with the thumb,
+// no release and no trip back through the centre. The old code
+// recaptured only when a quantised sign signature changed, so the
+// direction moved in coarse steps and lagged the stick by up to
+// 60 degrees inside a signature cell (28 Dec 2026). Keys still
+// work the same way: W -> W+D -> D rotates the lock 45 degrees at
+// a time, and a held key has a constant angle, so it walks
+// straight. Dragging the camera while holding still steers too:
+// the locked direction rotates by the drag amount.
+let lockedDir = null, lockedAngle = null, lockedYaw = 0;
+const wrapAngle = a => Math.atan2(Math.sin(a), Math.cos(a));
 export function desiredDir(ix, iz, up) {
-  const sig = Math.sign(Math.round(ix * 2)) + ',' + Math.sign(Math.round(iz * 2));
-  if (!lockedDir || sig !== lockedSig) {
+  const angle = Math.atan2(ix, iz);   // 0 is forward, + is right
+  if (!lockedDir) {
     const camFwd = new THREE.Vector3();
     S.camera.getWorldDirection(camFwd);
     camFwd.addScaledVector(up, -camFwd.dot(up)).normalize();
     const camRight = camFwd.clone().cross(up).normalize();
     lockedDir = camFwd.multiplyScalar(iz).addScaledVector(camRight, ix).normalize();
-    lockedSig = sig;
     lockedYaw = S.camYaw;
-  } else if (S.camYaw !== lockedYaw) {
-    lockedDir.applyAxisAngle(up, S.camYaw - lockedYaw).normalize();
-    lockedYaw = S.camYaw;
+  } else {
+    // Input rotated by dAngle towards the right; rotating the
+    // lock the same way round up is a negative axis angle.
+    const dAngle = wrapAngle(angle - lockedAngle);
+    if (dAngle) lockedDir.applyAxisAngle(up, -dAngle);
+    if (S.camYaw !== lockedYaw) {
+      lockedDir.applyAxisAngle(up, S.camYaw - lockedYaw);
+      lockedYaw = S.camYaw;
+    }
+    lockedDir.normalize();
   }
+  lockedAngle = angle;
   // Re-project onto the tangent plane in case of drift.
   return lockedDir.clone()
     .addScaledVector(up, -lockedDir.dot(up)).normalize();
@@ -208,4 +226,4 @@ export function desiredDir(ix, iz, up) {
 export function transportDesired(q) {
   if (lockedDir) lockedDir.applyQuaternion(q).normalize();
 }
-export function clearDesiredLock() { lockedDir = null; lockedSig = null; }
+export function clearDesiredLock() { lockedDir = null; lockedAngle = null; }

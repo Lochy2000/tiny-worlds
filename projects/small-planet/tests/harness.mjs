@@ -206,6 +206,74 @@ function setChar(dir, heading) {
   }
 }
 {
+  // Held stick sweep, never released: desired direction follows
+  // the stick the whole way round. Regression for 28 Dec: the old
+  // quantised signature lock lagged the stick by up to 60 degrees
+  // and only turned in coarse steps.
+  input.clearDesiredLock();
+  camFwd = new THREE.Vector3(0, 0, -1);
+  S.camYaw = 0;
+  const up = new THREE.Vector3(0, 1, 0);
+  let maxErr = 0;
+  for (let i = 0; i <= 480; i++) {
+    const th = (i / 480) * Math.PI * 2;   // 0 up, + clockwise
+    const d = input.desiredDir(Math.sin(th), Math.cos(th), up);
+    // Expected: forward (0,0,-1) rotated th towards right (1,0,0).
+    const ex = Math.sin(th), ez = -Math.cos(th);
+    const err = Math.acos(Math.min(1, Math.max(-1, d.x * ex + d.z * ez)));
+    maxErr = Math.max(maxErr, err);
+  }
+  check('held stick sweep desired follows stick', maxErr < 0.02,
+    `max err ${(maxErr * 180 / Math.PI).toFixed(1)}deg over full circle`);
+  // Keys through the same path: W -> W+D -> D -> S turns the lock
+  // 45, 45, 90 degrees, and holding still does not drift.
+  input.clearDesiredLock();
+  let d = input.desiredDir(0, 1, up);
+  const fwd = d.clone();
+  d = input.desiredDir(0.707, 0.707, up);
+  const diagErr = Math.abs(fwd.angleTo(d) - Math.PI / 4);
+  d = input.desiredDir(1, 0, up);
+  const rightErr = Math.abs(fwd.angleTo(d) - Math.PI / 2);
+  for (let i = 0; i < 120; i++) d = input.desiredDir(1, 0, up);
+  check('key changes rotate lock, held key no drift',
+    diagErr < 0.01 && rightErr < 0.01 && d.x > 0.999,
+    `diag err ${diagErr.toFixed(3)} right err ${rightErr.toFixed(3)}`);
+  input.clearDesiredLock();
+}
+{
+  // Integration: sweep the held stick up -> right while walking,
+  // velocity turns with it; half deflection is about half speed;
+  // centre stops.
+  const start = findDir(h => h > 0.2 && h < 0.6);
+  setChar(start, new THREE.Vector3(0, 0, -1));
+  camFwd = char.heading.clone();
+  const fwd0 = char.heading.clone();
+  const right0 = fwd0.clone().cross(char.dir).normalize();
+  input.stickVec.x = 0; input.stickVec.y = -1;      // stick up
+  for (let i = 0; i < 30; i++) moveCharacter(1 / 60);
+  for (let i = 1; i <= 30; i++) {                   // sweep to right
+    const th = (i / 30) * Math.PI / 2;
+    input.stickVec.x = Math.sin(th);
+    input.stickVec.y = -Math.cos(th);
+    moveCharacter(1 / 60);
+  }
+  for (let i = 0; i < 30; i++) moveCharacter(1 / 60);   // hold right
+  const velDir = char.vel.clone().normalize();
+  check('held stick sweep turns velocity right, no release',
+    velDir.dot(right0) > 0.75 && Math.abs(velDir.dot(fwd0)) < 0.45 &&
+    char.vel.length() > 2.5,
+    `dot right ${velDir.dot(right0).toFixed(2)} dot fwd ${velDir.dot(fwd0).toFixed(2)} speed ${char.vel.length().toFixed(2)}`);
+  input.stickVec.x = 0.5; input.stickVec.y = 0;     // half deflection
+  for (let i = 0; i < 120; i++) moveCharacter(1 / 60);
+  check('half stick about half speed',
+    Math.abs(char.vel.length() - 1.5) < 0.25,
+    `speed ${char.vel.length().toFixed(2)}`);
+  input.stickVec.x = 0; input.stickVec.y = 0;       // centre / release
+  for (let i = 0; i < 180; i++) moveCharacter(1 / 60);
+  check('centre stops', char.vel.length() < 0.02,
+    `speed ${char.vel.length().toFixed(3)}`);
+}
+{
   // Jump rises and lands.
   const start = findDir(h => h > 0.2 && h < 0.6);
   setChar(start, new THREE.Vector3(0, 0, -1));
@@ -451,7 +519,7 @@ function setChar(dir, heading) {
       h.includes('id="jumpBtn"')));
   check('build marker visible in hint and menu, both shells',
     [rootHtml, projHtml].every(h =>
-      (h.match(/small-planet-declutter-2026-12-27/g) || []).length >= 3));
+      (h.match(/small-planet-stick-2026-12-28/g) || []).length >= 3));
   check('root shell keeps project links in the menu',
     rootHtml.includes('projects/parcel-island/') &&
     rootHtml.includes('projects/collapse-village/') &&

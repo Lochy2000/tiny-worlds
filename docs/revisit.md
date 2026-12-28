@@ -212,6 +212,13 @@ Write down what is off, fix it, then tick.
       spring-eased inputs, jerk-limited pull-away, IK legs on
       the pedals, clamped spring camera. The flipped-sign
       zoom-away glitch was found and fixed in preview.
+- [ ] Same traveller, 28 Dec 2026: shared model from
+      `shared/traveller3d.js`, canonical Small Planet build,
+      brick scarf instead of terracotta. Marker
+      parcel-traveller-2026-12-28. Tick after a live look
+      from front, side and back, at rest and riding: hat
+      band, scarf clear of the pack, bedroll, hands on the
+      grips, boots on the pedals.
 - [ ] Day cycle reads well live: windows and lamps lit at
       night, lighthouse beam turning, grass dark at night.
 - [ ] Phone HUD: objective, counters, speed, Menu and touch

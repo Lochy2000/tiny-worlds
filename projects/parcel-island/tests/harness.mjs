@@ -348,7 +348,26 @@ function drive(t, input, seconds, env) {
   ok('one Menu holds postcard, sound, reset, how to play, secrets',
     menu.every(text => html.includes(text)));
   ok('visible build marker in hint and menu',
-    (html.match(/parcel-declutter-2026-12-27/g) || []).length >= 3);
+    (html.match(/parcel-traveller-2026-12-28/g) || []).length >= 3);
+}
+
+/* ----- same traveller as every other piece ----- */
+{
+  const trike = readFileSync(new URL('../src/trike.js', import.meta.url), 'utf8');
+  const spec = readFileSync(new URL('../../../shared/character-spec.js',
+    import.meta.url), 'utf8');
+  const builder = readFileSync(new URL('../../../shared/traveller3d.js',
+    import.meta.url), 'utf8');
+  ok('rider is the shared traveller build',
+    trike.includes("from '../../../shared/traveller3d.js'") &&
+    trike.includes('buildTraveller(THREE'));
+  ok('scarf is brick, not the old terracotta',
+    !trike.includes('#C96F4A') && spec.includes("brick: '#A63A2A'") &&
+    builder.includes('COLOURS.brick'));
+  ok('canonical hat band, bedroll and face come from the builder',
+    builder.includes('COLOURS.ochre') &&
+    builder.includes('COLOURS.cream') &&
+    builder.includes('blinkScale'));
 }
 
 console.log('\n' + pass + '/' + (pass + fail) + ' checks passed');

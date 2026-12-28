@@ -86,7 +86,14 @@ what it owns:
 - `src/island.js`, `src/buildings.js`, `src/trike.js` - the
   meshes: terrain, roads, sea, clouds, trees, fences, lamps,
   ramps, houses with framed windows on every side, the
-  church bell, lighthouse beam, trike and rider.
+  church bell, lighthouse beam, trike and rider. The rider
+  is the same traveller as every other piece, built by
+  `shared/traveller3d.js` from `shared/character-spec.js`:
+  brick brimmed hat with an ochre band, brick scarf clear of
+  the ochre backpack, cream bedroll. trike.js only adapts
+  him to the saddle - seated lean, hands on the grips, legs
+  solved onto the pedals, scarf spring in the wind. Marker
+  parcel-traveller-2026-12-28.
 - `src/input.js`, `src/ui.js`, `src/audio.js`, `src/main.js`
   - keys and touch pedals, plain text HUD, quiet WebAudio,
   boot, camera and the frame loop.
@@ -101,7 +108,8 @@ conditions, road and quay heights, sky continuity, the
 270 second cycle keyframes, the camera staying bounded
 through start, idle and driving at three frame rates plus
 dt spike and NaN recovery, knee flex, and the shell having
-no day, auto or view buttons. 52 checks.
+no day, auto or view buttons, and the rider coming from
+the shared traveller build with a brick scarf. 55 checks.
 
 ## Known limits
 

@@ -5,9 +5,19 @@
 // The circling lesson from Small Planet: if the desired direction
 // is recomputed from the camera every frame while the camera
 // follows the heading, the target rotates with the character and
-// they run in circles. Here a held input captures ONE world
-// direction when it starts or changes. It is only steered when the
-// player drags the camera, by exactly the drag amount.
+// they run in circles. Here the camera yaw only changes when the
+// player drags it, never from the heading, so the target direction
+// is recomputed from the held input every step: sweeping a held
+// stick round turns the target with it, no release needed, and
+// dragging the camera while holding steers by the drag amount
+// because the yaw itself moved. The walked direction eases toward
+// the target, so turns arc instead of snapping.
+//
+// The old code captured one direction and only recaptured when the
+// input jumped more than 0.35 between two steps. Keys jump, a
+// thumb sweeping a stick does not, so on the phone the direction
+// stayed locked until the stick went back to centre and started
+// again (Lochlann, 28 Dec 2026).
 import { WALK_SPEED, TURN_RATE, JUMP_V, GRAVITY, WATER_Y, PHYS_STEP, CAM_MIN, CAM_MAX } from './config.js';
 
 export function createMover(x = 0, z = 0) {
@@ -15,8 +25,8 @@ export function createMover(x = 0, z = 0) {
     x, z, y: 0, vy: 0, grounded: true,
     heading: Math.PI,        // facing -z at spawn (towards the view)
     speed: 0,                // current ground speed, eased
-    dirX: 0, dirZ: -1,       // captured world direction
-    lastIx: 0, lastIz: 0,    // last input vector, to spot changes
+    dirX: 0, dirZ: -1,       // walked direction, eased
+    tDirX: 0, tDirZ: -1,     // target direction from held input
     distance: 0, idleTime: 0, moving: false, landed: 0
   };
 }
@@ -37,36 +47,40 @@ export function inputDirection(ix, iz, camYaw) {
 const wrapAngle = a => Math.atan2(Math.sin(a), Math.cos(a));
 
 // input: { ix, iz } with iz +1 for W, ix +1 for D, already
-// normalised-ish. camYawDelta: how far the player dragged the
-// camera this frame (steering while holding a key).
+// normalised-ish. camYawDelta is kept for the caller's sake but no
+// longer needed: camYaw already includes the drag, so recomputing
+// the target from it steers by exactly the drag amount.
 export function stepMover(m, input, camYaw, camYawDelta, dt, heightAt) {
-  const active = Math.hypot(input.ix, input.iz) > 0.12;
+  const mag = Math.hypot(input.ix, input.iz);
+  const active = mag > 0.12;                 // stick deadzone
   m.moving = active;
   m.landed = 0;
 
   if (active) {
-    const changed = Math.abs(input.ix - m.lastIx) > 0.35 ||
-                    Math.abs(input.iz - m.lastIz) > 0.35;
-    if (changed || (m.lastIx === 0 && m.lastIz === 0)) {
-      [m.dirX, m.dirZ] = inputDirection(input.ix, input.iz, camYaw);
-    } else if (camYawDelta) {
-      // Dragging the camera while holding steers the captured
-      // direction by the same amount, nothing more.
-      const c = Math.cos(camYawDelta), s = Math.sin(camYawDelta);
-      const dx = m.dirX * c - m.dirZ * s;
-      const dz = m.dirX * s + m.dirZ * c;
-      m.dirX = dx; m.dirZ = dz;
-    }
+    // Target follows the held input continuously, every step.
+    [m.tDirX, m.tDirZ] = inputDirection(input.ix, input.iz, camYaw);
+    // Eased steering: the walked direction turns toward the
+    // target instead of snapping, so a swept stick arcs round.
+    // Frame-rate independent, runs in the fixed step. From rest
+    // there is nothing to arc from, so start straight at the
+    // target (spawn direction is fixed, camera yaw is not).
+    if (m.speed < 0.25) { m.dirX = m.tDirX; m.dirZ = m.tDirZ; }
+    const cur = Math.atan2(m.dirX, m.dirZ);
+    const wantDir = Math.atan2(m.tDirX, m.tDirZ);
+    const turned = cur + wrapAngle(wantDir - cur) * (1 - Math.exp(-9 * dt));
+    m.dirX = Math.sin(turned); m.dirZ = Math.cos(turned);
     m.idleTime = 0;
   } else {
     m.idleTime += dt;
   }
-  m.lastIx = input.ix; m.lastIz = input.iz;
 
-  // Speed eases in and out. Wading slows you down.
+  // Speed eases in and out, proportional to stick deflection past
+  // the deadzone: centre stops, half stick is about half speed,
+  // full stick (or any key) is WALK_SPEED. Wading slows you down.
   const groundH = heightAt(m.x, m.z);
   const wading = groundH < WATER_Y - 0.05;
-  const target = active ? WALK_SPEED * (wading ? 0.55 : 1) : 0;
+  const deflect = Math.min(1, Math.max(0, (mag - 0.12) / 0.88));
+  const target = active ? WALK_SPEED * deflect * (wading ? 0.55 : 1) : 0;
   const ease = 1 - Math.exp(-8 * dt);          // frame-rate independent
   m.speed += (target - m.speed) * ease;
   if (!active && m.speed < 0.02) m.speed = 0;
@@ -76,7 +90,7 @@ export function stepMover(m, input, camYaw, camYawDelta, dt, heightAt) {
     m.x += m.dirX * step;
     m.z += m.dirZ * step;
     m.distance += step;
-    // Heading turns towards the captured direction, shortest way.
+    // Heading turns towards the walked direction, shortest way.
     const want = Math.atan2(m.dirX, m.dirZ);
     m.heading += wrapAngle(want - m.heading) * (1 - Math.exp(-TURN_RATE * dt));
   }

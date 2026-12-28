@@ -1,12 +1,19 @@
 // trike.js: the delivery trike and rider. Front parcel tray,
-// pedalling legs, jointed arms with hands on the grips, brick
-// hat, backpack and a scarf that streams with speed and stays
-// attached. Built facing -z; main.js sets rotation.y to
-// -heading to match driving.js.
+// pedalling legs, jointed arms with hands on the grips. The
+// rider is the shared traveller from shared/traveller3d.js,
+// the same canonical Small Planet build as every other piece:
+// brick brimmed hat with ochre band, brick scarf clear of the
+// ochre backpack, cream bedroll, blinking face. This file
+// only adapts that model to the saddle: seated lean, arms to
+// the grips, legs solved onto the pedals, scarf spring in
+// the apparent wind. Built facing -z; main.js sets
+// rotation.y to -heading to match driving.js.
 import * as THREE from 'three';
 import { COL } from './config.js';
 import { S } from './state.js';
 import { RIDER, pedalAt, solveLeg, springStep } from './movement.js';
+import { buildTraveller, blinkScale }
+  from '../../../shared/traveller3d.js';
 
 export const trikeDyn = {
   group: null, body: null, wheels: [], frontWheel: null,
@@ -144,129 +151,98 @@ export function buildTrike() {
   return group;
 }
 
+// Rider scale: the canonical traveller scaled whole to the
+// trike. At 1.2 the head, hat brim, coat and backpack match
+// the size the trike was tuned around. The one thing that
+// cannot stay canonical is limb length: the shared figure is
+// a small traveller with short legs, and the pedals and grips
+// sit where the old rider's longer limbs reached. So the
+// adapter below stretches only the limb segments (thigh and
+// shin to the exact RIDER lengths the IK solver assumes,
+// upper arm and forearm to reach the grips) and leaves every
+// identity part - hat, band, scarf, face, coat details, pack,
+// bedroll, canteen, boots - at the shared builder's values.
+const RIDER_SCALE = 1.2;
+// Seated pose, traveller-local angles (local +z is forward,
+// so a negative rotation.x reaches a limb forward). The torso
+// leans to the bars; the bars are high and a long way ahead
+// of the saddle, so the arms reach forward near level with a
+// slight elbow bend, hands on the grips.
+const LEAN_BASE = 0.42;
+const ARM_X = -1.82, ELBOW_X = -0.16, ARM_FLARE = 0.24;
+const HEAD_PITCH = -0.38;
+
 function buildRider(body) {
-  const skin = mat('skin', '#E8C39A');
-  const coat = mat('coat', COL.coat);
-  const torso = new THREE.Group();
-  torso.position.set(0, 1.18, 0.68);
-  torso.rotation.x = 0.30; // lean to the bars
-  body.add(torso);
-  trikeDyn.torso = torso;
-  const profile = [
-    [0.02, -0.1], [0.25, -0.09], [0.27, 0.0], [0.22, 0.14],
-    [0.21, 0.3], [0.23, 0.42], [0.19, 0.52], [0.12, 0.58]
-  ].map(([r, y]) => new THREE.Vector2(r, y));
-  const coatMesh = mesh(new THREE.LatheGeometry(profile, 18), coat);
-  coatMesh.scale.z = 0.88;
-  torso.add(coatMesh);
-  torso.add(box(0.045, 0.4, 0.02, mat('coatDark', '#33586A'), 0, 0.3, -0.2));
-  // Backpack with bedroll and straps.
-  const pack = new THREE.Group();
-  pack.position.set(0, 0.32, 0.3);
-  pack.add(box(0.46, 0.58, 0.3, mat('pack', '#C98A1B'), 0, 0, 0));
-  pack.add(box(0.48, 0.2, 0.32, mat('packFlap', '#A63A2A'), 0, 0.24, 0));
-  const roll = mesh(new THREE.CylinderGeometry(0.13, 0.13, 0.52, 10),
-    mat('cream', COL.cream), 0, 0.42, 0);
-  roll.rotation.z = Math.PI / 2;
-  pack.add(roll);
-  torso.add(pack);
-  for (const sx of [-1, 1]) {
-    const strap = box(0.09, 0.5, 0.03, mat('strap', '#6B4A2E'),
-      sx * 0.14, 0.34, -0.2);
-    strap.rotation.x = 0.1;
-    torso.add(strap);
+  const trav = buildTraveller(THREE, { scale: RIDER_SCALE });
+  // The traveller faces local +z; the trike faces -z.
+  trav.group.rotation.y = Math.PI;
+  // Hips land exactly where solveLeg expects them: hip height
+  // RIDER.hipY over the saddle, hip z RIDER.hipZ. Canonical
+  // hips sit 0.46 above the group origin.
+  trav.group.position.set(0,
+    RIDER.hipY - 0.46 * RIDER_SCALE, RIDER.hipZ);
+  body.add(trav.group);
+  trikeDyn.traveller = trav;
+  trikeDyn.torso = trav.torso;
+  trikeDyn.head = trav.head;
+  trikeDyn.hat = trav.hat;
+  trikeDyn.scarfSegs = trav.scarfSegs;
+  // The y-flip swaps sides: traveller left is trike right.
+  trikeDyn.armL = trav.armR; trikeDyn.elbowL = trav.elbowR;
+  trikeDyn.armR = trav.armL; trikeDyn.elbowR = trav.elbowL;
+  trikeDyn.legL = trav.legR; trikeDyn.kneeL = trav.kneeR;
+  trikeDyn.legR = trav.legL; trikeDyn.kneeR = trav.kneeL;
+
+  // Legs: hips out to the pedal line, segment lengths set to
+  // the RIDER thigh and shin so the IK boots stay planted.
+  // Child order is the builder's: hip [thigh, knee], knee
+  // [shin, boot]. Only the trouser capsules stretch.
+  for (const [hip, knee] of [[trav.legL, trav.kneeL],
+      [trav.legR, trav.kneeR]]) {
+    hip.position.x = Math.sign(hip.position.x) * 0.16 / RIDER_SCALE;
+    const thigh = hip.children[0];
+    thigh.scale.y = 1.5;
+    thigh.position.y = -0.19;
+    knee.position.y = -RIDER.thigh / RIDER_SCALE;
+    const shin = knee.children[0];
+    shin.scale.y = 1.55;
+    shin.position.y = -0.18;
+    const boot = knee.children[1];
+    boot.position.y = -RIDER.shin / RIDER_SCALE;
   }
-  // Head: face, hair, tilted brimmed brick hat.
-  const head = new THREE.Group();
-  head.position.set(0, 0.78, -0.04);
-  torso.add(head);
-  trikeDyn.head = head;
-  head.add(mesh(new THREE.SphereGeometry(0.27, 18, 14), skin));
-  for (const sx of [-1, 1]) {
-    head.add(mesh(new THREE.SphereGeometry(0.035, 8, 8),
-      mat('ink', COL.ink), sx * 0.1, 0.03, -0.25));
-    const cheek = mesh(new THREE.SphereGeometry(0.055, 8, 8),
-      mat('cheek', '#E0A080'), sx * 0.16, -0.07, -0.21);
-    cheek.scale.z = 0.5;
-    head.add(cheek);
-    head.add(mesh(new THREE.SphereGeometry(0.07, 8, 8),
-      mat('hair', '#5E4630'), sx * 0.24, 0.1, 0.02));
+  // Arms: longer segments so the mitten hands land on the
+  // grips. Shoulder children [upper, elbow], elbow children
+  // [forearm, cuff, hand, thumb]. Sleeves stretch; cuff,
+  // hand and thumb keep their canonical size and move out.
+  for (const [shoulder, elbow] of [[trav.armL, trav.elbowL],
+      [trav.armR, trav.elbowR]]) {
+    const upper = shoulder.children[0];
+    upper.scale.y = 1.55;
+    upper.position.y = -0.185;
+    elbow.position.y = -0.37;
+    const [forearm, cuff, hand, thumb] = elbow.children;
+    forearm.scale.y = 1.75;
+    forearm.position.y = -0.185;
+    cuff.position.y = -0.315;
+    hand.position.y = -0.36;
+    thumb.position.y = -0.34;
   }
-  const smile = mesh(new THREE.TorusGeometry(0.07, 0.016, 6, 12, Math.PI),
-    mat('ink', COL.ink), 0, -0.08, -0.25);
-  smile.rotation.z = Math.PI;
-  head.add(smile);
-  const hat = new THREE.Group();
-  hat.position.set(0, 0.2, 0);
-  hat.rotation.z = 0.1;
-  hat.add(mesh(new THREE.CylinderGeometry(0.4, 0.42, 0.06, 18),
-    mat('hat', COL.brick)));
-  hat.add(mesh(new THREE.CylinderGeometry(0.24, 0.28, 0.3, 18),
-    mat('hat', COL.brick), 0, 0.16, 0));
-  hat.add(mesh(new THREE.CylinderGeometry(0.29, 0.3, 0.09, 18),
-    mat('ochre', COL.ochre), 0, 0.05, 0));
-  head.add(hat);
-  trikeDyn.hat = hat;
-  // Scarf: wrap plus trailing segments, updated in main.
-  const wrap = mesh(new THREE.TorusGeometry(0.19, 0.085, 8, 16),
-    mat('scarf', '#C96F4A'), 0, 0.56, -0.02);
-  wrap.rotation.x = Math.PI / 2 - 0.3;
-  torso.add(wrap);
-  let parent = torso, py = 0.56, pz = 0.16;
-  for (let i = 0; i < 4; i++) {
-    const seg = new THREE.Group();
-    seg.position.set(0.1, py, pz);
-    const cloth = box(0.2 - i * 0.02, 0.05, 0.34,
-      mat('scarf', '#C96F4A'), 0, 0, 0.17);
-    seg.add(cloth);
-    parent.add(seg);
-    trikeDyn.scarfSegs.push(seg);
-    parent = seg; py = 0; pz = 0.34;
-  }
-  // Arms: shoulder, elbow, cuff, mitten hand on the grip.
-  // Grip world spot is about (+-0.48, 1.46, -0.37) in body
-  // space; torso sits at (0, 1.24, 0.72) leaning forward, so
-  // arms reach down-forward from the shoulders.
-  for (const sx of [-1, 1]) {
-    const shoulder = new THREE.Group();
-    shoulder.position.set(sx * 0.26, 0.48, -0.02);
-    shoulder.rotation.x = -0.95;
-    shoulder.rotation.z = sx * 0.38;
-    shoulder.add(mesh(new THREE.CapsuleGeometry(0.085, 0.3, 3, 10),
-      coat, 0, -0.2, 0));
-    const elbow = new THREE.Group();
-    elbow.position.y = -0.42;
-    elbow.rotation.x = -0.35;
-    elbow.add(mesh(new THREE.CapsuleGeometry(0.07, 0.28, 3, 10),
-      coat, 0, -0.18, 0));
-    elbow.add(mesh(new THREE.CylinderGeometry(0.085, 0.09, 0.12, 10),
-      mat('cream', COL.cream), 0, -0.36, 0));
-    const hand = mesh(new THREE.SphereGeometry(0.1, 10, 8), skin,
-      0, -0.46, 0);
-    hand.scale.set(1, 0.8, 1.15);
-    elbow.add(hand);
-    shoulder.add(elbow);
-    torso.add(shoulder);
-    if (sx < 0) { trikeDyn.armL = shoulder; trikeDyn.elbowL = elbow; }
-    else { trikeDyn.armR = shoulder; trikeDyn.elbowR = elbow; }
-  }
-  // Legs: hip, knee, boot. Pedalling rotates hips in main.
-  for (const sx of [-1, 1]) {
-    const hip = new THREE.Group();
-    hip.position.set(sx * 0.16, RIDER.hipY, RIDER.hipZ);
-    hip.add(mesh(new THREE.CapsuleGeometry(0.09, 0.3, 3, 10),
-      mat('trousers', '#4A4238'), 0, -0.22, 0));
-    const knee = new THREE.Group();
-    knee.position.y = -0.46;
-    knee.add(mesh(new THREE.CapsuleGeometry(0.075, 0.28, 3, 10),
-      mat('trousers', '#4A4238'), 0, -0.2, 0));
-    const boot = box(0.15, 0.11, 0.34, mat('boot', '#4A3421'),
-      0, -0.44, -0.06);
-    knee.add(boot);
-    hip.add(knee);
-    body.add(hip);
-    if (sx < 0) { trikeDyn.legL = hip; trikeDyn.kneeL = knee; }
-    else { trikeDyn.legR = hip; trikeDyn.kneeR = knee; }
+  // Rest pose, so the first frame is already seated. The
+  // frame loop re-poses from the driving state every frame.
+  poseRiderArms(trav, 0);
+  trav.torso.rotation.x = LEAN_BASE;
+  trav.head.rotation.x = HEAD_PITCH;
+}
+
+function poseRiderArms(trav, steer) {
+  // sx is the traveller-local side; the trike side is -sx.
+  // Steering straightens the outside arm a touch and bends
+  // the inside one, as the bars would.
+  for (const [shoulder, elbow, sx] of
+      [[trav.armL, trav.elbowL, -1], [trav.armR, trav.elbowR, 1]]) {
+    shoulder.rotation.x = ARM_X + steer * -sx * 0.1;
+    shoulder.rotation.z = sx * ARM_FLARE + steer * 0.12;
+    elbow.rotation.x = ELBOW_X - steer * -sx * 0.14;
   }
 }
 
@@ -276,11 +252,13 @@ function buildRider(body) {
 // phase advances with distance travelled, and eases to a stop
 // with the trike instead of snapping to a pose.
 let pedalPhase = 0;
-const scarfState = [0, 1, 2, 3].map(() => ({ x: -0.25, v: 0 }));
+const scarfState = [0, 1, 2, 3].map(() => ({ x: -0.1, v: 0 }));
 const leanState = { x: 0, v: 0 };
 const pitchState = { x: 0, v: 0 };
+const hatState = { x: 0, v: 0 };
 export function updateTrike(dt, t, trike, carrying) {
   const speed = trike.speed;
+  const trav = trikeDyn.traveller;
   pedalPhase += speed * dt * 0.55;
   for (const w of trikeDyn.wheels) {
     w.rotation.x -= speed * dt / 0.46;
@@ -288,51 +266,64 @@ export function updateTrike(dt, t, trike, carrying) {
   trikeDyn.frontWheel.rotation.y = trike.steer * 0.42;
   const pedal = Math.min(1, Math.abs(speed) / 6);
   // Feet on pedals, knees solved. At rest the legs settle on
-  // wherever the cranks stopped, still planted.
+  // wherever the cranks stopped, still planted. solveLeg
+  // speaks trike space (positive rotation.x tips a downward
+  // limb to the front, -z); the traveller faces local +z
+  // inside a y-flipped group, so the joint angles negate.
   for (const side of [-1, 1]) {
     const spot = pedalAt(pedalPhase, side);
     const leg = solveLeg(spot);
     const hip = side < 0 ? trikeDyn.legL : trikeDyn.legR;
     const knee = side < 0 ? trikeDyn.kneeL : trikeDyn.kneeR;
     const pedalMesh = side < 0 ? trikeDyn.pedalL : trikeDyn.pedalR;
-    hip.rotation.x = leg.hipRot;
-    knee.rotation.x = leg.kneeRot;
+    hip.rotation.x = -leg.hipRot;
+    knee.rotation.x = -leg.kneeRot;
     pedalMesh.position.y = spot.y;
     pedalMesh.position.z = spot.z;
   }
-  // Torso: lean into turns, pitch with acceleration and
-  // braking, bob with the pedals. All spring-eased.
+  // Torso: lean to the bars, lean into turns, pitch with
+  // acceleration and braking, bob with the pedals, breathe.
+  // All spring-eased. Local rotation.x leans the torso
+  // forward, so acceleration (pitchState positive) takes
+  // lean off and braking adds it; local rotation.z is the
+  // mirror of the trike-space turn lean.
   const leanWant = -trike.steer * 0.22 *
     Math.min(1, Math.abs(speed) / 10);
   springStep(leanState, leanWant, 7, dt);
   const pitchWant = Math.max(-0.16, Math.min(0.16,
     (trike.accel || 0) * 0.014));
   springStep(pitchState, pitchWant, 6, dt);
-  trikeDyn.torso.rotation.x = 0.30 + pitchState.x +
+  trav.torso.rotation.x = LEAN_BASE - pitchState.x +
     Math.min(0.1, Math.abs(speed) * 0.004) +
     Math.sin(pedalPhase * 2) * 0.02 * pedal;
-  trikeDyn.torso.rotation.z = leanState.x;
-  trikeDyn.hat.rotation.x = -Math.min(0.3, Math.abs(speed) * 0.012) +
+  trav.torso.rotation.z = -leanState.x;
+  const breathe = Math.sin(t * 1.7) * 0.5 + 0.5;
+  trav.torso.position.y = 0.45 + breathe * 0.012 * (1 - pedal * 0.5);
+  // Hat lags in the wind, spring-eased, on top of its
+  // canonical tilt. Blink on the canonical clock.
+  springStep(hatState, Math.min(0.3, Math.abs(speed) * 0.012), 9, dt);
+  trav.hat.rotation.x = -0.06 - hatState.x +
     Math.sin(t * 7) * 0.02 * pedal;
-  // Head looks into the turn.
-  trikeDyn.head.rotation.y = trike.steer * 0.38;
-  trikeDyn.head.rotation.z = leanState.x * 0.4;
-  // Arms follow the bars as they turn: the outside arm
-  // straightens a touch, the inside arm bends.
-  for (const side of [-1, 1]) {
-    const arm = side < 0 ? trikeDyn.armL : trikeDyn.armR;
-    const elbow = side < 0 ? trikeDyn.elbowL : trikeDyn.elbowR;
-    arm.rotation.z = side * 0.38 - trike.steer * 0.12;
-    arm.rotation.x = -0.95 + trike.steer * side * 0.1;
-    elbow.rotation.x = -0.35 - trike.steer * side * 0.14;
-  }
+  const blink = blinkScale(t);
+  for (const eye of trav.eyes) eye.scale.y = 1.25 * blink;
+  // Head looks into the turn, pitched up against the lean
+  // so the face reads from the front.
+  trav.head.rotation.x = HEAD_PITCH;
+  trav.head.rotation.y = trike.steer * 0.38;
+  trav.head.rotation.z = -leanState.x * 0.4;
+  poseRiderArms(trav, trike.steer);
   // Scarf: a spring chain streaming in the apparent wind.
   // Each segment chases its target angle through a spring, so
-  // it lags, overshoots a little and never detaches.
+  // it lags, overshoots a little and never detaches. The tail
+  // is offset to the side in the builder, so it streams clear
+  // of the backpack. The first segment also cancels the
+  // torso lean, so at rest the tail hangs behind the pack
+  // and at speed it lifts and streams.
   const stream = Math.min(1, Math.abs(speed) / 16);
-  trikeDyn.scarfSegs.forEach((seg, i) => {
-    const want = -0.25 - stream * 0.85 +
-      Math.sin(t * 9 - i * 1.3) * (0.08 + stream * 0.22);
+  trav.scarfSegs.forEach((seg, i) => {
+    const want = (i === 0 ? -LEAN_BASE - 0.1 : -0.1) +
+      stream * (i === 0 ? 0.5 : 0.16) +
+      Math.sin(t * 9 - i * 1.3) * (0.04 + stream * 0.1);
     springStep(scarfState[i], want, 9 - i * 1.2, dt);
     seg.rotation.x = scarfState[i].x;
     seg.rotation.y = Math.sin(t * 6.2 - i * 1.1) * 0.18 * stream -
