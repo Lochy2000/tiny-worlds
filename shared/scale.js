@@ -1,4 +1,6 @@
-// scale.js: the frozen Tiny Worlds sizes, 28 Dec 2026.
+// scale.js: the frozen Tiny Worlds sizes, updated 29 Dec 2026.
+// Houses approved at 0.70 of the 28 Dec size, door held at
+// 1.40 by 0.50 so the traveller still fits through it.
 // Split route judged on the scale sheet: traveller at 0.88,
 // props grown to him. Traveller height is the unit, H.
 // Every piece imports these numbers. No piece hand-copies a
@@ -13,12 +15,12 @@ export const H = 1.29;                      // traveller height
 export const SCALE = Object.freeze({
   travellerScale: TRAVELLER_SCALE,
   travellerHeight: H,
-  doorHeight: 1.55,
-  doorWidth: 0.58,
-  eavesHeight: 2.20,
-  ridgeHeight: 3.10,
-  houseWidth: 4.13,
-  houseDepth: 3.35,
+  doorHeight: 1.40,
+  doorWidth: 0.50,
+  eavesHeight: 1.82,
+  ridgeHeight: 2.56,
+  houseWidth: 2.89,
+  houseDepth: 2.35,
   sofaSeatHeight: 0.39,
   chairSeatHeight: 0.36,
   deskHeight: 0.54,
@@ -33,12 +35,12 @@ export const SCALE = Object.freeze({
 // Ratios, for checking a new prop against the traveller
 // before it is built. Height first, then the rest follows.
 export const SCALE_RATIOS = Object.freeze({
-  doorHeight: 1.20,
-  doorWidth: 0.45,
-  eavesHeight: 1.70,
-  ridgeHeight: 2.40,
-  houseWidth: 3.20,
-  houseDepth: 2.60,
+  doorHeight: 1.09,
+  doorWidth: 0.39,
+  eavesHeight: 1.41,
+  ridgeHeight: 1.98,
+  houseWidth: 2.24,
+  houseDepth: 1.82,
   sofaSeatHeight: 0.30,
   chairSeatHeight: 0.28,
   deskHeight: 0.42,

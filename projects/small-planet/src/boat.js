@@ -588,7 +588,6 @@ function updateMooringLine(moored) {
 
 export function boardBoat(captionText) {
   S.sailing = true;
-  S.raiseHeld = false;
   S.suppressBoard = false;
   boat.dir.copy(char.dir);
   boat.heading.copy(char.heading);

@@ -16,7 +16,7 @@ export const S = {
     } catch (e) { /* Node harness has no location */ }
     return Math.floor(Math.random() * 900000) + 100000;
   })(),
-  noise: null, rand: null, bumps: [],
+  noise: null, rand: null,
   world: null, terrain: null, terrainBase: null,
   instanced: [], placed: [], stones: [], houses: [], clouds: [],
   treeItems: [],
@@ -40,9 +40,8 @@ export const S = {
   popAnims: [], stonesFound: 0, flag: null,
   // play state
   sailing: false, interacted: false,
-  raiseHeld: false,
   sunTime: 0, suppressBoard: false,
-  activeBump: null, wakeTimer: 0,
+  wakeTimer: 0,
   // camera state, written by input.js, read by planet.js
   camYaw: 0, camPitch: 0.58, camDist: 7.4, camZoom: 1
 };

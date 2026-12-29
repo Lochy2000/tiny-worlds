@@ -2,7 +2,7 @@
 
 A tiny planet you can walk right round. Gravity pulls to the centre,
 so the underside is just more ground and the far side is night.
-Raise hills and find five standing stones.
+Find five standing stones.
 Wade into the sea and a boat appears under you. Sail it.
 
 ## Run it
@@ -29,9 +29,7 @@ minutes. There are no Day and Night buttons.
 - WASD or arrow keys to walk. A and D move left and right. There
   is no run key. One walk speed, eased in and out.
 - Drag to look around, scroll to zoom. Space to jump.
-- 1 uses Raise straight away. Hold 1 to keep raising, a tap
-  leaves a small mound. Raise does not work from the boat.
-  Plant and Rain were removed 29 Dec 2026 as clutter.
+- Plant, Rain and Raise were removed 29 Dec 2026 as clutter.
 - Wade into deep enough water and you are in the boat, straight
   away. Same keys steer. The boat drifts and turns slower than
   walking. Sail into the shallows to step off. The boat stays
@@ -40,7 +38,7 @@ minutes. There are no Day and Night buttons.
   tied up. Sail only shows near the boat or while wading, and
   reads Step ashore while sailing.
 - On a phone: left stick to walk and steer, round Jump button on
-  the right, tap or hold Raise. No Use button anywhere.
+  the right, No tool buttons anywhere.
   On a PC there is no stick and no Jump button, just keys.
 - Menu, top right: New planet, Sound, Postcard (a PNG of the
   scene with no UI), How to play, and links to the other
@@ -105,14 +103,36 @@ There is a message bottle drifting near it.
   the ahead cone. Roofs, walls, trunks, boat, clouds and
   props stay solid. Top speed 2.2, gentler stick curve,
   slower heading, camera lags turns. Plant and Rain
-  buttons removed, Raise only. Marker
+  buttons removed. Marker
   small-planet-desktop-2026-12-29.
+- Houses (29 Dec 2026): B varied
+  village is the build, A cosy cottage and C storybook stay
+  behind ?houses= with no visible switcher. Proper pitched roofs with
+  thickness, eaves, gable ends, ridge roll and tile rows,
+  recessed windows, planked doors, porches, dormers and
+  chimneys. Frozen footprint, door wall and collider
+  unchanged, so interiors still match exteriors later.
+  Marker small-planet-houses-2026-12-29.
+- House size and grounding (29 Dec 2026):
+  Lochlann picked 0.70 from his phone and flagged houses
+  floating off the floor. Footprint 2.89 by 2.35, eaves
+  1.82, ridge 2.56, door held at 1.40 by 0.50 over the
+  1.29 traveller, walls a little taller than a uniform
+  shrink so the door head clears the eaves. No visible
+  switcher, sizes stay behind ?hscale=. Houses site on
+  ground the whole footprint can sit on, pick the flattest
+  rotation, meet the ground at the door, and a stepped
+  stone foundation skirt reaches the lowest sampled
+  corner, recomputed whenever houses are seated.
+  Path, fence and lamps keep clear of the footprints and
+  seat on their own ground. Marker
+  small-planet-houses-2026-12-29. Raise button and the on-screen title removed at the same time.
 - Village of three houses with paths, fences and lamps. Trees,
   bushes, rocks, flowers and grass, mostly instanced.
 - Character with walk, jump, idle look-around, blink and
   sit-down.
 - Boat with instant boarding, sailing, mooring and a dock.
-- Tool: Raise. Five stones to collect.
+- Five stones to collect.
 - House, fence, lamp and trunk collision with sliding round corners. Only tree canopy fades between camera and traveller. Quiet sound after your
   first tap or key press.
 
@@ -132,7 +152,6 @@ There is a message bottle drifting near it.
 
 ## Known limits
 
-- Raised hills are capped, and there is no dig tool yet.
 - Sound is a few quiet WebAudio blips. It starts after your first
   tap or key press, never on load.
 - No seed in the URL yet, and changes are not saved. The save

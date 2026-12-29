@@ -1,8 +1,7 @@
-// input.js: keyboard, touch stick, drag look and zoom, menu and
-// tool button. Owns raw input state and the A/D sign
+// input.js: keyboard, touch stick, drag look and zoom, menu
+// buttons. Owns raw input state and the A/D sign
 // convention. Does not move anything itself; character.js reads
-// the input each physics step. Raise acts on press: 1 on PC,
-// tap or hold on touch. No selected tool, no Use button.
+// the input each physics step. No tool buttons.
 import * as THREE from 'three';
 import { S } from './state.js';
 import { caption, setHint, scheduleHintFade, PC_HINT, TOUCH_HINT,
@@ -15,7 +14,7 @@ export const keys = {};
 export const stickVec = { x: 0, y: 0 };
 
 // Touch means a coarse primary pointer. A touchscreen PC driven
-// by mouse reports a fine pointer, so it gets WASD, 1/2/3 and
+// by mouse reports a fine pointer, so it gets WASD and
 // Space with no stick and no Jump button on screen.
 export function isTouchPointer() {
   return typeof window !== 'undefined' &&
@@ -23,8 +22,8 @@ export function isTouchPointer() {
     window.matchMedia('(pointer: coarse)').matches;
 }
 
-// Callbacks wired by main.js: jump, toolPressStart, toolPressEnd,
-// toggleSail, newPlanet, toggleSound, postcard.
+// Callbacks wired by main.js: jump, toggleSail, newPlanet,
+// toggleSound, postcard.
 let actions = {};
 export function initInput(canvas, acts) {
   actions = acts;
@@ -71,32 +70,13 @@ function capture(el, e) {
   try { el.setPointerCapture(e.pointerId); } catch (err) { /* keep going */ }
 }
 
-const TOOL_KEYS = { Digit1: 'raise' };
 window.addEventListener('keydown', e => {
   keys[e.code] = true;
   markInteracted();
-  if (TOOL_KEYS[e.code] && !e.repeat) {
-    actions.toolPressStart(TOOL_KEYS[e.code]);
-  }
   if (e.code === 'Space') { e.preventDefault(); actions.jump(); }
 });
 window.addEventListener('keyup', e => {
   keys[e.code] = false;
-  if (TOOL_KEYS[e.code]) actions.toolPressEnd(TOOL_KEYS[e.code]);
-});
-
-// Raise acts on press and keeps working
-// while held. Pointer events cover mouse and touch the same way.
-document.querySelectorAll('#tools button').forEach(b => {
-  const name = b.dataset.tool;
-  b.addEventListener('pointerdown', e => {
-    e.preventDefault(); markInteracted(); actions.toolPressStart(name);
-  });
-  const end = () => actions.toolPressEnd(name);
-  b.addEventListener('pointerup', end);
-  b.addEventListener('pointerleave', end);
-  b.addEventListener('pointercancel', end);
-  b.addEventListener('lostpointercapture', end);
 });
 
 // One Menu holds everything that is not play: new planet, sound,

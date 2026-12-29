@@ -1,11 +1,11 @@
 // scatter.js: instanced nature. Trees, rocks, tufts, flowers, bushes.
-// Owns seating instances on the ground after Raise. Registers
+// Owns seating instances on the ground after seating. Registers
 // trunk and big-rock colliders plus camera occluders as it
 // scatters; collision.js enforces them. Canopies, bushes,
 // tufts and flowers stay walk-through: only what would stop a
 // body at ground level blocks.
 import * as THREE from 'three';
-import { COL, SEA } from './config.js';
+import { COL, SEA, R } from './config.js';
 import { S } from './state.js';
 import { heightAt, slopeAt, groundPoint, randomDir, findLand, randomTangent, alignToNormal, UP_Y } from './planet.js';
 import { varyColour, hexColour } from './atmosphere.js';
@@ -55,7 +55,7 @@ export function setInstanceFade(mesh, index, fade) {
 
 // Instancing: hundreds of trees in two draw calls. Each instance
 // matrix is position on the sphere, rotation from local up to the
-// surface normal, random spin and scale. Items are kept so Raise
+// surface normal, random spin and scale. Items are kept so seating
 // can re-seat them on the new ground height.
 export function scatter(geometry, material, count, accept, scaleRange, lift = 0, tint = null, register = null) {
   const mesh = fadeableInstanced(geometry, material, count);
@@ -114,11 +114,91 @@ export function seatInstanced(entry) {
   entry.mesh.instanceMatrix.needsUpdate = true;
 }
 
+// House grounding, 29 Dec 2026. A house is a flat rectangle
+// seated on a curved, sloping planet. Seating only the centre
+// left the downhill plinth hanging in the air with its
+// underside showing. Sample the whole footprint, porch and
+// door step, in the house's own tangent frame: localY is the
+// terrain height under that point relative to the house base
+// plane, in unscaled house units.
+export function houseGrounding(dir, spin, dims) {
+  const q = new THREE.Quaternion().setFromUnitVectors(UP_Y, dir);
+  q.multiply(new THREE.Quaternion().setFromAxisAngle(UP_Y, spin || 0));
+  const axisX = new THREE.Vector3(1, 0, 0).applyQuaternion(q);
+  const axisZ = new THREE.Vector3(0, 0, 1).applyQuaternion(q);
+  const origin = dir.clone().multiplyScalar(R + heightAt(dir));
+  const pts = [];
+  const hw = dims.width / 2 + 0.14, hd = dims.depth / 2 + 0.14;
+  for (let i = 0; i <= 6; i++) {
+    const x = -hw + (2 * hw * i) / 6;
+    pts.push([x, -hd], [x, hd]);
+  }
+  for (let i = 1; i < 6; i++) {
+    const z = -hd + (2 * hd * i) / 6;
+    pts.push([-hw, z], [hw, z]);
+  }
+  pts.push([0, 0], [-hw, 0], [hw, 0], [0, -hd], [0, hd]);
+  // Porch posts and the ground in front of the door step.
+  const doorX = -1.05 * dims.scale;
+  pts.push([doorX, hd + 0.42], [doorX - 0.45, hd + 0.42],
+    [doorX + 0.45, hd + 0.42]);
+  let minLocalY = Infinity, maxLocalY = -Infinity;
+  let minH = Infinity, water = 0, doorLocalY = 0;
+  const samples = pts.map(([x, z], i) => {
+    const tangent = origin.clone()
+      .addScaledVector(axisX, x).addScaledVector(axisZ, z);
+    const sampleDir = tangent.clone().normalize();
+    const h = heightAt(sampleDir);
+    const terrain = sampleDir.multiplyScalar(R + h);
+    const localY = terrain.sub(origin).dot(dir) / dims.scaleY;
+    minLocalY = Math.min(minLocalY, localY);
+    maxLocalY = Math.max(maxLocalY, localY);
+    minH = Math.min(minH, h);
+    if (h < SEA + 0.03) water++;
+    if (i === pts.length - 3) doorLocalY = localY;
+    return { x, z, h, localY };
+  });
+  // Spin choice score: flat, dry footprint first, door ground
+  // near the base plane second. Lower is better.
+  const score = (maxLocalY - minLocalY) * dims.scaleY * 2.2 +
+    water * 1.5 + Math.max(0, 0.10 - minH) * 3 +
+    Math.abs(doorLocalY) * dims.scaleY * 0.55;
+  return { samples, minLocalY, maxLocalY, doorLocalY, minH,
+    water, score, range: (maxLocalY - minLocalY) * dims.scaleY };
+}
+
 export function seatPlaced() {
   for (const obj of S.placed) {
-    obj.position.copy(groundPoint(obj.userData.dir, obj.userData.lift || 0));
-    alignToNormal(obj, obj.userData.dir);
-    if (obj.userData.spin) obj.rotateY(obj.userData.spin);
+    const ud = obj.userData;
+    let lift = ud.lift || 0;
+    if (ud.houseGround && ud.dims) {
+      // Meet the ground at the door first, within reason, then
+      // let the stepped foundation skirt reach the lowest
+      // sampled corner. Recomputed on every seat, so seating
+      // cannot reopen a gap under the house.
+      const ground = houseGrounding(ud.dir, ud.spin, ud.dims);
+      const shift = Math.max(-0.20, Math.min(0.24,
+        ground.doorLocalY * ud.dims.scaleY + 0.02));
+      lift = shift - 0.03;
+      ud.grounding = { ...ground, shift,
+        skirtBottom: ground.minLocalY -
+          (shift + 0.22) / ud.dims.scaleY };
+      const top = 0.22;
+      const bottom = Math.min(0.02, ud.grounding.skirtBottom);
+      const layers = ud.foundationLayers || [];
+      layers.forEach((layer, i) => {
+        const layerTop = top - ((top - bottom) * i) / layers.length;
+        const layerBottom = top -
+          ((top - bottom) * (i + 1)) / layers.length;
+        layer.scale.y = Math.max(0.02, layerTop - layerBottom);
+        layer.position.y = (layerTop + layerBottom) / 2;
+      });
+      ud.grounding.gap = Math.max(0,
+        (bottom - ud.grounding.skirtBottom) * ud.dims.scaleY);
+    }
+    obj.position.copy(groundPoint(ud.dir, lift));
+    alignToNormal(obj, ud.dir);
+    if (ud.spin) obj.rotateY(ud.spin);
   }
 }
 

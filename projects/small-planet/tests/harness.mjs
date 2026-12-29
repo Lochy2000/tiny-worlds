@@ -138,7 +138,7 @@ function check(name, ok, detail = '') {
 S.seed = 481516;
 S.noise = makeNoise(S.seed);
 S.rand = mulberry32(S.seed ^ 0x9E3779B9);
-S.bumps = []; S.instanced = []; S.placed = []; S.stones = [];
+S.instanced = []; S.placed = []; S.stones = [];
 S.houses = []; S.clouds = []; S.colliders = []; S.fenceSegs = [];
 S.lamps = []; S.popAnims = [];
 S.scene = new THREE.Scene();
@@ -160,7 +160,7 @@ function setChar(dir, heading) {
   char.jumpH = 0; char.jumpV = 0; char.grounded = true;
   char.idleTime = 0;
   char.vel.set(0, 0, 0); char.moveAmt = 0; char.turnSm = 0;
-  S.suppressBoard = false; S.raiseHeld = false;
+  S.suppressBoard = false; 
   input.clearDesiredLock();
   for (const k of Object.keys(input.keys)) delete input.keys[k];
   input.stickVec.x = 0; input.stickVec.y = 0;
@@ -328,38 +328,9 @@ function setChar(dir, heading) {
   check('stepOff moors and walks again', S.sailing === false);
 }
 {
-  // Tools: Raise only. Plant and Rain removed 29 Dec 2026.
-  const land = findDir(h => h > 0.3 && h < 0.55);
-  setChar(land, new THREE.Vector3(0, 0, -1));
-  check('plant and rain tools are gone',
-    tools.applyTool('plant') === false &&
-    tools.applyTool('rain') === false);
-  S.terrain = {
-    geometry: {
-      attributes: {
-        position: { count: 3, setXYZ() {}, needsUpdate: false },
-        color: { setXYZ() {}, needsUpdate: false }
-      },
-      computeVertexNormals() {}
-    }
-  };
-  S.terrainBase = new Float32Array([
-    land.x, land.y, land.z, land.x, land.y, land.z, land.x, land.y, land.z
-  ]);
-  tools.toolPressStart('raise');
-  check('raise tap leaves a small mound straight away',
-    S.bumps.length === 1 && S.bumps[0].amp > 0.03,
-    `amp ${S.bumps[0] && S.bumps[0].amp.toFixed(3)}`);
-  for (let i = 0; i < 120; i++) tools.updateRaise(1 / 120);
-  tools.toolPressEnd('raise');
-  check('raise hold grows a capped bump',
-    S.bumps.length === 1 && S.bumps[0].amp > 0.3 && S.bumps[0].amp <= 1.1,
-    `amp ${S.bumps[0] && S.bumps[0].amp.toFixed(2)}`);
-  S.bumps = [];
-  S.sailing = true;
-  check('raise refuses from the boat',
-    tools.applyTool('raise') === false && S.bumps.length === 0);
-  S.sailing = false;
+  check('tool buttons and raise code are gone',
+    !('applyTool' in tools) && !('toolPressStart' in tools) &&
+    !('updateRaise' in tools) && typeof tools.jump === 'function');
   check('five stones configured', STONE_COUNT === 5);
   check('sun direction is a unit vector',
     Math.abs(SUN_DIR.length() - 1) < 1e-6);
@@ -504,17 +475,17 @@ function setChar(dir, heading) {
   check('removed buttons absent from both shells',
     [rootHtml, projHtml].every(h =>
       removed.every(r => !h.includes(r))));
-  check('menu, tools and contextual sail in both shells',
+  check('menu and contextual sail in both shells, no tools or title',
     [rootHtml, projHtml].every(h =>
       h.includes('id="menuBtn"') && h.includes('id="newPlanet"') &&
       h.includes('id="soundBtn"') && h.includes('id="postcardBtn"') &&
       h.includes('id="howBtn"') && !h.includes('data-tool="plant"') &&
-      h.includes('data-tool="raise"') && !h.includes('data-tool="rain"') &&
+      !h.includes('data-tool=') && !h.includes('id="title"') && !h.includes('>Raise<') &&
       h.includes('id="sailBtn"') && h.includes('hidden>Sail') &&
       h.includes('id="jumpBtn"')));
   check('build marker visible in hint and menu, both shells',
     [rootHtml, projHtml].every(h =>
-      (h.match(/small-planet-desktop-2026-12-29/g) || []).length >= 3));
+      (h.match(/small-planet-houses-2026-12-29/g) || []).length >= 3));
   check('root shell keeps project links in the menu',
     rootHtml.includes('projects/parcel-island/') &&
     rootHtml.includes('projects/collapse-village/') &&
@@ -603,13 +574,16 @@ function setChar(dir, heading) {
   const w0 = boatMod.wake[0];
   check('wake carries fading opacity',
     w0.base > 0 && w0.base < 0.5 && w0.life <= 1);
-  // Back to deep water first: the long sail may have run
-  // aground and stepped off already, which is its own feature.
-  const deepAgain = boatMod.findNear(
-    boatMod.boat.dir, h => h < -0.4, 3.0);
-  boatMod.boat.dir.copy(deepAgain);
-  boatMod.boat.lastDeepDir = deepAgain.clone();
-  char.dir.copy(deepAgain);
+  // Put the boat just off a known gentle shore. The long sail
+  // can end in open ocean, where no shore in the ring is the
+  // correct answer and this check would test the wrong thing.
+  const shore = findDir((h, d) =>
+    h >= 0.15 && h <= 0.55 && planet.slopeAt(d) <= 0.5);
+  const offShore = shore.clone()
+    .addScaledVector(planet.randomTangent(shore), 0.08).normalize();
+  boatMod.boat.dir.copy(offShore);
+  boatMod.boat.lastDeepDir = offShore.clone();
+  char.dir.copy(offShore);
   S.sailing = true;
   boatMod.toggleSail();
   check('Step ashore lands on gentle land in the ring search',
@@ -624,8 +598,54 @@ function setChar(dir, heading) {
   const house = settlement.makeHouse(houseDir);
   let houseMeshes = 0;
   house.traverse(o => { if (o.constructor.name === 'Mesh') houseMeshes++; });
-  check('house rebuilt with roof tiers, frames, foundation',
-    houseMeshes >= 22, `${houseMeshes} meshes`);
+  check('house rebuilt with gabled roof, frames, foundation',
+    houseMeshes >= 55, `${houseMeshes} meshes`);
+  const houseNames = [];
+  house.traverse(o => { if (o.name) houseNames.push(o.name); });
+  check('house has gables, roof slabs, ridge, door, chimney',
+    ['gable', 'roofSlab', 'ridge', 'door', 'chimney', 'fascia']
+      .every(n => houseNames.includes(n)) &&
+    houseNames.filter(n => n === 'gable').length === 2 &&
+    houseNames.filter(n => n === 'roofSlab').length >= 2,
+    houseNames.join(' '));
+  check('house scale resolves, 0.70 is default',
+    settlement.resolveHouseScale('?hscale=1') === 1 &&
+    settlement.resolveHouseScale('?hscale=0.8') === 0.8 &&
+    settlement.resolveHouseScale('?hscale=0.7') === 0.7 &&
+    settlement.resolveHouseScale('') === 0.7 &&
+    settlement.resolveHouseScale('?hscale=0.5') === 0.7);
+  const d70 = settlement.houseDims(0.7);
+  check('0.70 dims shrink house, door and eaves still fit',
+    Math.abs(d70.width - 2.891) < 1e-9 &&
+    Math.abs(d70.depth - 2.345) < 1e-9 &&
+    Math.abs(d70.eaves - 1.82) < 1e-9 &&
+    Math.abs(d70.ridge - 2.5636) < 0.001 &&
+    d70.doorHeight === 1.40 && d70.doorHeight > 1.29 &&
+    d70.doorWidth === 0.50 &&
+    d70.eaves - d70.doorHeight > 0.40,
+    `footprint ${d70.width.toFixed(2)} by ${d70.depth.toFixed(2)}, eaves ${d70.eaves.toFixed(2)}`);
+  check('no visible house switcher in either shell',
+    [readFileSync(new URL('../../../index.html', import.meta.url), 'utf8'),
+     readFileSync(new URL('../index.html', import.meta.url), 'utf8')]
+      .every(h => !h.includes('houseSwitch')));
+  // Grounding: seat the house and the foundation skirt must
+  // reach below the lowest sampled ground, gap zero.
+  S.placed = [house];
+  scatterMod.seatPlaced();
+  const skirt = house.userData.foundationLayers || [];
+  const skirtBottom = Math.min(...skirt.map(
+    l => l.position.y - l.scale.y / 2));
+  check('foundation skirt reaches lowest ground, no gap',
+    skirt.length === 4 &&
+    houseNames.filter(n => n === 'foundationSkirt').length === 4 &&
+    skirtBottom <= house.userData.grounding.skirtBottom + 1e-9 &&
+    house.userData.grounding.gap === 0,
+    `skirt bottom ${skirtBottom.toFixed(2)}, ground ${house.userData.grounding.skirtBottom.toFixed(2)}, range ${house.userData.grounding.range.toFixed(2)}`);
+  check('house variant resolves, village is default',
+    settlement.resolveHouseVariant('?houses=a') === 'a' &&
+    settlement.resolveHouseVariant('?houses=c') === 'c' &&
+    settlement.resolveHouseVariant('') === 'b' &&
+    settlement.resolveHouseVariant('?houses=x') === 'b');
   const tree = scatterMod.makeTree(1);
   let treeMeshes = 0;
   tree.traverse(o => { if (o.constructor.name === 'Mesh') treeMeshes++; });
@@ -807,9 +827,9 @@ function setChar(dir, heading) {
     new URL('../src/input.js', import.meta.url), 'utf8');
   const mainSrc = readFileSync(
     new URL('../src/main.js', import.meta.url), 'utf8');
-  check('input acts on 1 press, no E, no Use, coarse pointer',
-    inputSrc.includes("Digit1: 'raise'") &&
-    inputSrc.includes('toolPressStart') &&
+  check('input has no tool key, no E, no Use, coarse pointer',
+    !inputSrc.includes('Digit1') &&
+    !inputSrc.includes('toolPressStart') &&
     !inputSrc.includes('KeyE') && !inputSrc.includes('useBtn') &&
     inputSrc.includes("(pointer: coarse)") &&
     !inputSrc.includes('ontouchstart'));
@@ -830,9 +850,9 @@ function setChar(dir, heading) {
     SCALE.travellerScale === 0.88 && H === 1.29 &&
     Math.abs(1.47 * SCALE.travellerScale - H) < 0.01);
   check('door, eaves, ridge and footprint exact',
-    SCALE.doorHeight === 1.55 && SCALE.doorWidth === 0.58 &&
-    SCALE.eavesHeight === 2.20 && SCALE.ridgeHeight === 3.10 &&
-    SCALE.houseWidth === 4.13 && SCALE.houseDepth === 3.35);
+    SCALE.doorHeight === 1.40 && SCALE.doorWidth === 0.50 &&
+    SCALE.eavesHeight === 1.82 && SCALE.ridgeHeight === 2.56 &&
+    SCALE.houseWidth === 2.89 && SCALE.houseDepth === 2.35);
   check('ratios match frozen numbers',
     Math.abs(SCALE.doorHeight / H - SCALE_RATIOS.doorHeight) < 0.01 &&
     Math.abs(SCALE.dinghyLength / H - SCALE_RATIOS.dinghyLength) < 0.01 &&
@@ -847,8 +867,9 @@ function setChar(dir, heading) {
   settlement2.makeHouse(hd);
   const hc = S.colliders.find(c => c.kind === 'house');
   check('house collider is the footprint, not a circle',
-    !!hc && Math.abs(hc.halfW - (4.13 / 2 + 0.22)) < 1e-9 &&
-    Math.abs(hc.halfD - (3.35 / 2 + 0.22)) < 1e-9);
+    !!hc && Math.abs(hc.halfW - (4.13 * 0.7 / 2 + 0.22)) < 1e-9 &&
+    Math.abs(hc.halfD - (3.35 * 0.7 / 2 + 0.22)) < 1e-9 &&
+    Math.abs(hc.height - settlement2.houseDims(0.7).ridge) < 1e-9);
   check('dinghy group scale lands length beam mast exact',
     Math.abs(1.58 * boatMod.BOAT_BASE_SCALE.z - 2.58) < 1e-9 &&
     Math.abs(0.72 * boatMod.BOAT_BASE_SCALE.x - 1.10) < 1e-9 &&
@@ -897,7 +918,7 @@ function setChar(dir, heading) {
   const settleSrc2 = readFileSync(
     new URL('../src/settlement.js', import.meta.url), 'utf8');
   check('village spacing clears grown houses',
-    settleSrc2.includes('angleTo(cand) > 0.58'));
+    settleSrc2.includes('angleTo(cand) > 0.46'));
   const saveDoc = readFileSync(
     new URL('../docs/scale-and-save.md', import.meta.url), 'utf8');
   check('save design documented, not faked in code',
@@ -964,9 +985,9 @@ function setChar(dir, heading) {
     inputSrc2.includes('lookPointers') &&
     inputSrc2.includes("addEventListener('blur'"));
   check('touch-action on controls themselves, big hit areas',
-    cssSrc.includes('#tools, #actions, #stick') &&
+    cssSrc.includes('#actions, #stick') &&
     cssSrc.includes('touch-action: none; pointer-events: auto') &&
-    cssSrc.includes('min-height: 58px') &&
+    !cssSrc.includes('#tools') &&
     cssSrc.includes('width: 96px'));
   check('rigid wide camera and canopy fade in planet source',
     planetSrc3.includes('camPos.copy(desired)') &&

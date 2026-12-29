@@ -4,7 +4,7 @@
 
 import { S } from './state.js';
 
-export const BUILD_MARKER = 'small-planet-desktop-2026-12-29';
+export const BUILD_MARKER = 'small-planet-houses-2026-12-29';
 
 const captionEl = document.getElementById('caption');
 let captionTimer = 0;
@@ -19,9 +19,9 @@ export function setHint(text) {
 // Hints name the controls for the device in hand. The marker
 // rides in the hint so a deployed build can be told from a
 // cached one in fetched page text, then the hint fades away.
-export const PC_HINT = 'WASD to walk. 1 Raise. ' +
+export const PC_HINT = 'WASD to walk. ' +
   'Space to jump. Drag to look. ' + BUILD_MARKER;
-export const TOUCH_HINT = 'Stick to walk. Tap or hold Raise. ' +
+export const TOUCH_HINT = 'Stick to walk. ' +
   'Wade in to sail. ' + BUILD_MARKER;
 export const SAIL_HINT = 'Sailing. Steer with WASD or the stick. ' +
   'Run aground to step off.';

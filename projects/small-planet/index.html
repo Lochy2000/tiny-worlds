@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>Small Planet - Tiny Worlds</title>
-<meta name="build" content="small-planet-desktop-2026-12-29">
+<meta name="build" content="small-planet-houses-2026-12-29">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="styles.css">
@@ -17,8 +17,7 @@
 
 <div class="ui" id="topbar">
   <div>
-    <div id="title">Small Planet</div>
-    <div id="hint">WASD to walk. 1 or hold Raise. Space to jump. Drag to look. small-planet-desktop-2026-12-29</div>
+    <div id="hint">WASD to walk. Space to jump. Drag to look. small-planet-houses-2026-12-29</div>
   </div>
   <div id="topright">
     <div id="stones">Stones 0 / 5</div>
@@ -29,23 +28,17 @@
       <button id="soundBtn" type="button">Sound on</button>
       <button id="postcardBtn" type="button">Postcard</button>
       <button id="howBtn" type="button" aria-expanded="false">How to play</button>
-      <div id="howText" hidden>Walk right round the planet. The far side is night, and the sun cycles on its own. Raise works the moment you press it, or press and hold 1. Desktop first, phone still works. Wade into deep water to sail. Find the five stones.</div>
+      <div id="howText" hidden>Walk right round the planet. The far side is night, and the sun cycles on its own. Desktop first, phone still works. Wade into deep water to sail. Find the five stones.</div>
       <nav id="sitelinks">
         <a href="../../">Tiny Worlds</a><span class="sep">/</span><a href="https://github.com/Lochy2000/tiny-worlds">GitHub</a>
       </nav>
-      <div id="buildMark">small-planet-desktop-2026-12-29</div>
+      <div id="buildMark">small-planet-houses-2026-12-29</div>
     </div>
   </div>
 </div>
 
 <div class="ui" id="caption"></div>
 
-<div class="ui" id="tools">
-  <button type="button" data-tool="raise" aria-label="Raise">
-    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 20c4-6 7-9 9-9s5 3 9 9z"/><path d="M12 9V3"/><path d="M8.5 6.5 12 3l3.5 3.5"/></svg>
-    <span class="toolLabel"><span class="key">1</span>Raise</span>
-  </button>
-</div>
 
 <div class="ui" id="stick"><div id="stickKnob"></div></div>
 
@@ -53,6 +46,8 @@
   <button class="actionbtn" id="sailBtn" type="button" hidden>Sail</button>
   <button class="actionbtn" id="jumpBtn" type="button">Jump</button>
 </div>
+
+
 
 <script type="module" src="src/main.js"></script>
 </body>

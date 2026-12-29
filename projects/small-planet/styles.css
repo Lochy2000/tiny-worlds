@@ -1,6 +1,6 @@
 /* styles.css: page and plain-text UI labels. No cards, no panels.
-   Declutter pass: the screen shows what you need to play. Tools
-   bottom centre, stick and Jump on touch only, Sail only near
+   Declutter pass: the screen shows what you need to play. Stick
+   and Jump on touch only, Sail only near
    the boat, everything else behind one Menu. */
 :root { --ink: #1A1714; --paper: #F3EFE6; --brick: #A63A2A; }
 * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -18,9 +18,9 @@ body.night { color: var(--paper); }
 /* Every control owns its touches. touch-action is not
    inherited, and a shell gesture that takes the tap reads
    as dead controls, so say it on each control itself. */
-#tools, #actions, #stick, #topright button, #menu, #tools button,
+#actions, #stick, #topright button, #menu,
 .actionbtn { touch-action: none; pointer-events: auto; }
-#tools, #actions, #stick { z-index: 20; }
+#actions, #stick { z-index: 20; }
 #topbar { z-index: 21; }
 .ui { position: fixed; z-index: 5; }
 #topbar {
@@ -29,7 +29,6 @@ body.night { color: var(--paper); }
   padding: calc(14px + env(safe-area-inset-top)) 18px 0;
   pointer-events: none;
 }
-#title { font-size: 22px; font-weight: 700; letter-spacing: 0.01em; line-height: 1.1; }
 #hint {
   font-family: "IBM Plex Mono", monospace; font-size: 12px;
   margin-top: 5px; opacity: 0.75; max-width: 62vw;
@@ -72,31 +71,6 @@ body.night { color: var(--paper); }
   font-family: "IBM Plex Mono", monospace; font-size: 13px;
   max-width: 55vw; pointer-events: none;
 }
-/* Tools: one compact row, drawn icon over label. Pressing one
-   uses it straight away, so there is no selected state to show.
-   Rain stays lit while it falls. */
-#tools {
-  left: 50%; transform: translateX(-50%);
-  bottom: calc(14px + env(safe-area-inset-bottom));
-  display: flex; gap: 26px; white-space: nowrap;
-}
-#tools button {
-  font-family: "IBM Plex Mono", monospace; font-size: 13px;
-  color: inherit; background: none; border: none; cursor: pointer;
-  padding: 8px 6px; opacity: 0.85; min-width: 58px; min-height: 58px;
-  display: flex; flex-direction: column; align-items: center; gap: 2px;
-}
-#tools button svg {
-  width: 22px; height: 22px; fill: none; stroke: currentColor;
-  stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round;
-}
-#tools button:active { opacity: 1; color: var(--brick); }
-#tools button.active {
-  opacity: 1; color: var(--brick);
-  border-bottom: 2px solid var(--brick);
-}
-#tools button .key { opacity: 0.55; font-size: 11px; margin-right: 5px; }
-body.touch #tools button .key { display: none; }
 /* Stick and Jump exist on touch only. The body class comes from
    a coarse primary pointer, so a touchscreen PC driven by mouse
    gets keyboard controls and no on-screen buttons. */
@@ -128,10 +102,8 @@ body.touch #jumpBtn {
   border: 1px solid currentColor; padding: 0;
 }
 @media (max-width: 640px) {
-  #title { font-size: 19px; }
-  #hint { font-size: 11px; max-width: 58vw; }
+    #hint { font-size: 11px; max-width: 58vw; }
   #caption { bottom: calc(168px + env(safe-area-inset-bottom)); max-width: 70vw; }
-  #tools { bottom: calc(112px + env(safe-area-inset-bottom)); gap: 22px; }
   #stick { bottom: calc(16px + env(safe-area-inset-bottom)); }
   #actions { bottom: calc(10px + env(safe-area-inset-bottom)); }
   #howText { max-width: 210px; }

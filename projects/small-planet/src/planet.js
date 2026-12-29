@@ -19,15 +19,10 @@ import { stepCameraSpring, isFiniteVec, CAM_DIST_MIN, CAM_DIST_MAX,
 
 // Terrain height is a pure function of direction. The mesh, the
 // character and every tree all call this, so they cannot disagree.
-// Player-raised hills are extra gaussian S.bumps added on top.
 export function heightAt(dir) {
   const n = S.noise.fbm(dir.x * 1.7 + 11, dir.y * 1.7 + 7, dir.z * 1.7 + 3, 4);
   const detail = S.noise.fbm(dir.x * 5 + 31, dir.y * 5, dir.z * 5, 3);
   let h = n * 1.7 + detail * 0.3 - 0.02;
-  for (const b of S.bumps) {
-    const d = Math.acos(THREE.MathUtils.clamp(dir.dot(b.dir), -1, 1));
-    h += b.amp * Math.exp(-(d * d) / (2 * b.radius * b.radius));
-  }
   return h;
 }
 
@@ -94,8 +89,7 @@ export function buildTerrain() {
   return S.terrain;
 }
 
-// Recompute every vertex from heightAt. Called on build and while
-// Raise is held. 11k faces is cheap enough to redo per frame.
+// Recompute every vertex from heightAt. Called on build.
 export function updateTerrain() {
   const pos = S.terrain.geometry.attributes.position;
   const col = S.terrain.geometry.attributes.color;
@@ -121,8 +115,8 @@ export function updateTerrain() {
   S.terrain.geometry.computeVertexNormals();
 }
 
-// Stable per-face jitter so colours do not shimmer when Raise
-// recomputes the mesh. Hash the face index, not Math.random.
+// Stable per-face jitter so colours do not shimmer when the
+// mesh recomputes. Hash the face index, not Math.random.
 export function randFaceJitter(f) {
   const x = Math.sin(f * 127.1 + S.seed * 0.01) * 43758.5453;
   return x - Math.floor(x);

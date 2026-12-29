@@ -16,12 +16,12 @@ Everything else is in `src/`.
 | `src/atmosphere.js` | Pure sky and terrain colour maths | three.js, DOM |
 | `src/movement.js` | Pure movement maths: sun cycle, fixed step, walk ease, camera spring, boat collision | DOM, scene |
 | `src/planet.js` | Terrain maths and mesh, ocean, foam, clouds, sky, camera | Character, boat, tools |
-| `src/scatter.js` | Instanced nature and re-seating it after Raise | Collision |
+| `src/scatter.js` | Instanced nature and seating it on the ground | Collision |
 | `src/settlement.js` | Houses, paths, fences, lamps, stones, islet, bottle | Movement |
 | `src/character.js` | Traveller adapter, walking, jump, placement | The model itself, sailing |
 | `shared/traveller3d.js` (repo root) | The traveller model and blended poses, same in every 3D piece | Placement, movement |
 | `src/boat.js` | Boat model, dock, boarding, sailing, mooring | Walking |
-| `src/tools.js` | Raise, jump | Input handling |
+| `src/tools.js` | Jump | Input handling |
 | `src/input.js` | Keyboard, stick, drag look, zoom, A/D signs | Moving anything |
 | `src/collision.js` | House and fence collision with sliding | Building colliders |
 | `src/audio.js` | Quiet WebAudio blips | Music, autoplay |
@@ -36,7 +36,7 @@ probably needs a new file or a note here.
 
 One object, `S`, in `src/state.js`. Per-planet lists (stones,
 houses, colliders, placed objects) live there so `buildPlanet` can
-reset them in one place. Play state (sailing, held Raise
+reset them in one place. Play state (sailing
 timers, sun cycle time) and camera state live there too.
 
 Two objects are exceptions, exported from their own modules because
@@ -60,7 +60,7 @@ no top-level calls into another module except in `main.js`.
    lights, discs and shader uniforms follow it.
 2. Physics runs on a fixed 120Hz step, capped at 12 steps a
    frame: `moveCharacter` walks or sails, `updateJump`,
-   `updateRaise` runs, then the boarding
+   then the boarding
    check compares terrain height against `BOARD_H`.
 3. Sail visibility is worked out: sailing, near the boat, or
    wading. Otherwise the button is hidden.

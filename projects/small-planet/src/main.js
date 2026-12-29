@@ -14,8 +14,7 @@ import { PHYS_STEP, advanceAccumulator, updateSunCycle, sunAxisFor,
 import { buildPlanet } from './world.js';
 import { char, buildCharacter, moveCharacter, updateJump, placeCharacter } from './character.js';
 import { boat, wake, buildBoat, placeBoat, boardBoat, toggleSail } from './boat.js';
-import { jump, toolPressStart, toolPressEnd,
-  updateRaise } from './tools.js';
+import { jump } from './tools.js';
 import { initInput } from './input.js';
 import { caption, setStonesLabel, updateSailUI } from './ui.js';
 import { blip, setMuted, isMuted } from './audio.js';
@@ -78,9 +77,8 @@ initSky();
 buildCharacter();
 buildBoat();
 initInput(canvas, {
-  jump, toolPressStart, toolPressEnd, toggleSail,
+  jump, toggleSail,
   newPlanet() {
-    S.raiseHeld = false;
     buildPlanet(Math.floor(Math.random() * 900000) + 100000);
     snapCamera();
     caption('New planet. Seed ' + S.seed + '.');
@@ -113,7 +111,6 @@ let moving = false;
 function physicsStep() {
   moving = S.interacted ? moveCharacter(PHYS_STEP) : false;
   updateJump(PHYS_STEP);
-  updateRaise(PHYS_STEP);
   // Boarding threshold, checked every physics step: wade below
   // BOARD_H and the boat is under you that step. Walking back
   // into deep water near a moored boat re-boards with its own
@@ -220,8 +217,10 @@ function animate() {
   for (const house of S.houses) {
     for (const puff of house.smoke) {
       const phase = (time * 0.00012 + puff.userData.phase) % 1;
-      puff.position.y = 3.78 + phase * 1.5;
-      puff.position.x = 1.25 + phase * 0.45;
+      const o = house.smokeOrigin || { x: 1.25, y: 3.78, z: -0.55 };
+      puff.position.y = o.y + phase * 1.5;
+      puff.position.x = o.x + phase * 0.45;
+      puff.position.z = o.z;
       puff.scale.setScalar(0.7 + phase * 1.3);
     }
   }

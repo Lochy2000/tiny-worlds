@@ -38,7 +38,6 @@ export const ISLET_STONE_RADIUS = 0.17;   // pickup angle at the islet
 export const STONE_RADIUS = 0.075;         // pickup angle elsewhere
 export const SAIL_NEAR_ANGLE = 0.20;       // Sail shows this close to boat
 export const SAIL_WADE_H = 0.02;           // or wading shallower than this
-export const RAISE_REBUILD_DELTA = 0.004;  // terrain rebuild throttle
 
 // Sun direction at a cycle time. The base direction is the spawn
 // noon direction, so sunFace at the start point runs 1 at 0s, 0

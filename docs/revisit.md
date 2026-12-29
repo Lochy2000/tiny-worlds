@@ -98,11 +98,19 @@ Write down what is off, fix it, then tick.
       29 Dec 2026: approved from phone preview. Desktop
       10.8, pitch 0.74. Phone 13.0, pitch 0.80. Only tree
       canopy ghosts. Roofs, walls, trunks, boat, clouds and
-      props solid. Plant and Rain gone, Raise only on 1.
+      props solid. Plant, Rain and Raise gone.
       Check desktop walk, village, forest, boat and night,
       phone still works, no camera zoom or swing. Marker
       small-planet-desktop-2026-12-29 in hint and menu,
       both shells.
+- [ ] Houses, 29 Dec 2026: B Village at 0.70, no visible
+      switcher. Check desktop close, village side view and
+      night, traveller beside the door, phone sanity.
+      Houses sit on stepped stone foundations with no
+      floating underside on slopes or shorelines, door
+      meets the ground, path and fence clear the walls.
+      Marker small-planet-houses-2026-12-29.
+      No Raise button, no on-screen title.
 - [ ] Atmosphere stage 1 (26 Dec 2026): sky is a gradient, never
       flat white. Dusk glows toward the sun, night stays readable.
       Day, Dusk and Night buttons removed 27 Dec 2026, the sun
@@ -134,8 +142,8 @@ Write down what is off, fix it, then tick.
 - [x] Declutter (27 Dec 2026): Day, Dusk, Night, Close up,
       Front, Side, Back, permanent Sail and Use removed. One
       Menu, contextual Sail, hint fades. Preview approved.
-- [x] Tools act on press: 1, 2, 3 on PC, tap or hold on touch,
-      Rain toggles, no Use button. PC has no stick or Jump
+- [x] Tools acted on press then; all tool buttons removed
+      29 Dec 2026. PC has no stick or Jump
       button. Preview approved, desktop still wants a live look.
 - [x] Sun cycles itself over 300 seconds, far side still night.
 - [x] Movement pass: fixed 120Hz physics, eased walk and boat
@@ -149,7 +157,7 @@ Write down what is off, fix it, then tick.
 - [ ] House tile roofs, window frames, foundations and
       chimney pots. Fence rails, lamp cages and halos,
       second tree crowns.
-- [ ] Raise tool only. Refusal from the boat is clear.
+- [x] Tool buttons removed 29 Dec 2026: Plant, Rain, Raise.
 - [ ] Five stones collectable, fifth one by boat.
 - [ ] Screenshots: the five shots in
       `projects/small-planet/docs/screenshots/README.md` are still
