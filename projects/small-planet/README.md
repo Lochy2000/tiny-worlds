@@ -2,7 +2,7 @@
 
 A tiny planet you can walk right round. Gravity pulls to the centre,
 so the underside is just more ground and the far side is night.
-Plant trees, raise hills, call down rain, find five standing stones.
+Raise hills and find five standing stones.
 Wade into the sea and a boat appears under you. Sail it.
 
 ## Run it
@@ -29,10 +29,9 @@ minutes. There are no Day and Night buttons.
 - WASD or arrow keys to walk. A and D move left and right. There
   is no run key. One walk speed, eased in and out.
 - Drag to look around, scroll to zoom. Space to jump.
-- 1, 2, 3 use a tool straight away: Plant, Raise, Rain. Hold 1
-  to keep planting, hold 2 to keep raising, a tap of 2 leaves a
-  small mound. 3 toggles rain off early. Plant and Raise do not
-  work from the boat. Rain does.
+- 1 uses Raise straight away. Hold 1 to keep raising, a tap
+  leaves a small mound. Raise does not work from the boat.
+  Plant and Rain were removed 29 Dec 2026 as clutter.
 - Wade into deep enough water and you are in the boat, straight
   away. Same keys steer. The boat drifts and turns slower than
   walking. Sail into the shallows to step off. The boat stays
@@ -41,7 +40,7 @@ minutes. There are no Day and Night buttons.
   tied up. Sail only shows near the boat or while wading, and
   reads Step ashore while sailing.
 - On a phone: left stick to walk and steer, round Jump button on
-  the right, tap or hold the tool icons. No Use button anywhere.
+  the right, tap or hold Raise. No Use button anywhere.
   On a PC there is no stick and no Jump button, just keys.
 - Menu, top right: New planet, Sound, Postcard (a PNG of the
   scene with no UI), How to play, and links to the other
@@ -86,7 +85,7 @@ There is a message bottle drifting near it.
   Close up, Front, Side and Back buttons removed. Sun cycles
   itself over 300 seconds. One Menu holds New planet, Sound,
   Postcard and How to play. Sail is contextual. Tools act on
-  press, hold to repeat, Rain toggles. Fixed 120Hz physics,
+  press and hold to repeat. Fixed 120Hz physics,
   eased walking with turn lean, clamped spring camera, eased
   boat thrust. The boat now slides to a stop on the rock islet
   instead of sailing through it, and Step ashore near the
@@ -98,13 +97,23 @@ There is a message bottle drifting near it.
   `shared/scale.js`. Houses are not enterable yet, the sizes
   are ready for that stage. Camera sits closer, walk speed
   unchanged.
+- Wide raised camera and calm movement (29 Dec 2026,
+  approved): desktop first, phone still works. Desktop
+  distance 10.8, pitch 0.74. Phone distance 13.0, pitch
+  0.80. Fixed on land, no occlusion pull-in or zoom. Only
+  tree canopy ghosts, between camera and traveller or in
+  the ahead cone. Roofs, walls, trunks, boat, clouds and
+  props stay solid. Top speed 2.2, gentler stick curve,
+  slower heading, camera lags turns. Plant and Rain
+  buttons removed, Raise only. Marker
+  small-planet-desktop-2026-12-29.
 - Village of three houses with paths, fences and lamps. Trees,
   bushes, rocks, flowers and grass, mostly instanced.
 - Character with walk, jump, idle look-around, blink and
   sit-down.
 - Boat with instant boarding, sailing, mooring and a dock.
-- Tools: Plant, Raise, Rain. Five stones to collect.
-- House and fence collision with sliding. Quiet sound after your
+- Tool: Raise. Five stones to collect.
+- House, fence, lamp and trunk collision with sliding round corners. Only tree canopy fades between camera and traveller. Quiet sound after your
   first tap or key press.
 
 ## Docs

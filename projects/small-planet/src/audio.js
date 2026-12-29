@@ -12,7 +12,10 @@ export function ensureAudio() {
     try { audio = new (window.AudioContext || window.webkitAudioContext)(); }
     catch (e) { audio = null; }
   }
-  if (audio && audio.state === 'suspended') audio.resume();
+  if (audio && audio.state === 'suspended') {
+    const r = audio.resume();
+    if (r && r.catch) r.catch(() => {});
+  }
 }
 export function blip(freq, dur = 0.12, gain = 0.05, type = 'sine') {
   if (!audio || muted) return;

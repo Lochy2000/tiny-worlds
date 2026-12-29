@@ -1,6 +1,9 @@
 // scatter.js: instanced nature. Trees, rocks, tufts, flowers, bushes.
-// Owns seating instances on the ground after Raise. No collision:
-// nature is walk-through on purpose.
+// Owns seating instances on the ground after Raise. Registers
+// trunk and big-rock colliders plus camera occluders as it
+// scatters; collision.js enforces them. Canopies, bushes,
+// tufts and flowers stay walk-through: only what would stop a
+// body at ground level blocks.
 import * as THREE from 'three';
 import { COL, SEA } from './config.js';
 import { S } from './state.js';
@@ -8,12 +11,54 @@ import { heightAt, slopeAt, groundPoint, randomDir, findLand, randomTangent, ali
 import { varyColour, hexColour } from './atmosphere.js';
 import { SCALE } from '../../../shared/scale.js';
 
+// Camera occluder contract lives in state.js.
+function scatterOccluder(entry) {
+  (S.cameraOccluders || (S.cameraOccluders = [])).push(entry);
+}
+
+// Per-instance fade for camera occlusion. Instanced trees
+// cannot use material opacity without ghosting the whole
+// forest, so each instance carries aFade and the shader
+// multiplies alpha by it. DoubleSide means a camera inside a
+// canopy sees a ghost shell, not black hollow geometry.
+export function fadeableInstanced(geometry, material, count) {
+  const mesh = new THREE.InstancedMesh(geometry, material, count);
+  const fade = new Float32Array(count).fill(1);
+  if (THREE.InstancedBufferAttribute) {
+    geometry.setAttribute('aFade',
+      new THREE.InstancedBufferAttribute(fade, 1));
+  }
+  material.transparent = true;
+  material.depthWrite = true;
+  material.side = THREE.DoubleSide;
+  material.onBeforeCompile = shader => {
+    shader.vertexShader = 'attribute float aFade;\n' +
+      'varying float vFade;\n' + shader.vertexShader.replace(
+        '#include <begin_vertex>',
+        '#include <begin_vertex>\n vFade = aFade;');
+    shader.fragmentShader = 'varying float vFade;\n' +
+      shader.fragmentShader.replace(
+        '#include <color_fragment>',
+        '#include <color_fragment>\n diffuseColor.a *= vFade;');
+  };
+  material.customProgramCacheKey = () => 'instanced-fade';
+  mesh.userData.fadeAttr = geometry.getAttribute
+    ? geometry.getAttribute('aFade') : null;
+  return mesh;
+}
+export function setInstanceFade(mesh, index, fade) {
+  const attr = mesh && mesh.userData && mesh.userData.fadeAttr;
+  if (!attr || !attr.array || index < 0 || index >= attr.array.length) return;
+  attr.array[index] = fade;
+  attr.needsUpdate = true;
+}
+
 // Instancing: hundreds of trees in two draw calls. Each instance
 // matrix is position on the sphere, rotation from local up to the
 // surface normal, random spin and scale. Items are kept so Raise
 // can re-seat them on the new ground height.
-export function scatter(geometry, material, count, accept, scaleRange, lift = 0, tint = null) {
-  const mesh = new THREE.InstancedMesh(geometry, material, count);
+export function scatter(geometry, material, count, accept, scaleRange, lift = 0, tint = null, register = null) {
+  const mesh = fadeableInstanced(geometry, material, count);
   mesh.castShadow = true;
   mesh.receiveShadow = true;
   const items = [];
@@ -23,6 +68,7 @@ export function scatter(geometry, material, count, accept, scaleRange, lift = 0,
     const h = heightAt(dir);
     if (!accept(h, slopeAt(dir))) continue;
     items.push({
+      index: placedCount,
       dir, lift,
       scale: scaleRange[0] + S.rand() * (scaleRange[1] - scaleRange[0]),
       rot: S.rand() * Math.PI * 2
@@ -46,6 +92,10 @@ export function scatter(geometry, material, count, accept, scaleRange, lift = 0,
   const entry = { mesh, items };
   S.instanced.push(entry);
   seatInstanced(entry);
+  // Colliders and occluders keep the item reference, so an
+  // item cleared round a house or spawn stops blocking and
+  // occluding at the same moment it stops being drawn.
+  if (register) for (const item of items) register(item, entry);
   return entry;
 }
 
@@ -74,10 +124,11 @@ export function seatPlaced() {
 
 // Grown trees are 3.20 tall with wide canopies. Clear big
 // scatter round houses so a canopy does not swallow a roof
-// or the door. Cleared items seat at scale zero.
+// or the door. Cleared items seat at scale zero, and their
+// colliders and occluders skip them via the item reference.
 export function clearScatterAround(dirs, radius) {
+  let changed = false;
   for (const entry of S.instanced) {
-    let changed = false;
     for (const item of entry.items) {
       if (item.scale < 1.4 || item.cleared) continue;
       if (dirs.some(d => d.angleTo(item.dir) < radius)) {
@@ -85,8 +136,12 @@ export function clearScatterAround(dirs, radius) {
         changed = true;
       }
     }
-    if (changed) seatInstanced(entry);
   }
+  // Trunk, canopy and crown entries share one items array.
+  // Re-seat every entry, not just the first that changed, or
+  // cleared canopies stay drawn at full scale round houses
+  // and spawn while their occluders are already gone.
+  if (changed) for (const entry of S.instanced) seatInstanced(entry);
 }
 
 export function makeTree(scale = SCALE.treeHeight / 1.42) {
@@ -95,10 +150,12 @@ export function makeTree(scale = SCALE.treeHeight / 1.42) {
     new THREE.CylinderGeometry(0.05, 0.08, 0.5, 6),
     new THREE.MeshStandardMaterial({ color: COL.trunk, roughness: 1 }));
   trunk.position.y = 0.25; trunk.castShadow = true;
+  trunk.userData.fadePart = 'trunk';
   const top = new THREE.Mesh(
     new THREE.IcosahedronGeometry(0.42, 0),
     new THREE.MeshStandardMaterial({ color: COL.grassA, flatShading: true, roughness: 1 }));
   top.position.y = 0.85; top.castShadow = true;
+  top.userData.fadePart = 'canopy';
   // Second, smaller crown offset to one side. One ball on a
   // stick reads as a lollipop; two reads as a tree.
   const crown2 = new THREE.Mesh(
@@ -106,8 +163,13 @@ export function makeTree(scale = SCALE.treeHeight / 1.42) {
     new THREE.MeshStandardMaterial({
       color: COL.grassB, flatShading: true, roughness: 1 }));
   crown2.position.set(0.20, 1.14, 0.10); crown2.castShadow = true;
+  crown2.userData.fadePart = 'canopy';
   g.add(trunk, top, crown2);
   g.scale.setScalar(scale);
+  // Tag for whoever places it. tools.js replaces userData when
+  // planting, so collision.js also spots planted trees by
+  // shape; keep trunk plus two crowns as the first children.
+  g.userData = { kind: 'planted', treeScale: scale };
   return g;
 }
 
@@ -143,6 +205,10 @@ export function makeBareTree() {
 }
 
 export function scatterNature() {
+// First builder of a planet (world.js order: scatter, then
+// settlement), so the occluder list resets here and settlement
+// and planted trees append to it. Colliders reset in world.js.
+S.cameraOccluders = [];
 // Scatter. Accept rules keep trees off beaches and cliffs.
 const trunkGeo = new THREE.CylinderGeometry(0.05, 0.08, 0.5, 6);
 trunkGeo.translate(0, 0.25, 0);
@@ -152,8 +218,19 @@ const treeRule = (h, s) => h > 0.16 && h < 0.85 && s < 0.6;
 // Trunks and canopies share one placement list so they line up.
 const trees = scatter(trunkGeo,
   new THREE.MeshStandardMaterial({ color: COL.trunk, roughness: 1 }),
-  130, treeRule, [1.8, 2.7]); // about 3.20 tall
-const canopies = new THREE.InstancedMesh(topGeo,
+  130, treeRule, [1.8, 2.7], 0, null, item => {
+    // Trunk blocks, canopy does not: he walks under the crown
+    // and round the trunk. Radius includes the player.
+    S.colliders.push({
+      dir: item.dir, kind: 'tree', item, height: 1.6,
+      radiusUnits: 0.10 * item.scale + 0.14
+    });
+    scatterOccluder({
+      dir: item.dir, lift: 0.95 * item.scale,
+      radius: 0.54 * item.scale, group: null, kind: 'tree', item
+    });
+  }); // about 3.20 tall
+const canopies = fadeableInstanced(topGeo,
   new THREE.MeshStandardMaterial({ color: '#FFFFFF', flatShading: true, roughness: 1 }),
   trees.items.length);
 canopies.castShadow = true;
@@ -174,7 +251,7 @@ seatInstanced(canopyEntry);
 // geometry so the instancing stays one extra draw call.
 const crown2Geo = new THREE.IcosahedronGeometry(0.28, 0);
 crown2Geo.translate(0.20, 1.14, 0.10);
-const crowns2 = new THREE.InstancedMesh(crown2Geo,
+const crowns2 = fadeableInstanced(crown2Geo,
   new THREE.MeshStandardMaterial({
     color: '#FFFFFF', flatShading: true, roughness: 1 }),
   trees.items.length);
@@ -192,13 +269,33 @@ crowns2.receiveShadow = true;
 const crown2Entry = { mesh: crowns2, items: trees.items };
 S.instanced.push(crown2Entry);
 seatInstanced(crown2Entry);
+for (const item of trees.items) {
+  item.fadeMeshes = [trees.mesh, canopies, crowns2];
+  item.canopyFadeMeshes = [canopies, crowns2];
+  item.trunkFadeMeshes = [trees.mesh];
+}
+S.treeItems = trees.items;
 S.world.add(trees.mesh, canopies, crowns2);
 
 const rockGeo = new THREE.DodecahedronGeometry(0.22, 0);
 rockGeo.translate(0, 0.1, 0);
 S.world.add(scatter(rockGeo,
   new THREE.MeshStandardMaterial({ color: '#FFFFFF', flatShading: true, roughness: 1 }),
-  70, (h, s) => h > 0.05 && h < 1.15, [0.7, 2.0], 0, '#8A8178').mesh);
+  70, (h, s) => h > 0.05 && h < 1.15, [0.7, 2.0], 0, '#8A8178', (item, entry) => {
+    item.fadeMeshes = [entry.mesh];
+    // Only big rocks block, and a jump hops them. Small ones
+    // are ground detail he steps over.
+    if (item.scale >= 1.35) {
+      S.colliders.push({
+        dir: item.dir, kind: 'rock', item, height: 0.45,
+        radiusUnits: 0.22 * item.scale + 0.10
+      });
+    }
+    scatterOccluder({
+      dir: item.dir, lift: 0.18 * item.scale,
+      radius: 0.26 * item.scale, group: null, kind: 'rock', item
+    });
+  }).mesh);
 
 const tuftGeo = new THREE.ConeGeometry(0.09, 0.3, 5);
 tuftGeo.translate(0, 0.15, 0);
@@ -217,12 +314,31 @@ const bushGeo = new THREE.IcosahedronGeometry(0.3, 0);
 bushGeo.translate(0, 0.2, 0); bushGeo.scale(1, 0.75, 1);
 S.world.add(scatter(bushGeo,
   new THREE.MeshStandardMaterial({ color: '#FFFFFF', flatShading: true, roughness: 1 }),
-  80, (h, s) => h > 0.14 && h < 0.8 && s < 0.6, [0.9, 1.9], 0, '#55703F').mesh);
+  80, (h, s) => h > 0.14 && h < 0.8 && s < 0.6, [0.9, 1.9], 0, '#55703F', (item, entry) => {
+    item.fadeMeshes = [entry.mesh];
+    // Bushes are soft: occlude the camera, never block him.
+    scatterOccluder({
+      dir: item.dir, lift: 0.28 * item.scale,
+      radius: 0.34 * item.scale, group: null, kind: 'bush', item
+    });
+  }).mesh);
 const mossGeo = new THREE.DodecahedronGeometry(0.24, 0);
 mossGeo.translate(0, 0.1, 0);
 S.world.add(scatter(mossGeo,
   new THREE.MeshStandardMaterial({ color: '#FFFFFF', flatShading: true, roughness: 1 }),
-  45, (h, s) => h > 0.1 && h < 1.0, [0.8, 1.9], 0, '#6E7A5E').mesh);
+  45, (h, s) => h > 0.1 && h < 1.0, [0.8, 1.9], 0, '#6E7A5E', (item, entry) => {
+    item.fadeMeshes = [entry.mesh];
+    if (item.scale >= 1.4) {
+      S.colliders.push({
+        dir: item.dir, kind: 'rock', item, height: 0.45,
+        radiusUnits: 0.24 * item.scale + 0.08
+      });
+    }
+    scatterOccluder({
+      dir: item.dir, lift: 0.18 * item.scale,
+      radius: 0.27 * item.scale, group: null, kind: 'rock', item
+    });
+  }).mesh);
 // Flower patches: clustered, not evenly spread.
 for (let patch = 0; patch < 14; patch++) {
   const centre = findLand(0.16, 0.65, 0.45, 120);
@@ -239,9 +355,18 @@ for (let patch = 0; patch < 14; patch++) {
 for (let i = 0; i < 16; i++) {
   const dir = findLand(0.2, 0.95, 0.65, 160);
   const t = makeBareTree();
-  t.scale.setScalar(2.0 + S.rand() * 0.8);
+  const scale = 2.0 + S.rand() * 0.8;
+  t.scale.setScalar(scale);
   t.userData = { dir, lift: 0, spin: S.rand() * Math.PI * 2 };
   S.placed.push(t); S.world.add(t);
+  S.colliders.push({
+    dir: dir.clone(), kind: 'bare', height: 1.6,
+    radiusUnits: 0.10 * scale + 0.14
+  });
+  scatterOccluder({
+    dir: dir.clone(), lift: 1.15, radius: 0.75,
+    group: t, kind: 'bare'
+  });
 }
 
 }

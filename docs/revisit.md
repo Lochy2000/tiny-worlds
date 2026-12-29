@@ -77,7 +77,32 @@ Write down what is off, fix it, then tick.
       Check spawn, village spacing, sailing room and phone
       readability walking. Marker
       small-planet-scale-2026-12-28 in hint and menu, both
-      shells. Staged, not pushed yet.
+      shells. Pushed 32eb18e, live.
+- [ ] Controls and camera, 28 Dec 2026: stick, Jump, tools,
+      Sail and Menu all answer on the phone, pinch zooms, drag
+      looks. Houses and trees pull the camera in or fade
+      instead of covering the frame, seed 408907 included.
+      Walk, village and boat framing judged separately.
+      Marker small-planet-camera-2026-12-28 in hint and menu,
+      both shells. Preview only, not pushed.
+- [ ] Camera inside geometry and stuck on building, 29 Dec
+      2026: camera never inside house, tree, lamp, fence or
+      terrain, no black frame, traveller readable at seeds
+      478606, 202289 and 408907, day and night, village and
+      boat. Running into a building from any angle slides
+      round corners or stops head-on, never sticks, reverse
+      always escapes. Marker
+      small-planet-camera2-2026-12-29 in hint and menu, both
+      shells. Preview only, not pushed.
+- [ ] Wide raised camera, calm movement, desktop first,
+      29 Dec 2026: approved from phone preview. Desktop
+      10.8, pitch 0.74. Phone 13.0, pitch 0.80. Only tree
+      canopy ghosts. Roofs, walls, trunks, boat, clouds and
+      props solid. Plant and Rain gone, Raise only on 1.
+      Check desktop walk, village, forest, boat and night,
+      phone still works, no camera zoom or swing. Marker
+      small-planet-desktop-2026-12-29 in hint and menu,
+      both shells.
 - [ ] Atmosphere stage 1 (26 Dec 2026): sky is a gradient, never
       flat white. Dusk glows toward the sun, night stays readable.
       Day, Dusk and Night buttons removed 27 Dec 2026, the sun
@@ -124,7 +149,7 @@ Write down what is off, fix it, then tick.
 - [ ] House tile roofs, window frames, foundations and
       chimney pots. Fence rails, lamp cages and halos,
       second tree crowns.
-- [ ] Plant, Raise and Rain tools. Refusals from the boat are clear.
+- [ ] Raise tool only. Refusal from the boat is clear.
 - [ ] Five stones collectable, fifth one by boat.
 - [ ] Screenshots: the five shots in
       `projects/small-planet/docs/screenshots/README.md` are still

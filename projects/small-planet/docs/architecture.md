@@ -21,7 +21,7 @@ Everything else is in `src/`.
 | `src/character.js` | Traveller adapter, walking, jump, placement | The model itself, sailing |
 | `shared/traveller3d.js` (repo root) | The traveller model and blended poses, same in every 3D piece | Placement, movement |
 | `src/boat.js` | Boat model, dock, boarding, sailing, mooring | Walking |
-| `src/tools.js` | Plant, Raise, Rain, jump | Input handling |
+| `src/tools.js` | Raise, jump | Input handling |
 | `src/input.js` | Keyboard, stick, drag look, zoom, A/D signs | Moving anything |
 | `src/collision.js` | House and fence collision with sliding | Building colliders |
 | `src/audio.js` | Quiet WebAudio blips | Music, autoplay |
@@ -36,7 +36,7 @@ probably needs a new file or a note here.
 
 One object, `S`, in `src/state.js`. Per-planet lists (stones,
 houses, colliders, placed objects) live there so `buildPlanet` can
-reset them in one place. Play state (sailing, held tools, rain
+reset them in one place. Play state (sailing, held Raise
 timers, sun cycle time) and camera state live there too.
 
 Two objects are exceptions, exported from their own modules because
@@ -60,14 +60,13 @@ no top-level calls into another module except in `main.js`.
    lights, discs and shader uniforms follow it.
 2. Physics runs on a fixed 120Hz step, capped at 12 steps a
    frame: `moveCharacter` walks or sails, `updateJump`,
-   `updateToolHold` and `updateRaise` run, then the boarding
+   `updateRaise` runs, then the boarding
    check compares terrain height against `BOARD_H`.
 3. Sail visibility is worked out: sailing, near the boat, or
    wading. Otherwise the button is hidden.
 4. `placeBoat` and `placeCharacter` set positions and poses.
 5. Ambient updates: ocean time, foam pulse, wake fade, bottle bob,
-   stone spin and collection, planting pops, chimney smoke, cloud
-   drift, rain cloud.
+   stone spin and collection, chimney smoke, cloud drift.
 6. `updateSky` sets day and night from the sun angle and puts
    the lights and discs where the sun is.
 7. `updateCamera` runs the clamped spring, then render.

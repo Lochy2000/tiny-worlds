@@ -1,8 +1,8 @@
 // input.js: keyboard, touch stick, drag look and zoom, menu and
-// tool buttons. Owns raw input state and the A/D sign
+// tool button. Owns raw input state and the A/D sign
 // convention. Does not move anything itself; character.js reads
-// the input each physics step. Tools act on press: 1, 2 and 3
-// on PC, tap or hold on touch. No selected tool, no Use button.
+// the input each physics step. Raise acts on press: 1 on PC,
+// tap or hold on touch. No selected tool, no Use button.
 import * as THREE from 'three';
 import { S } from './state.js';
 import { caption, setHint, scheduleHintFade, PC_HINT, TOUCH_HINT,
@@ -34,14 +34,44 @@ export function initInput(canvas, acts) {
   scheduleHintFade();
 
 function markInteracted() {
-  if (!S.interacted) {
-    S.interacted = true;
-    caption('Walk right round. The far side is night.');
-  }
-  ensureAudio();
+  // Audio or caption trouble must never eat the control press
+  // that caused it. That ordering is a dead-controls suspect:
+  // every handler marked first and acted second.
+  try {
+    if (!S.interacted) {
+      S.interacted = true;
+      caption('Walk right round. The far side is night.');
+    }
+    ensureAudio();
+  } catch (e) { /* controls still work without sound */ }
 }
 
-const TOOL_KEYS = { Digit1: 'plant', Digit2: 'raise', Digit3: 'rain' };
+// Press on pointerdown, not click. In the preview shell a tap
+// can be taken as a scroll or zoom gesture and the click never
+// arrives, which reads as dead Menu and Sail buttons. Keyboard
+// activation still fires click with no pointer press before
+// it, so it is honoured; the click that follows a pointer
+// press is ignored so nothing toggles twice.
+function bindPress(el, fn) {
+  if (!el) return;
+  let lastPointer = -1e9;
+  el.addEventListener('pointerdown', e => {
+    e.preventDefault();
+    lastPointer = performance.now();
+    markInteracted();
+    fn();
+  });
+  el.addEventListener('click', () => {
+    if (performance.now() - lastPointer < 700) return;
+    markInteracted();
+    fn();
+  });
+}
+function capture(el, e) {
+  try { el.setPointerCapture(e.pointerId); } catch (err) { /* keep going */ }
+}
+
+const TOOL_KEYS = { Digit1: 'raise' };
 window.addEventListener('keydown', e => {
   keys[e.code] = true;
   markInteracted();
@@ -55,7 +85,7 @@ window.addEventListener('keyup', e => {
   if (TOOL_KEYS[e.code]) actions.toolPressEnd(TOOL_KEYS[e.code]);
 });
 
-// Tool buttons act on press, and Plant and Raise keep working
+// Raise acts on press and keeps working
 // while held. Pointer events cover mouse and touch the same way.
 document.querySelectorAll('#tools button').forEach(b => {
   const name = b.dataset.tool;
@@ -66,41 +96,37 @@ document.querySelectorAll('#tools button').forEach(b => {
   b.addEventListener('pointerup', end);
   b.addEventListener('pointerleave', end);
   b.addEventListener('pointercancel', end);
+  b.addEventListener('lostpointercapture', end);
 });
 
 // One Menu holds everything that is not play: new planet, sound,
 // postcard, how to play, and the project links in the shell.
 const menuBtn = document.getElementById('menuBtn');
 const menu = document.getElementById('menu');
-if (menuBtn && menu) menuBtn.addEventListener('click', () => {
-  markInteracted();
+if (menuBtn && menu) bindPress(menuBtn, () => {
   menu.hidden = !menu.hidden;
   menuBtn.setAttribute('aria-expanded', menu.hidden ? 'false' : 'true');
 });
 const howBtn = document.getElementById('howBtn');
 const howText = document.getElementById('howText');
-if (howBtn && howText) howBtn.addEventListener('click', () => {
+if (howBtn && howText) bindPress(howBtn, () => {
   howText.hidden = !howText.hidden;
   howBtn.setAttribute('aria-expanded', howText.hidden ? 'false' : 'true');
 });
-document.getElementById('newPlanet').addEventListener('click', () => {
-  markInteracted();
+bindPress(document.getElementById('newPlanet'), () => {
   if (menu) menu.hidden = true;
   actions.newPlanet();
 });
 const soundBtn = document.getElementById('soundBtn');
-if (soundBtn) soundBtn.addEventListener('click', () => {
-  markInteracted();
+bindPress(soundBtn, () => {
   if (actions.toggleSound) setSoundLabel(actions.toggleSound());
 });
 const postcardBtn = document.getElementById('postcardBtn');
-if (postcardBtn) postcardBtn.addEventListener('click', () => {
-  markInteracted();
+bindPress(postcardBtn, () => {
   if (actions.postcard) actions.postcard();
 });
 const sailBtn = document.getElementById('sailBtn');
-if (sailBtn) sailBtn.addEventListener('click', () => {
-  markInteracted();
+bindPress(sailBtn, () => {
   if (actions.toggleSail) actions.toggleSail();
 });
 updateSailUI(false);
@@ -108,15 +134,37 @@ document.getElementById('jumpBtn').addEventListener('pointerdown', e => {
   e.preventDefault(); markInteracted(); actions.jump();
 });
 
-// Drag to look. Pointer capture on the canvas only, so UI buttons
-// and the joystick keep their own events.
-let dragging = false, lastX = 0, lastY = 0;
+// Drag to look, pinch to zoom. Pointer capture on the canvas
+// only, so UI buttons and the joystick keep their own events.
+// Capture is guarded: a throw here used to abort the handler.
+const lookPointers = new Map();
+let dragging = false, lastX = 0, lastY = 0, pinchDist = 0;
 canvas.addEventListener('pointerdown', e => {
-  dragging = true; lastX = e.clientX; lastY = e.clientY;
-  canvas.setPointerCapture(e.pointerId);
+  lookPointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  dragging = lookPointers.size === 1;
+  lastX = e.clientX; lastY = e.clientY;
+  if (lookPointers.size === 2) {
+    const [a, b] = [...lookPointers.values()];
+    pinchDist = Math.hypot(a.x - b.x, a.y - b.y);
+  }
+  capture(canvas, e);
   markInteracted();
 });
 canvas.addEventListener('pointermove', e => {
+  if (!lookPointers.has(e.pointerId)) return;
+  lookPointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (lookPointers.size === 2) {
+    const [a, b] = [...lookPointers.values()];
+    const d = Math.hypot(a.x - b.x, a.y - b.y);
+    if (pinchDist > 0 && d > 0) {
+      S.camZoom = Math.min(1.75, Math.max(0.42,
+        (S.camZoom || 1) * pinchDist / d));
+      S.camDist = Math.min(CAM_DIST_MAX, Math.max(CAM_DIST_MIN,
+        S.camDist * pinchDist / d));
+    }
+    pinchDist = d;
+    return;
+  }
   if (!dragging) return;
   S.camYaw -= (e.clientX - lastX) * 0.005;
   S.camPitch = THREE.MathUtils.clamp(
@@ -124,11 +172,23 @@ canvas.addEventListener('pointermove', e => {
     CAM_PITCH_MIN, CAM_PITCH_MAX);
   lastX = e.clientX; lastY = e.clientY;
 });
-canvas.addEventListener('pointerup', () => { dragging = false; });
+function endLook(e) {
+  lookPointers.delete(e.pointerId);
+  if (lookPointers.size === 1) {
+    const [only] = [...lookPointers.values()];
+    lastX = only.x; lastY = only.y; dragging = true;
+  } else dragging = false;
+  pinchDist = 0;
+}
+canvas.addEventListener('pointerup', endLook);
+canvas.addEventListener('pointercancel', endLook);
+canvas.addEventListener('lostpointercapture', endLook);
 canvas.addEventListener('wheel', e => {
   e.preventDefault();
+  const f = Math.exp(e.deltaY * 0.0012);
+  S.camZoom = Math.min(1.75, Math.max(0.42, (S.camZoom || 1) * f));
   S.camDist = THREE.MathUtils.clamp(
-    S.camDist + e.deltaY * 0.01, CAM_DIST_MIN, CAM_DIST_MAX);
+    S.camDist * f, CAM_DIST_MIN, CAM_DIST_MAX);
 }, { passive: false });
 
 // Touch joystick. Shown only on touch devices via the body class.
@@ -136,10 +196,11 @@ const stick = document.getElementById('stick');
 const knob = document.getElementById('stickKnob');
 let stickId = null;
 stick.addEventListener('pointerdown', e => {
+  e.preventDefault();
   stickId = e.pointerId;
-  stick.setPointerCapture(e.pointerId);
-  markInteracted();
   moveStick(e);
+  capture(stick, e);
+  markInteracted();
 });
 stick.addEventListener('pointermove', e => {
   if (e.pointerId === stickId) moveStick(e);
@@ -151,6 +212,12 @@ function endStick(e) {
 }
 stick.addEventListener('pointerup', endStick);
 stick.addEventListener('pointercancel', endStick);
+stick.addEventListener('lostpointercapture', endStick);
+window.addEventListener('blur', () => {
+  for (const k of Object.keys(keys)) keys[k] = false;
+  stickId = null; stickVec.x = 0; stickVec.y = 0;
+  knob.style.transform = 'translate(-50%, -50%)';
+});
 function moveStick(e) {
   const rect = stick.getBoundingClientRect();
   let dx = (e.clientX - (rect.left + rect.width / 2)) / (rect.width / 2);

@@ -8,15 +8,16 @@
 // file is the adapter: sphere movement, jump, placement, and
 // handing the shared pose maths the state it needs.
 import * as THREE from 'three';
-import { R, SEA, SUN_DIR, COL, WALK_SPEED } from './config.js';
+import { R, SEA, SUN_DIR, COL } from './config.js';
 import { S } from './state.js';
 import { heightAt, slopeAt, randomDir } from './planet.js';
 import { readInput, desiredDir, transportDesired, clearDesiredLock } from './input.js';
 import { blip } from './audio.js';
 import { applyCollision } from './collision.js';
 import { sailStep } from './boat.js';
-import { stepWalkVelocity, easeAmount, HEADING_RATE, MOVE_AMT_RATE,
-  TURN_LEAN_MAX } from './movement.js';
+import { stepWalkVelocity, easeAmount, MOVE_AMT_RATE,
+  TURN_LEAN_MAX, moveTuning, stickSpeedFraction }
+  from './movement.js';
 import { buildTraveller, poseTargets, blendPose, blendedAngles,
   applyTravellerPose } from '../../../shared/traveller3d.js';
 import { SCALE } from '../../../shared/scale.js';
@@ -63,7 +64,10 @@ export function buildCharacter() {
 export function resetCharacter(buildDock, seatPlaced) {
   clearDesiredLock();
   // Spawn on the day side, on gentle land, S.flag beside the character.
-  let best = null, bestScore = -1;
+  // Best candidate always wins. A -1 floor rejected every
+  // candidate on crowded seeds and spawned him at (0,1,0),
+  // sometimes in deep water. Seed sweep, 28 Dec 2026.
+  let best = null, bestScore = -Infinity;
   for (let i = 0; i < 500; i++) {
     const dir = randomDir();
     const h = heightAt(dir);
@@ -82,8 +86,8 @@ export function resetCharacter(buildDock, seatPlaced) {
       minHouse = Math.min(minHouse, dir.angleTo(house.dir));
     }
     const score = dir.dot(SUN_DIR)
-      - Math.max(0, 0.42 - minTree) * 6
-      - Math.max(0, 0.55 - minHouse) * 4;
+      - Math.max(0, 0.50 - minTree) * 6
+      - Math.max(0, 0.62 - minHouse) * 8;
     if (score > bestScore) { bestScore = score; best = dir; }
   }
   char.dir.copy(best || new THREE.Vector3(0, 1, 0));
@@ -115,10 +119,11 @@ export function resetCharacter(buildDock, seatPlaced) {
 
 export function moveCharacter(dt) {
   const { ix, iz, len } = readInput();
+  const tuning = moveTuning();
   if (S.sailing) {
     char.vel.set(0, 0, 0);
     char.moveAmt = easeAmount(char.moveAmt, 0, MOVE_AMT_RATE, dt);
-    if (len < 0.08) {
+    if (len < tuning.deadzone) {
       clearDesiredLock();
       char.idleTime += dt;
       return sailStep(dt, null, 0);
@@ -126,7 +131,7 @@ export function moveCharacter(dt) {
     char.idleTime = 0;
     const nix = ix / Math.max(1, len), niz = iz / Math.max(1, len);
     const desired = desiredDir(nix, niz, char.dir);
-    return sailStep(dt, desired, Math.min(1, len));
+    return sailStep(dt, desired, stickSpeedFraction(len, tuning));
   }
 
   // Tangent velocity eased toward the input target. One walk
@@ -135,37 +140,54 @@ export function moveCharacter(dt) {
   // velocity eases out.
   let target = new THREE.Vector3();
   let desired = null;
-  if (len >= 0.08) {
+  if (len >= tuning.deadzone) {
     char.idleTime = 0;
     const nix = ix / Math.max(1, len), niz = iz / Math.max(1, len);
     desired = desiredDir(nix, niz, char.dir);
-    target = desired.clone()
-      .multiplyScalar(WALK_SPEED * Math.min(1, len));
+    target = desired.clone().multiplyScalar(
+      tuning.topSpeed * stickSpeedFraction(len, tuning));
   } else {
     clearDesiredLock();
   }
   // Keep velocity tangent where the character stands now.
   char.vel.addScaledVector(char.dir, -char.vel.dot(char.dir));
-  stepWalkVelocity(char.vel, target, dt);
+  stepWalkVelocity(char.vel, target, dt, tuning);
   const speed = char.vel.length();
   char.moveAmt = easeAmount(char.moveAmt,
-    Math.min(1, speed / WALK_SPEED), MOVE_AMT_RATE, dt);
+    Math.min(1, speed / tuning.topSpeed), MOVE_AMT_RATE, dt);
   if (speed < 0.02) {
     char.vel.set(0, 0, 0);
     char.turnSm = easeAmount(char.turnSm, 0, MOVE_AMT_RATE, dt);
     char.idleTime += dt;
+    // Standing still inside a trunk or wall (spawn, step
+    // ashore, a tree planted on him) still pushes him out.
+    // Without this he only escaped once he walked, and the
+    // first walk step started deep inside the geometry.
+    applyCollision(char.dir.clone());
     return false;
   }
   const travel = char.vel.clone().normalize();
   const angle = (speed * dt) / R;
   const axis = char.dir.clone().cross(travel).normalize();
-  const q = new THREE.Quaternion().setFromAxisAngle(axis, angle);
-  char.dir.applyQuaternion(q).normalize();
-  char.heading.applyQuaternion(q);
-  char.vel.applyQuaternion(q);
-  transportDesired(q);
-  char.heading.addScaledVector(char.dir, -char.heading.dot(char.dir)).normalize();
-  char.vel.addScaledVector(char.dir, -char.vel.dot(char.dir));
+  // Swept substeps: no single step moves more than 0.06 units,
+  // and collision sees the position before each substep, so
+  // entry side is known and walls, fences and trunks cannot
+  // be tunnelled at any frame rate or speed. At the fixed
+  // physics step this is one substep; a long frame splits.
+  const substeps = Math.min(12,
+    Math.max(1, Math.ceil((speed * dt) / 0.06)));
+  const q = new THREE.Quaternion()
+    .setFromAxisAngle(axis, angle / substeps);
+  for (let i = 0; i < substeps; i++) {
+    const prevDir = char.dir.clone();
+    char.dir.applyQuaternion(q).normalize();
+    char.heading.applyQuaternion(q);
+    char.vel.applyQuaternion(q);
+    transportDesired(q);
+    char.heading.addScaledVector(char.dir, -char.heading.dot(char.dir)).normalize();
+    char.vel.addScaledVector(char.dir, -char.vel.dot(char.dir));
+    applyCollision(prevDir);
+  }
   const face = (desired || travel).clone()
     .addScaledVector(char.dir, -(desired || travel).dot(char.dir)).normalize();
   // Lean into the turn: signed angle from heading to face,
@@ -176,8 +198,7 @@ export function moveCharacter(dt) {
   const leanTarget = Math.max(-TURN_LEAN_MAX,
     Math.min(TURN_LEAN_MAX, signed * 0.35));
   char.turnSm = easeAmount(char.turnSm, leanTarget, MOVE_AMT_RATE, dt);
-  char.heading.lerp(face, 1 - Math.exp(-dt * HEADING_RATE)).normalize();
-  applyCollision();
+  char.heading.lerp(face, 1 - Math.exp(-dt * tuning.heading)).normalize();
   // Stride rate rises as he shrinks, so feet match ground.
   char.walkPhase += dt * speed * 3.4 / SCALE.travellerScale;
   return speed > 0.12;
@@ -190,7 +211,12 @@ export function updateJump(dt) {
   char.jumpH += char.jumpV * dt;
   if (char.jumpH <= 0) {
     char.jumpH = 0; char.jumpV = 0; char.grounded = true;
-  char.vel.set(0, 0, 0); char.moveAmt = 0; char.turnSm = 0;
+    // Landing keeps walk velocity. Zeroing it here killed
+    // momentum mid-slide, read as sticking to whatever he
+    // landed next to, and left him standing inside a fence
+    // line with no velocity to carry him out of it. The next
+    // move step resolves any overlap with the side he came
+    // from, and idle depenetration covers a dead stop.
     char.squash = 1;
     blip(180, 0.08, 0.03);
   }

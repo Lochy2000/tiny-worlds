@@ -9,7 +9,12 @@ import { skyState, terrainColour, CLOUD_COUNT, FOG_DENSITY } from './atmosphere.
 import { boat } from './boat.js';
 import { char } from './character.js';
 import { stepCameraSpring, isFiniteVec, CAM_DIST_MIN, CAM_DIST_MAX,
-  CAM_FROM_MIN, CAM_FROM_MAX, CAM_PITCH_MIN, CAM_PITCH_MAX }
+  CAM_FROM_MIN, CAM_FROM_MAX, CAM_PITCH_MIN, CAM_PITCH_MAX,
+  CAM_DIST_DEFAULT, CAM_PITCH_DEFAULT, cameraFraming,
+  occlusionDistance, cameraClearPosition, pushOutOfBlockers,
+  pointBlockerClearance, segmentBlockers, segmentBlockerHit,
+  CAMERA_MARGIN, CAMERA_MIN_FRAMING,
+  fadeOpacityForBlocker, aheadConeBlockers, moveTuning }
   from './movement.js';
 
 // Terrain height is a pure function of direction. The mesh, the
@@ -249,17 +254,22 @@ const cloudLowMat = new THREE.MeshStandardMaterial({
 S.cloudMats = { top: cloudMat, low: cloudLowMat };
 for (let i = 0; i < CLOUD_COUNT; i++) {
   const g = new THREE.Group();
+  // Clone per cloud so one cloud in the view can ghost
+  // without fading every cloud. updateSky recolours clones.
+  const topMat = cloudMat.clone();
+  const lowMat = cloudLowMat.clone();
+  g.userData.mats = { top: topMat, low: lowMat };
   const n = 5 + Math.floor(S.rand() * 4);
   let spread = 0;
   for (let k = 0; k < n; k++) {
     const r = 0.34 + S.rand() * 0.34;
-    const puff = new THREE.Mesh(new THREE.IcosahedronGeometry(r, 1), cloudMat);
+    const puff = new THREE.Mesh(new THREE.IcosahedronGeometry(r, 1), topMat);
     const px = (k - (n - 1) / 2) * 0.42 + (S.rand() - 0.5) * 0.2;
     puff.position.set(px, S.rand() * 0.22, (S.rand() - 0.5) * 0.55);
     puff.scale.y = 0.62;
     spread = Math.max(spread, Math.abs(px) + r);
     g.add(puff);
-    const under = new THREE.Mesh(new THREE.IcosahedronGeometry(r * 0.92, 1), cloudLowMat);
+    const under = new THREE.Mesh(new THREE.IcosahedronGeometry(r * 0.92, 1), lowMat);
     under.position.set(px, puff.position.y - r * 0.34, puff.position.z);
     under.scale.y = 0.42;
     g.add(under);
@@ -276,6 +286,7 @@ for (let i = 0; i < CLOUD_COUNT; i++) {
       color: '#1A1714', transparent: true, opacity: 0.10, depthWrite: false }));
   blob.geometry.rotateX(-Math.PI / 2);
   blob.scale.setScalar(spread * 1.15);
+  blob.material.userData = { noFade: true };
   S.world.add(blob);
   g.userData.blob = blob;
   g.userData.axis = randomDir();
@@ -429,60 +440,716 @@ const camUp = new THREE.Vector3(0, 1, 0);
 const camPos = new THREE.Vector3();
 const camVel = new THREE.Vector3();
 let camReady = false;
+let camFrame = null;     // smoothed context framing
+let camBlockers = [];    // occluder spheres for this frame
+let camTargetPos = null; // view target for this frame
+let camDesiredDir = null; // last clear offset dir, hysteresis
+let camFadeTargets = new Map(); // group/item -> opacity
+let camHeading = null; // lagged heading the camera follows
 
-function cameraTarget() {
-  const groundR = R + Math.max(heightAt(char.dir), SEA);
-  return char.dir.clone().multiplyScalar(groundR + 0.62);
+function framingNow() {
+  const aspect = S.camera ? S.camera.aspect : 1;
+  return cameraFraming({ sailing: S.sailing, aspect });
 }
-function cameraDesired() {
-  const up = char.dir;
+function cameraTarget(frame) {
+  const groundR = R + Math.max(heightAt(char.dir), SEA);
+  return char.dir.clone().multiplyScalar(groundR + frame.targetH);
+}
+
+// Camera occluders. Everything grown that can sit between the
+// camera and the traveller, as spheres { centre, radius,
+// kind, group?, house?, fade? } for movement.js. The old set
+// was one fat sphere per house and big trees only, so lamps,
+// fences, stones, bare and planted trees, rocks, bushes, the
+// boat, the dock and the terrain itself could all swallow the
+// camera and fill the frame black. Broad phase is by angle
+// from the traveller, so heightAt only runs for nearby props.
+//
+// Source of truth is the S.cameraOccluders registry that
+// scatter.js, settlement.js and collision.js populate as they
+// build (contract in state.js): { dir, lift, radius, group,
+// kind, item? }, item.cleared meaning not drawn. Entries for
+// kinds this file can shape better than one sphere are
+// refined here: a house entry becomes the oriented footprint
+// and roof grid, a tree entry becomes trunk, canopy and
+// crown at their real offsets, lamps, stones, islet, bare
+// and planted trees likewise. Rock, bush, fence and unknown
+// kinds are used as registered. Extra entry forms accepted:
+// { dir, seaLift, radius, ... } for water props and
+// { centre, radius, ... } with the centre read every frame,
+// so a moving prop can mutate its centre vector in place.
+// fade: false opts a group out of fading.
+//
+// The boat, dock, clouds and rain cloud are not registered
+// anywhere, so they are added here. Placed groups the
+// registry does not know yet (a just-planted tree before
+// collision.js registers it, flowers, future props) are
+// covered generically. If the registry is empty the built-in
+// set below stands in for it, so an older world build still
+// gets full coverage. S.cameraOccludersOnly = true uses the
+// registry exactly as registered, no refinement or extras
+// beyond clouds and terrain.
+export function cameraBlockers(dist) {
+  const out = [];
+  const reach = Math.atan2(dist + 2.2, R) + 0.2;
+  const cosReach = Math.cos(reach);
+  const near = dir => !!dir && char.dir.dot(dir) > cosReach;
+  const add = (centre, radius, kind, extra = {}) => {
+    if (isFiniteVec(centre) && radius > 0) {
+      out.push({ centre, radius, kind, ...extra });
+    }
+  };
+  const registry = S.cameraOccluders || [];
+  const registryGroups = new Set();
+  for (const entry of registry) {
+    if (entry && entry.group) registryGroups.add(entry.group);
+  }
+
+  // Houses: oriented footprint and roof as a sphere grid in
+  // the house frame (same spin basis as collision.js), not
+  // one r2.55 ball. Walls 4.13 by 3.35 to eaves 2.20, roof
+  // tiers shrinking to ridge 3.10, chimney pot to 3.71.
+  const addHouse = h => {
+    const spin = (h.group && h.group.userData.spin) || 0;
+    const q = new THREE.Quaternion().setFromUnitVectors(
+      UP_Y, h.dir.clone().normalize());
+    const bx = new THREE.Vector3(Math.cos(spin), 0, -Math.sin(spin))
+      .applyQuaternion(q);
+    const bz = new THREE.Vector3(Math.sin(spin), 0, Math.cos(spin))
+      .applyQuaternion(q);
+    const base = groundPoint(h.dir, -0.03);
+    const local = (x, y, z, r, part) => add(base.clone()
+      .addScaledVector(bx, x).addScaledVector(h.dir, y)
+      .addScaledVector(bz, z), r, 'house',
+      { house: h, group: h.group, part });
+    for (const x of [-1.62, -0.54, 0.54, 1.62]) {
+      for (const z of [-1.18, 0, 1.18]) {
+        local(x, 0.75, z, 0.85, 'wall');
+        local(x, 1.65, z, 0.85, 'wall');
+      }
+    }
+    for (const x of [-1.2, 0, 1.2]) {
+      for (const z of [-0.8, 0, 0.8]) local(x, 2.55, z, 0.72, 'roof');
+    }
+    for (const x of [-0.7, 0, 0.7]) local(x, 3.0, 0, 0.5, 'roof');
+    local(1.25, 3.15, -0.55, 0.58, 'roof'); // chimney and pot
+  };
+  // Tree model spheres: trunk, canopy, offset second crown.
+  const addTree = (dir, s, rot, group, kind, item = null) => {
+    const base = groundPoint(dir, 0);
+    add(base.clone().addScaledVector(dir, 0.28 * s), 0.17 * s,
+      kind, { group, item, part: 'trunk' });
+    add(base.clone().addScaledVector(dir, 0.85 * s), 0.47 * s,
+      kind, { group, item, part: 'canopy' });
+    const q = new THREE.Quaternion().setFromUnitVectors(UP_Y, dir);
+    q.multiply(new THREE.Quaternion().setFromAxisAngle(UP_Y, rot || 0));
+    add(new THREE.Vector3(0.20, 1.14, 0.10).multiplyScalar(s)
+      .applyQuaternion(q).add(base), 0.33 * s, kind,
+      { group, item, part: 'canopy' });
+  };
+  const addLamp = (dir, group) => {
+    const base = groundPoint(dir, 0);
+    add(base.clone().addScaledVector(dir, 0.45), 0.2, 'lamp',
+      { group });
+    add(base.clone().addScaledVector(dir, 1.05), 0.22, 'lamp',
+      { group });
+    add(base.clone().addScaledVector(dir, 1.48), 0.29, 'lamp',
+      { group });
+  };
+  const addStone = (dir, group) => {
+    const lift = (group && group.userData.lift) || 0;
+    const base = groundPoint(dir, lift);
+    add(base.clone().addScaledVector(dir, 0.35), 0.58, 'stone',
+      { group });
+    add(base.clone().addScaledVector(dir, 0.98), 0.46, 'stone',
+      { group });
+  };
+  const addIslet = (dir, group) => {
+    const lift = (group && group.userData.lift) || 0;
+    const base = groundPoint(dir, lift);
+    add(base.clone().addScaledVector(dir, -0.3), 0.92, 'islet',
+      { group });
+    add(base.clone().addScaledVector(dir, 0.16), 0.64, 'islet',
+      { group });
+    add(base.clone().addScaledVector(dir, 0.52), 0.44, 'islet',
+      { group });
+  };
+  const addBare = (dir, group, s) => {
+    const base = groundPoint(dir, 0);
+    add(base.clone().addScaledVector(dir, 0.45 * s), 0.16 * s,
+      'bare', { group, part: 'trunk' });
+    add(base.clone().addScaledVector(dir, 1.0 * s), 0.42 * s,
+      'bare', { group, part: 'canopy' });
+  };
+
+  if (registry.length) {
+    for (const entry of registry) {
+      if (!entry || !(entry.radius > 0)) continue;
+      if (entry.item && entry.item.cleared) continue;
+      const centre = entry.centre || entry.center;
+      if (isFiniteVec(centre)) {
+        add(centre.clone(), entry.radius, entry.kind || 'registered',
+          { group: entry.group, house: entry.house, fade: entry.fade,
+            item: entry.item });
+        continue;
+      }
+      if (!near(entry.dir)) continue;
+      if (S.cameraOccludersOnly) {
+        add(Number.isFinite(entry.seaLift)
+          ? entry.dir.clone().multiplyScalar(R + SEA + entry.seaLift)
+          : groundPoint(entry.dir, entry.lift || 0),
+          entry.radius, entry.kind || 'registered',
+          { group: entry.group, house: entry.house, fade: entry.fade,
+            item: entry.item });
+        continue;
+      }
+      switch (entry.kind) {
+        case 'house': {
+          const h = entry.house ||
+            S.houses.find(x => x.group === entry.group) ||
+            S.houses.find(x => x.dir.angleTo(entry.dir) < 0.001);
+          if (h) addHouse(h);
+          else add(groundPoint(entry.dir, entry.lift || 0),
+            entry.radius, 'house', { group: entry.group });
+          break;
+        }
+        case 'tree': {
+          const item = entry.item || {};
+          addTree(entry.dir, item.scale || entry.radius / 0.54,
+            item.rot, entry.group, 'tree', item);
+          break;
+        }
+        case 'planted': {
+          const s = entry.radius / 0.54;
+          addTree(entry.dir, s,
+            (entry.group && entry.group.userData.spin) || 0,
+            entry.group, 'planted');
+          break;
+        }
+        case 'bare': {
+          const s = (entry.group && entry.group.scale.x) || 2.4;
+          addBare(entry.dir, entry.group, s);
+          break;
+        }
+        case 'lamp':
+          addLamp(entry.dir, entry.group);
+          break;
+        case 'stone': {
+          const stone = S.stones.find(x => x.group === entry.group);
+          if (!stone || !stone.taken) addStone(entry.dir, entry.group);
+          break;
+        }
+        case 'islet':
+          addIslet(entry.dir, entry.group);
+          break;
+        case 'fence':
+          // Registered chunks are r0.50 every 0.9 units; the
+          // rails are 0.58 tall, so a slimmer sphere keeps the
+          // camera off the posts without walling off the path.
+          add(groundPoint(entry.dir, entry.lift || 0.32),
+            Math.min(entry.radius, 0.36), 'fence',
+            { group: entry.group, fade: entry.fade, item: entry.item });
+          break;
+        default:
+          add(Number.isFinite(entry.seaLift)
+            ? entry.dir.clone().multiplyScalar(R + SEA + entry.seaLift)
+            : groundPoint(entry.dir, entry.lift || 0),
+            entry.radius, entry.kind || 'registered',
+            { group: entry.group, house: entry.house,
+              fade: entry.fade, item: entry.item });
+      }
+    }
+  } else if (!S.cameraOccludersOnly) {
+    // No registry: built-in coverage from state lists.
+    for (const h of S.houses) if (near(h.dir)) addHouse(h);
+    for (const item of S.treeItems || []) {
+      if (item.cleared || !near(item.dir)) continue;
+      addTree(item.dir, item.scale || 1, item.rot, null, 'tree', item);
+    }
+    // Other instanced scatter (rocks, bushes, mossy rocks):
+    // size from the geometry bounding sphere. Tufts and
+    // flowers fall under the radius floor and are skipped;
+    // they cannot fill a frame. Entries sharing the tree
+    // placement list are already covered above.
+    for (const entry of S.instanced || []) {
+      if (!entry || entry.items === S.treeItems) continue;
+      const geo = entry.mesh && entry.mesh.geometry;
+      if (!geo) continue;
+      if (!geo.boundingSphere && geo.computeBoundingSphere) {
+        geo.computeBoundingSphere();
+      }
+      const bs = geo.boundingSphere;
+      if (!bs || !isFiniteVec(bs.center)) continue;
+      for (const item of entry.items || []) {
+        if (item.cleared || !near(item.dir)) continue;
+        const s = item.scale || 1;
+        const radius = bs.radius * s;
+        if (radius < 0.24) continue;
+        add(groundPoint(item.dir, (item.lift || 0) * s +
+          bs.center.y * s), radius, 'scatter', { item });
+      }
+    }
+    for (const lamp of S.lamps || []) {
+      if (!near(lamp.dir)) continue;
+      const group = (S.placed || [])
+        .find(o => o.userData && o.userData.dir === lamp.dir);
+      addLamp(lamp.dir, group);
+    }
+    // Fences: sampled spheres along each run, post height.
+    for (const seg of S.fenceSegs || []) {
+      if (!seg.a || !seg.b) continue;
+      if (!near(seg.a) && !near(seg.b) &&
+          !near(slerpDir(seg.a, seg.b, 0.5))) continue;
+      const steps = Math.max(1,
+        Math.ceil(seg.a.angleTo(seg.b) * R / 0.38));
+      for (let i = 0; i <= steps; i++) {
+        const dir = slerpDir(seg.a, seg.b, i / steps);
+        if (near(dir)) {
+          add(groundPoint(dir, 0.34), 0.31, 'fence');
+        }
+      }
+    }
+    for (const stone of S.stones || []) {
+      if (!stone.taken && near(stone.dir)) {
+        addStone(stone.dir, stone.group);
+      }
+    }
+    const islet = (S.colliders || []).find(c => c.kind === 'islet');
+    if (islet && near(islet.dir)) {
+      const group = (S.placed || []).find(o => o.userData &&
+        o.userData.dir && o.userData.dir.angleTo(islet.dir) < 0.001 &&
+        o.scale && o.scale.x > 1.1 && o.scale.x < 1.3);
+      addIslet(islet.dir, group);
+    }
+  }
+
+  if (!S.cameraOccludersOnly) {
+    // Placed groups the registry does not know: just-planted
+    // trees before registration, flower patches, future
+    // props. Known shapes get tight spheres; unknown shapes
+    // get a cached bounding sphere, capped so one odd prop
+    // cannot wall off the village.
+    const known = new Set(registryGroups);
+    for (const h of S.houses) if (h.group) known.add(h.group);
+    for (const stone of S.stones || []) {
+      if (stone.group) known.add(stone.group);
+    }
+    for (const lamp of S.lamps || []) {
+      const g = (S.placed || [])
+        .find(o => o.userData && o.userData.dir === lamp.dir);
+      if (g) known.add(g);
+    }
+    const isletC = (S.colliders || []).find(c => c.kind === 'islet');
+    if (isletC) {
+      const g = (S.placed || []).find(o => o.userData &&
+        o.userData.dir &&
+        o.userData.dir.angleTo(isletC.dir) < 0.001 &&
+        o.scale && o.scale.x > 1.1 && o.scale.x < 1.3);
+      if (g) known.add(g);
+    }
+    for (const obj of S.placed || []) {
+      if (!obj || known.has(obj) || !obj.userData) continue;
+      const dir = obj.userData.dir;
+      if (!near(dir)) continue;
+      const lift = obj.userData.lift || 0;
+      const s = Math.max(0.01, obj.scale ? obj.scale.x : 1);
+      const kids = obj.children ? obj.children.length : 0;
+      if (kids === 3 && s > 1.2) {
+        addTree(dir, s, obj.userData.spin, obj, 'planted');
+      } else if (kids >= 5 && s > 1.2) {
+        addBare(dir, obj, s);
+      } else if (kids === 2) {
+        add(groundPoint(dir, lift + 0.3 * s), 0.2 * s, 'flower',
+          { group: obj });
+      } else {
+        const sphere = placedSphere(obj);
+        if (sphere) {
+          add(groundPoint(dir, lift + sphere.lift), sphere.radius,
+            'placed', { group: obj });
+        }
+      }
+    }
+
+    // Boat and dock. Hull spheres along the heading, one for
+    // mast and sails. While sailing the boat never fades (he
+    // is in it) and the containing-target exemption covers
+    // the hull; moored, it fades like any other group. The
+    // dock group is not exposed in state, so one sphere
+    // stands in until the registry provides the real thing.
+    if (boat.group && boat.group.visible && near(boat.dir)) {
+      const base = boat.dir.clone().multiplyScalar(R + SEA);
+      const side = new THREE.Vector3()
+        .crossVectors(boat.dir, boat.heading).normalize();
+      const fade = false;
+      for (const along of [-0.9, 0, 0.9]) {
+        add(base.clone().addScaledVector(boat.heading, along)
+          .addScaledVector(boat.dir, 0.35), 0.62, 'boat',
+          { group: boat.group, fade, part: 'hull' });
+      }
+      add(base.clone().addScaledVector(boat.heading, 0.25)
+        .addScaledVector(side, 0.2)
+        .addScaledVector(boat.dir, 1.3), 0.85, 'boat-sail',
+        { group: boat.group, fade, part: 'sail' });
+    }
+    if (S.dockDir && near(S.dockDir)) {
+      add(S.dockDir.clone().multiplyScalar(R + SEA + 0.35),
+        0.95, 'dock');
+    }
+  }
+
+  return out;
+}
+
+// Cached bounding sphere for an unknown placed group, as lift
+// above its seat plus radius. Recomputed when the scale has
+// moved (planting pop-in). Null where Box3 is unavailable.
+const placedSphereCache = new WeakMap();
+function placedSphere(obj) {
+  if (typeof THREE.Box3 !== 'function') return null;
+  const s = obj.scale ? obj.scale.x : 1;
+  const hit = placedSphereCache.get(obj);
+  if (hit && Math.abs(hit.scale - s) < 0.05) return hit;
+  try {
+    const box = new THREE.Box3().setFromObject(obj);
+    const sphere = box.getBoundingSphere(new THREE.Sphere());
+    if (!isFiniteVec(sphere.center) || !(sphere.radius > 0)) {
+      return null;
+    }
+    const base = obj.position || new THREE.Vector3();
+    const entry = { scale: s,
+      lift: Math.max(0, sphere.center.distanceTo(base) * 0.7),
+      radius: Math.min(2.2, sphere.radius) };
+    placedSphereCache.set(obj, entry);
+    return entry;
+  } catch (e) {
+    return null;
+  }
+}
+
+// Terrain as an occluder: the camera point and the whole view
+// segment stay above ground and sea. The chord between target
+// and a low camera dips toward the planet centre, so a hill
+// between them is a real blocker, not just the end point.
+function cameraFloorRadius(dir) {
+  return Math.max(R + 1.35, R + Math.max(heightAt(dir), SEA) + 0.55);
+}
+function cameraPointClear(pos) {
+  if (!isFiniteVec(pos) || pos.lengthSq() < 1e-6) return false;
+  return pos.length() >= cameraFloorRadius(pos.clone().normalize());
+}
+function cameraSegmentClear(target, pos) {
+  const dist = target.distanceTo(pos);
+  const steps = Math.max(4, Math.min(16, Math.ceil(dist / 0.7)));
+  const p = new THREE.Vector3();
+  for (let i = 1; i < steps; i++) {
+    const t = i / steps;
+    if (t < 0.12) continue; // right at the traveller
+    p.copy(target).lerp(pos, t);
+    if (p.length() < cameraFloorRadius(p.clone().normalize()) - 0.18) {
+      return false;
+    }
+  }
+  return true;
+}
+function liftCameraPoint(pos) {
+  if (pos.lengthSq() < 1e-6) return pos;
+  const floor = cameraFloorRadius(pos.clone().normalize());
+  if (pos.length() < floor) pos.setLength(floor);
+  return pos;
+}
+
+// Fading any occluder group between camera and traveller,
+// not houses only. Materials shared with another group (lamp
+// poles share the fence material) are cloned per mesh before
+// fading, or the whole fence run would go ghost with one
+// lamp. Materials already part-transparent (smoke, halos)
+// keep their own opacity rules and are left alone.
+const fadeState = new WeakMap(); // group -> current fade 0..1
+const fadedGroups = new Set();   // groups not at full opacity
+let sharedMats = null;
+let sharedMatsPlacedCount = -1;
+function refreshSharedMats() {
+  if (sharedMats && sharedMatsPlacedCount ===
+      (S.placed || []).length + (S.fenceGroups || []).length +
+      (S.clouds || []).length) {
+    return;
+  }
+  sharedMats = new Set();
+  // A material used by several meshes of the same group is
+  // fine to fade as one. Only cross-group sharing is a
+  // problem, and mesh count is the cheap proxy: house roof
+  // tiers share one material inside one house. So mark a
+  // material shared only when another top-level group also
+  // uses it.
+  const owner = new Map();
+  const scanOwner = group => {
+    if (!group || !group.traverse) return;
+    group.traverse(o => {
+      if (!o.material) return;
+      const mats = Array.isArray(o.material) ? o.material : [o.material];
+      for (const m of mats) {
+        if (owner.has(m) && owner.get(m) !== group) {
+          sharedMats.add(m);
+        } else {
+          owner.set(m, group);
+        }
+      }
+    });
+  };
+  for (const obj of S.placed || []) scanOwner(obj);
+  for (const obj of S.fenceGroups || []) scanOwner(obj);
+  for (const obj of S.clouds || []) scanOwner(obj);
+  if (boat.group) scanOwner(boat.group);
+  sharedMatsPlacedCount = (S.placed || []).length +
+    (S.fenceGroups || []).length + (S.clouds || []).length;
+}
+function applyGroupFade(group, fade, part = null) {
+  if (!group || !group.traverse) return;
+  refreshSharedMats();
+  group.traverse(o => {
+    if (!o.material) return;
+    // Canopy only. Every other mesh stays solid.
+    if (part !== 'canopy' || o.userData.fadePart !== 'canopy') return;
+    const mats = Array.isArray(o.material) ? o.material : [o.material];
+    const next = mats.map(m => {
+      if (sharedMats.has(m) && m.clone) {
+        const clone = m.clone();
+        clone.userData = { ...(m.userData || {}) };
+        return clone;
+      }
+      return m;
+    });
+    if (next.some((m, i) => m !== mats[i])) {
+      o.material = Array.isArray(o.material) ? next : next[0];
+    }
+    for (const m of next) {
+      if (!m.userData) m.userData = {};
+      if (m.userData.noFade) continue; // smoke, halos, cloud shadow
+      if (m.userData.baseOpacity === undefined) {
+        m.userData.baseOpacity = Number.isFinite(m.opacity)
+          ? m.opacity : 1;
+        m.userData.baseTransparent = m.transparent;
+        m.userData.baseSide = m.side;
+      }
+      m.transparent = fade < 0.99 || m.userData.baseTransparent;
+      m.opacity = m.userData.baseOpacity * fade;
+      m.depthWrite = fade >= 0.99;
+      // Ghost shell from inside too: no black hollow wall or
+      // canopy when the fixed camera sits in the geometry.
+      m.side = fade < 0.99 ? THREE.DoubleSide : m.userData.baseSide;
+    }
+  });
+}
+function applyItemFade(item, fade, part = null) {
+  if (!item || !item.fadeMeshes) return;
+  if (part !== 'canopy') return;
+  const meshes = item.canopyFadeMeshes || [];
+  for (const mesh of meshes) {
+    const attr = mesh && mesh.userData && mesh.userData.fadeAttr;
+    if (!attr || !attr.array || item.index >= attr.array.length) continue;
+    attr.array[item.index] = fade;
+    attr.needsUpdate = true;
+  }
+}
+// A fade target is a group/item, or a part of one in the
+// canopy variant: { source, part } wrappers, cached so the
+// same wrapper is the Map key every frame.
+const fadePartWrappers = new WeakMap();
+function fadePartKey(source, part) {
+  if (!source || !part) return source;
+  let byPart = fadePartWrappers.get(source);
+  if (!byPart) { byPart = {}; fadePartWrappers.set(source, byPart); }
+  if (!byPart[part]) byPart[part] = { source, part };
+  return byPart[part];
+}
+function setGroupFade(group, fade) {
+  if (!group) return;
+  const current = fadeState.get(group);
+  if (current !== undefined && Math.abs(current - fade) < 0.01) return;
+  fadeState.set(group, fade);
+  if (fade < 0.99) fadedGroups.add(group);
+  else fadedGroups.delete(group);
+  const source = group.source || group;
+  if (source.fadeMeshes) applyItemFade(source, fade, group.part);
+  else applyGroupFade(source, fade, group.part);
+}
+// Kept name: house fade is the group fade with house bookkeeping.
+function setHouseFade(house, fade) {
+  if (!house || !house.group) return;
+  house.fade = fade;
+  setGroupFade(house.group, fade);
+}
+// Ease every faded group or instanced item toward its target.
+// Targets are a Map of group/item to opacity. Anything faded
+// last frame and absent now eases back to full. dt 0 snaps,
+// for spawn framing. Rate 7/s is quick enough to clear the
+// view before he walks into the prop, slow enough not to pop.
+function updateOccluderFades(targets, dt) {
+  const all = new Map(targets);
+  for (const group of fadedGroups) {
+    if (!all.has(group)) all.set(group, 1);
+  }
+  const k = dt > 0 ? 1 - Math.exp(-dt * 7) : 1;
+  for (const [group, want] of all) {
+    const current = fadeState.get(group) ?? 1;
+    const next = current + (want - current) * k;
+    const settled = Math.abs(next - want) < 0.015 ? want : next;
+    const house = S.houses.find(h => h.group ===
+      (group.source || group));
+    if (house) setHouseFade(house, settled);
+    else setGroupFade(group, settled);
+  }
+}
+function fadeKey(b) {
+  if (!b || b.part !== 'canopy') return null;
+  const source = (b.item && b.item.fadeMeshes) ? b.item : b.group;
+  return source ? fadePartKey(source, 'canopy') : null;
+}
+// Between-camera ghosts plus weaker ahead-cone ghosts. Pull
+// comparison keeps its old between-only 0.22 behaviour.
+function fadeTargetsFor(target, pos, blockers, axis) {
+  const targets = new Map();
+  const put = (b, opacity) => {
+    if (!b || b.fade === false || opacity >= 1) return;
+    const key = fadeKey(b);
+    if (!key) return;
+    targets.set(key, Math.min(targets.get(key) ?? 1, opacity));
+  };
+  // Directly covering: sphere centre close to the view line
+  // itself, not just crossing its edge in the foreground.
+  const directCover = b => {
+    if (!b.centre) return false;
+    const ray = pos.clone().sub(target);
+    const full = ray.length();
+    if (!(full > 0.001)) return false;
+    const rel = b.centre.clone().sub(target);
+    const along = rel.dot(ray) / full;
+    const perp = Math.sqrt(Math.max(0,
+      rel.lengthSq() - along * along));
+    return along > -0.5 && along < full &&
+      perp < Math.max(0.42, b.radius * 0.45);
+  };
+  // Inflated spheres for fade detection: canopy geometry is
+  // wider than its blocker sphere, and a camera inside the
+  // leaves may miss the exact segment while the frame fills.
+  const inflated = blockers.map(b =>
+    ({ ...b, radius: b.radius * 1.35 + 0.28 }));
+  for (const b of segmentBlockers(target, pos, inflated)) {
+    put(b, fadeOpacityForBlocker(b, 'between'));
+  }
+  for (const b of blockers) {
+    if (b.centre && pos.distanceTo(b.centre) < b.radius + 0.85) {
+      put(b, fadeOpacityForBlocker(b, 'between'));
+    }
+  }
+  if (axis) {
+    for (const b of aheadConeBlockers(target, axis, char.dir, blockers)) {
+      put(b, fadeOpacityForBlocker(b, 'ahead'));
+    }
+  }
+  return targets;
+}
+
+function cameraDesired(dt = 0) {
+  const want = framingNow();
+  if (!camFrame || !(dt > 0)) camFrame = { ...want };
+  else {
+    const k = 1 - Math.exp(-dt * 2.2);
+    for (const key of ['dist', 'pitch', 'targetH', 'yawOffset']) {
+      camFrame[key] += (want[key] - camFrame[key]) * k;
+    }
+  }
+  const frame = camFrame;
   S.camPitch = THREE.MathUtils.clamp(S.camPitch,
     CAM_PITCH_MIN, CAM_PITCH_MAX);
-  S.camDist = THREE.MathUtils.clamp(S.camDist,
-    CAM_DIST_MIN, CAM_DIST_MAX);
-  const back = char.heading.clone().negate()
-    .applyAxisAngle(up, S.camYaw);
-  const offset = back.multiplyScalar(Math.cos(S.camPitch))
-    .addScaledVector(up, Math.sin(S.camPitch));
-  const desired = cameraTarget().addScaledVector(offset, S.camDist);
-  // Never let the camera sink into the planet.
-  if (desired.length() < R + 1.6) desired.setLength(R + 1.6);
+  S.camZoom = THREE.MathUtils.clamp(
+    Number.isFinite(S.camZoom) ? S.camZoom : 1, 0.42, 1.75);
+  // Drag pitch is an offset from the context pitch, so village
+  // and boat lift without fighting the player's chosen angle.
+  const pitch = THREE.MathUtils.clamp(
+    frame.pitch + (S.camPitch - CAM_PITCH_DEFAULT),
+    CAM_PITCH_MIN, CAM_PITCH_MAX);
+  const dist = THREE.MathUtils.clamp(frame.dist * S.camZoom,
+    CAM_DIST_MIN, CAM_DIST_MAX + 3);
+  const up = char.dir;
+  // Camera heading lags the traveller heading (rate 2.2/s)
+  // instead of swinging rigidly with every turn.
+  const follow = moveTuning().camFollow;
+  if (!camHeading || !(dt > 0) || follow === 0) {
+    camHeading = char.heading.clone();
+  } else {
+    camHeading.lerp(char.heading, 1 - Math.exp(-dt * follow));
+    camHeading.addScaledVector(up, -camHeading.dot(up));
+    if (camHeading.lengthSq() < 1e-6) camHeading.copy(char.heading);
+    camHeading.normalize();
+  }
+  const back = camHeading.clone().negate()
+    .applyAxisAngle(up, S.camYaw + frame.yawOffset);
+  const offset = back.multiplyScalar(Math.cos(pitch))
+    .addScaledVector(up, Math.sin(pitch)).normalize();
+  const target = cameraTarget(frame);
+  camTargetPos = target;
+  const desired = target.clone().addScaledVector(offset, dist);
+  camBlockers = cameraBlockers(dist);
+  // Ahead axis: where he faces blended with where the camera
+  // looks, so dragging the view ghosts that way too.
+  const viewForward = back.clone().negate();
+  const axis = char.heading.clone().add(viewForward);
+  if (axis.lengthSq() < 1e-6) axis.copy(viewForward);
+  axis.normalize();
+
+  // No occlusion pull-in, swing or spring correction.
+  // Desired is the camera, every frame, at the fixed wide
+  // distance and pitch. Tree canopy in the way ghosts
+  // instead of moving the view. Terrain is the one
+  // exception: lift radially if a dragged-low camera would
+  // sit under a hill, never pull in.
+  liftCameraPoint(desired);
+  camDesiredDir = desired.clone().sub(target).normalize();
+  camFadeTargets = fadeTargetsFor(target, desired, camBlockers, axis);
+  if (!(dt > 0)) updateOccluderFades(camFadeTargets, 0);
   return desired;
 }
 // Frame the character at spawn with zero spring velocity, so
-// the first seconds do not swing in from somewhere else.
+// the first seconds do not swing in from somewhere else. Spawn
+// and new planet also reset yaw, pitch and zoom, or a dragged
+// camera from the last planet opens the next one backwards.
 export function snapCamera() {
-  camPos.copy(cameraDesired());
+  S.camYaw = 0;
+  S.camPitch = CAM_PITCH_DEFAULT;
+  S.camDist = CAM_DIST_DEFAULT;
+  S.camZoom = 1;
+  camFrame = null;
+  camDesiredDir = null;
+  camHeading = null;
+  for (const group of [...fadedGroups]) setGroupFade(group, 1);
+  fadedGroups.clear();
+  sharedMats = null;
+  sharedMatsPlacedCount = -1;
+  camPos.copy(cameraDesired(0));
   camVel.set(0, 0, 0);
   camUp.copy(char.dir);
   camReady = true;
   if (S.camera) {
     S.camera.position.copy(camPos);
     S.camera.up.copy(camUp);
-    S.camera.lookAt(cameraTarget());
+    S.camera.lookAt(cameraTarget(framingNow()));
   }
 }
 export function updateCamera(dt, time) {
-  const target = cameraTarget();
-  const desired = cameraDesired();
+  const frame = framingNow();
+  const target = cameraTarget(frame);
+  const desired = cameraDesired(dt);
   if (!camReady || !isFiniteVec(camPos) || !isFiniteVec(camVel) ||
       !isFiniteVec(desired) || !Number.isFinite(dt)) {
     snapCamera();
     return;
   }
-  stepCameraSpring(camPos, camVel, desired, dt);
-  // Hard bounds whatever the spring does: distance from the
-  // target and height above the planet centre.
-  const fromTarget = camPos.clone().sub(target);
-  const dist = fromTarget.length();
-  if (!Number.isFinite(dist) || dist < 0.0001) { snapCamera(); return; }
-  if (dist > CAM_FROM_MAX) {
-    camPos.copy(target).addScaledVector(fromTarget, CAM_FROM_MAX / dist);
-  } else if (dist < CAM_FROM_MIN) {
-    camPos.copy(target).addScaledVector(fromTarget, CAM_FROM_MIN / dist);
-  }
-  if (camPos.length() < R + 1.6) camPos.setLength(R + 1.6);
-  if (!isFiniteVec(camPos)) { snapCamera(); return; }
+  // Rigid follow: distance and pitch cannot jitter because
+  // nothing recalculates them from blockers. Fades ease.
+  camPos.copy(desired);
+  camVel.set(0, 0, 0);
+  updateOccluderFades(camFadeTargets, dt);
   S.camera.position.copy(camPos);
   camUp.lerp(char.dir, 1 - Math.exp(-dt * 5)).normalize();
   if (!isFiniteVec(camUp) || camUp.lengthSq() < 0.5) camUp.copy(char.dir);
@@ -540,6 +1207,11 @@ export function updateSky() {
   if (S.cloudMats) {
     S.cloudMats.top.color.copy(srgb(sky.cloud));
     S.cloudMats.low.color.copy(srgb(sky.cloudLow));
+    for (const cloud of S.clouds || []) {
+      if (!cloud.userData.mats) continue;
+      cloud.userData.mats.top.color.copy(srgb(sky.cloud));
+      cloud.userData.mats.low.color.copy(srgb(sky.cloudLow));
+    }
   }
   stars.material.opacity = sky.starOpacity;
   fireflies.material.opacity = night * (0.55 + 0.35 * Math.sin(performance.now() * 0.003));

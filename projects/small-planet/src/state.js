@@ -7,20 +7,42 @@ export const S = {
   renderer: null, scene: null, camera: null, sun: null, moon: null, hemi: null, fill: null, foamDay: 1,
   skyDome: null, cloudMats: null, contactShadows: null,
   // per-planet state, reset by world.js buildPlanet
-  seed: Math.floor(Math.random() * 900000) + 100000,
+  // ?seed=408907 reproduces a reported frame exactly.
+  seed: (() => {
+    try {
+      const q = new URLSearchParams(location.search).get('seed');
+      const n = q ? parseInt(q, 10) : NaN;
+      if (Number.isFinite(n) && n > 0) return n;
+    } catch (e) { /* Node harness has no location */ }
+    return Math.floor(Math.random() * 900000) + 100000;
+  })(),
   noise: null, rand: null, bumps: [],
   world: null, terrain: null, terrainBase: null,
   instanced: [], placed: [], stones: [], houses: [], clouds: [],
-  colliders: [], fenceSegs: [], lamps: [],
+  treeItems: [],
+  colliders: [], fenceSegs: [], fenceGroups: [], lamps: [],
+  // Camera occluders, registered by settlement.js, scatter.js
+  // and collision.js (planted trees) as they build. One entry
+  // per thing that can sit between camera and traveller:
+  // { dir, lift, radius, group, kind, item? }
+  // dir is the surface direction, lift the sphere centre height
+  // above ground there, radius the sphere radius, group the
+  // scene group to fade or null for instanced scatter, kind one
+  // of house, lamp, fence, tree, bare, planted, rock, bush,
+  // stone, islet. item, when present, is the scatter item and
+  // item.cleared means it is not drawn and must be skipped.
+  // Reset by scatterNature at the start of each planet build,
+  // before settlement appends; world.js may also reset it with
+  // the other per-planet lists.
+  cameraOccluders: [],
   foam: null, bottle: null, dockDir: null, dockCleat: null,
   mooringLine: null, oceanMat: null,
   popAnims: [], stonesFound: 0, flag: null,
   // play state
   sailing: false, interacted: false,
-  raiseHeld: false, plantHeld: false, plantTimer: 0,
-  rainUntil: 0, rainStartedAt: 0, rainCloud: null, rainDrops: null,
+  raiseHeld: false,
   sunTime: 0, suppressBoard: false,
   activeBump: null, wakeTimer: 0,
   // camera state, written by input.js, read by planet.js
-  camYaw: 0, camPitch: 0.62, camDist: 6.6 // closer, he is 0.88 now
+  camYaw: 0, camPitch: 0.58, camDist: 7.4, camZoom: 1
 };

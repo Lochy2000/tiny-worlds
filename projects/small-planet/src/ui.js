@@ -1,10 +1,10 @@
 // ui.js: DOM text only. Captions, counters, hints, menu labels,
-// Sail visibility and the Rain button lit state. No game logic
+// Sail visibility. No game logic
 // here; callers decide what the text says.
 
 import { S } from './state.js';
 
-export const BUILD_MARKER = 'small-planet-scale-2026-12-28';
+export const BUILD_MARKER = 'small-planet-desktop-2026-12-29';
 
 const captionEl = document.getElementById('caption');
 let captionTimer = 0;
@@ -19,9 +19,9 @@ export function setHint(text) {
 // Hints name the controls for the device in hand. The marker
 // rides in the hint so a deployed build can be told from a
 // cached one in fetched page text, then the hint fades away.
-export const PC_HINT = 'WASD to walk. 1 Plant, 2 Raise, 3 Rain. ' +
+export const PC_HINT = 'WASD to walk. 1 Raise. ' +
   'Space to jump. Drag to look. ' + BUILD_MARKER;
-export const TOUCH_HINT = 'Stick to walk. Tap Plant, Raise or Rain. ' +
+export const TOUCH_HINT = 'Stick to walk. Tap or hold Raise. ' +
   'Wade in to sail. ' + BUILD_MARKER;
 export const SAIL_HINT = 'Sailing. Steer with WASD or the stick. ' +
   'Run aground to step off.';
@@ -37,14 +37,6 @@ export function setSeedLabel(seed) {
 }
 export function setStonesLabel(found, total) {
   document.getElementById('stones').textContent = 'Stones ' + found + ' / ' + total;
-}
-// Rain is a toggle, so its button stays lit while rain falls.
-// Plant and Raise act on press and show no selected state.
-export function setRainActive(active) {
-  const btn = document.querySelector('#tools button[data-tool="rain"]');
-  if (!btn) return;
-  btn.classList.toggle('active', !!active);
-  btn.setAttribute('aria-pressed', active ? 'true' : 'false');
 }
 // Sail is contextual. main.js works out visibility each frame
 // from sailing, distance to the boat and wading depth.

@@ -1,11 +1,17 @@
 // settlement.js: built things. Houses, paths, fences, lamps, stones,
-// islet and bottle. Registers house/fence colliders as it builds.
-// Does not move the character; collision.js enforces the colliders.
+// islet and bottle. Registers colliders and camera occluders as
+// it builds. Does not move the character; collision.js enforces
+// the colliders, planet.js reads the occluders.
 import * as THREE from 'three';
 import { R, SEA, COL } from './config.js';
 import { S } from './state.js';
 import { heightAt, slopeAt, groundPoint, randomDir, findLand, randomTangent, alignToNormal, slerpDir } from './planet.js';
 import { SCALE } from '../../../shared/scale.js';
+
+// Camera occluder contract lives in state.js.
+function settlementOccluder(entry) {
+  (S.cameraOccluders || (S.cameraOccluders = [])).push(entry);
+}
 
 export function makeHouse(dir) {
   const g = new THREE.Group();
@@ -28,6 +34,8 @@ export function makeHouse(dir) {
     new THREE.BoxGeometry(W, SCALE.eavesHeight - 0.18, D), wallMat);
   walls.position.y = 0.18 + (SCALE.eavesHeight - 0.18) / 2;
   walls.castShadow = true; walls.receiveShadow = true;
+  foundation.userData.fadePart = 'wall';
+  walls.userData.fadePart = 'wall';
   g.add(foundation, walls);
   // Layered tile roof: three shrinking tiers to the ridge.
   // Cone radius is width over root two, depth squashed to
@@ -43,11 +51,13 @@ export function makeHouse(dir) {
     tier.position.y = y; tier.rotation.y = Math.PI / 4;
     tier.scale.z = D / W;
     tier.castShadow = true; tier.receiveShadow = true;
+    tier.userData.fadePart = 'roof';
     g.add(tier);
   }
   const ridge = new THREE.Mesh(
     new THREE.BoxGeometry(1.70, 0.14, 0.28), trimMat);
   ridge.position.y = SCALE.ridgeHeight - 0.07;
+  ridge.userData.fadePart = 'roof';
   ridge.castShadow = true;
   g.add(ridge);
   // Windows with frames and mullions, front and side. One
@@ -110,15 +120,18 @@ export function makeHouse(dir) {
   const chimney = new THREE.Mesh(
     new THREE.BoxGeometry(0.55, 1.25, 0.55), stoneMat);
   chimney.position.set(1.25, 2.75, -0.55); chimney.castShadow = true;
+  chimney.userData.fadePart = 'roof';
   const pot = new THREE.Mesh(
     new THREE.CylinderGeometry(0.16, 0.20, 0.38, 8),
     new THREE.MeshStandardMaterial({
       color: COL.brick, flatShading: true, roughness: 1 }));
   pot.position.set(1.25, 3.52, -0.55); pot.castShadow = true;
+  pot.userData.fadePart = 'roof';
   g.add(chimney, pot);
   const smoke = [];
   const smokeMat = new THREE.MeshStandardMaterial({
     color: '#FBF7EE', transparent: true, opacity: 0.35, roughness: 1 });
+  smokeMat.userData = { noFade: true };
   for (let i = 0; i < 4; i++) {
     const puff = new THREE.Mesh(new THREE.IcosahedronGeometry(0.30, 0), smokeMat);
     puff.position.set(1.25, 3.78, -0.55);
@@ -127,15 +140,25 @@ export function makeHouse(dir) {
   }
   const spin = S.rand() * Math.PI * 2;
   g.userData = { dir, lift: -0.03, spin };
-  S.houses.push({ windowMat, smoke, dir });
+  const house = { windowMat, smoke, dir, group: g, fade: 1 };
+  S.houses.push(house);
   // Houses block movement. Footprint collision, not a big
-  // circle: half extents plus traveller radius, turned by
-  // the same spin the model gets in seatPlaced. Radius is
-  // the broad-phase angle, half diagonal over planet radius.
+  // circle: core half extents plus traveller radius, turned by
+  // the same spin the model gets in seatPlaced. The solver
+  // rounds the corners by the player radius. halfW/halfD keep
+  // the expanded extents, radius the broad-phase angle.
+  // Height is the ridge: a jump never clears it, so he cannot
+  // land on the roof or inside the walls.
   S.colliders.push({
     dir: dir.clone(), kind: 'house', spin,
+    coreHalfW: W / 2, coreHalfD: D / 2, playerRadius: 0.22,
     halfW: W / 2 + 0.22, halfD: D / 2 + 0.22,
-    radius: Math.hypot(W / 2 + 0.22, D / 2 + 0.22) / R
+    radius: Math.hypot(W / 2 + 0.22, D / 2 + 0.22) / R,
+    height: SCALE.ridgeHeight
+  });
+  settlementOccluder({
+    dir: dir.clone(), lift: 1.45, radius: 2.55,
+    group: g, kind: 'house', house
   });
   S.placed.push(g);
   return g;
@@ -150,11 +173,53 @@ export function buildPath(a, b) {
   const pathMat = new THREE.MeshStandardMaterial({ color: '#C9B08A', roughness: 1 });
   const fenceMat = new THREE.MeshStandardMaterial({ color: COL.trunk, roughness: 1 });
   let fenceStart = null;
+  let fenceGroup = null;
   let lastPost = null;
+  // Close a fence stretch at its last real post. The old code
+  // ran the final segment to the house centre at b, an
+  // invisible fence across the garden into the wall, which
+  // with the house box made a corner he could wedge in.
+  // Height 0.54: rails top out near 0.48, a jump peaks near
+  // 0.77, so a jump clears it and walking does not.
+  // Posts land every second step, about 0.15 rad apart. A gap
+  // is a missing post, so the threshold scales with spacing:
+  // the old fixed 0.15 sat under the real spacing, rails
+  // almost never drew, and every post looked like a gap.
+  const postSpacing = 2 * dist / steps;
+  const gapAngle = postSpacing * 1.8;
+  const closeFence = endDir => {
+    if (fenceStart && endDir && fenceStart.angleTo(endDir) > 0.01) {
+      // Subdivide: a 4.4 unit great-circle segment bows away
+      // from the rail line, which follows the offset path.
+      const chunks = Math.max(1,
+        Math.ceil(fenceStart.angleTo(endDir) / 0.15));
+      for (let k = 0; k < chunks; k++) {
+        S.fenceSegs.push({
+          a: slerpDir(fenceStart, endDir, k / chunks),
+          b: slerpDir(fenceStart, endDir, (k + 1) / chunks),
+          radiusUnits: 0.24, height: 0.54
+        });
+      }
+      const occChunks = Math.max(1,
+        Math.ceil(fenceStart.angleTo(endDir) / 0.09));
+      for (let k = 0; k < occChunks; k++) {
+        settlementOccluder({
+          dir: slerpDir(fenceStart, endDir, (k + 0.5) / occChunks),
+          lift: 0.32, radius: 0.50, group: fenceGroup, kind: 'fence'
+        });
+      }
+    }
+    fenceStart = null;
+    fenceGroup = null;
+  };
   for (let i = 0; i <= steps; i++) {
     const t = i / steps;
     const dir = slerpDir(a, b, t);
-    if (heightAt(dir) < SEA + 0.04) { fenceStart = null; lastPost = null; continue; }
+    if (heightAt(dir) < SEA + 0.04) {
+      closeFence(lastPost && lastPost.dir);
+      lastPost = null;
+      continue;
+    }
     if (i > 1 && i < steps - 1) {
       const disc = new THREE.Mesh(new THREE.CircleGeometry(0.50, 10), pathMat);
       disc.position.copy(groundPoint(dir, 0.025));
@@ -166,18 +231,23 @@ export function buildPath(a, b) {
     const side = dir.clone().cross(travel).normalize();
     const fenceDir = dir.clone().addScaledVector(side, 0.075).normalize();
     if (i % 2 === 0 && heightAt(fenceDir) > SEA + 0.04) {
+      if (!fenceGroup) {
+        fenceGroup = new THREE.Group();
+        S.world.add(fenceGroup);
+        (S.fenceGroups || (S.fenceGroups = [])).push(fenceGroup);
+      }
       const post = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.58, 0.09), fenceMat);
       post.position.copy(groundPoint(fenceDir, 0.29));
       alignToNormal(post, fenceDir); post.castShadow = true;
-      S.world.add(post);
+      fenceGroup.add(post);
       const capTop = new THREE.Mesh(
         new THREE.ConeGeometry(0.10, 0.12, 4), fenceMat);
       capTop.position.copy(groundPoint(fenceDir, 0.64));
       alignToNormal(capTop, fenceDir); capTop.rotateY(Math.PI / 4);
       capTop.castShadow = true;
-      S.world.add(capTop);
+      fenceGroup.add(capTop);
       // Two rails to the previous post, following the ground.
-      if (lastPost && lastPost.dir.angleTo(fenceDir) < 0.15) {
+      if (lastPost && lastPost.dir.angleTo(fenceDir) < gapAngle) {
         for (const lift of [0.44, 0.24]) {
           const a = groundPoint(lastPost.dir, lift);
           const b = groundPoint(fenceDir, lift);
@@ -188,15 +258,24 @@ export function buildPath(a, b) {
           alignToNormal(rail, fenceDir);
           rail.lookAt(b); rail.rotateX(Math.PI / 2);
           rail.castShadow = true;
-          S.world.add(rail);
+          fenceGroup.add(rail);
         }
+      }
+      // A gap since the last post ends the stretch there;
+      // no invisible segment spans water or missing posts.
+      if (lastPost && lastPost.dir.angleTo(fenceDir) >= gapAngle) {
+        closeFence(lastPost.dir);
       }
       lastPost = { dir: fenceDir.clone() };
       if (!fenceStart) fenceStart = fenceDir.clone();
       if (i % 6 === 0 && i > 0) {
-        S.fenceSegs.push({ a: fenceStart, b: fenceDir.clone() });
+        closeFence(fenceDir);
         fenceStart = fenceDir.clone();
       }
+    } else if (i % 2 === 0) {
+      // Fence line is in the water here: stretch ends.
+      closeFence(lastPost && lastPost.dir);
+      lastPost = null;
     }
     if (i % 9 === 4) {
       const lampDir = dir.clone().addScaledVector(side, -0.07).normalize();
@@ -214,6 +293,7 @@ export function buildPath(a, b) {
         const haloMat = new THREE.MeshBasicMaterial({
           color: '#FFC46B', transparent: true, opacity: 0,
           depthWrite: false });
+        haloMat.userData = { noFade: true };
         const halo = new THREE.Mesh(
           new THREE.SphereGeometry(0.24, 12, 10), haloMat);
         halo.position.y = 0.70;
@@ -236,10 +316,20 @@ export function buildPath(a, b) {
         g.userData = { dir: lampDir, lift: 0, spin: 0 };
         S.placed.push(g); S.world.add(g);
         S.lamps.push({ bulbMat, haloMat, dir: lampDir });
+        // Pole and base block; radius includes the player.
+        // Taller than a jump, so no hopping through the bulb.
+        S.colliders.push({
+          dir: lampDir.clone(), kind: 'lamp',
+          radiusUnits: 0.32, height: SCALE.lampHeight
+        });
+        settlementOccluder({
+          dir: lampDir.clone(), lift: 0.90, radius: 0.42,
+          group: g, kind: 'lamp'
+        });
       }
     }
   }
-  if (fenceStart) S.fenceSegs.push({ a: fenceStart, b: b.clone() });
+  closeFence(lastPost && lastPost.dir);
 }
 
 export function buildSettlement() {
@@ -288,7 +378,14 @@ islet.scale.setScalar(1.2);
   islet.userData = { dir: isletDir, lift: -heightAt(isletDir) - 0.55, spin: 0 };
 S.placed.push(islet); S.world.add(islet);
 // Kind matters: the boat collides with the islet, not houses.
+// No player collider: he steps ashore and stands on the rocks
+// to take the stone, and boarding suppression keys off being
+// near this dir. Blocking him would push him back in the sea.
 S.colliders.push({ dir: isletDir.clone(), radius: 0.065, kind: 'islet' });
+settlementOccluder({
+  dir: isletDir.clone(), lift: 0.45, radius: 1.05,
+  group: islet, kind: 'islet'
+});
 // Message S.bottle drifting near the islet.
 S.bottle = new THREE.Group();
 const glass = new THREE.Mesh(
@@ -324,6 +421,20 @@ stoneDirs.forEach((dir, stoneIndex) => {
     S.placed.push(g);
     S.stones.push({ group: g, gem, dir, taken: false, islet: stoneIndex === 4 });
   S.world.add(g);
+  // Plinth blocks, but stays inside the 0.075 rad pickup
+  // radius with room to spare, or the stone could never be
+  // collected. The islet stone gets no collider, see above.
+  // Height 0.50: a jump can hop the plinth.
+  if (stoneIndex !== 4) {
+    S.colliders.push({
+      dir: dir.clone(), kind: 'stone',
+      radiusUnits: 0.60, height: 0.50
+    });
+  }
+  settlementOccluder({
+    dir: dir.clone(), lift: 0.75, radius: 0.62,
+    group: g, kind: 'stone'
+  });
 });
 
 }

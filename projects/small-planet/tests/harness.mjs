@@ -160,7 +160,7 @@ function setChar(dir, heading) {
   char.jumpH = 0; char.jumpV = 0; char.grounded = true;
   char.idleTime = 0;
   char.vel.set(0, 0, 0); char.moveAmt = 0; char.turnSm = 0;
-  S.suppressBoard = false; S.plantHeld = false; S.raiseHeld = false;
+  S.suppressBoard = false; S.raiseHeld = false;
   input.clearDesiredLock();
   for (const k of Object.keys(input.keys)) delete input.keys[k];
   input.stickVec.x = 0; input.stickVec.y = 0;
@@ -188,8 +188,8 @@ function setChar(dir, heading) {
   const net = startDir.angleTo(char.dir);
   check('held W walks straight with camera yaw', net / path > 0.98,
     `net/path ${(net / path).toFixed(4)}, ${(net * R).toFixed(1)} units`);
-  check('walk speed is one speed, about 3 units a second',
-    Math.abs(net * R - 12) < 1.2, `${(net * R / 4).toFixed(2)} u/s`);
+  check('calm walk speed about 2.2 units a second',
+    Math.abs(net * R - 8.8) < 1.2, `${(net * R / 4).toFixed(2)} u/s`);
 }
 {
   // A left, D right, measured against the camera right axis.
@@ -261,12 +261,12 @@ function setChar(dir, heading) {
   const velDir = char.vel.clone().normalize();
   check('held stick sweep turns velocity right, no release',
     velDir.dot(right0) > 0.75 && Math.abs(velDir.dot(fwd0)) < 0.45 &&
-    char.vel.length() > 2.5,
+    char.vel.length() > 1.9,
     `dot right ${velDir.dot(right0).toFixed(2)} dot fwd ${velDir.dot(fwd0).toFixed(2)} speed ${char.vel.length().toFixed(2)}`);
   input.stickVec.x = 0.5; input.stickVec.y = 0;     // half deflection
   for (let i = 0; i < 120; i++) moveCharacter(1 / 60);
-  check('half stick about half speed',
-    Math.abs(char.vel.length() - 1.5) < 0.25,
+  check('half stick is a calm stroll',
+    Math.abs(char.vel.length() - 0.68) < 0.2,
     `speed ${char.vel.length().toFixed(2)}`);
   input.stickVec.x = 0; input.stickVec.y = 0;       // centre / release
   for (let i = 0; i < 180; i++) moveCharacter(1 / 60);
@@ -298,8 +298,14 @@ function setChar(dir, heading) {
   input.keys.KeyW = true;
   for (let i = 0; i < 300; i++) moveCharacter(1 / 60);
   const dist = char.dir.angleTo(houseDir);
-  check('house footprint blocks, stops at its wall',
-    dist > 0.16 && dist < 0.32, `stopped at ${dist.toFixed(3)} rad`);
+  // Diagonal approach now slides round the house instead of
+  // sticking on it, so he may end well past the wall. What
+  // must hold: never inside the footprint core.
+  const pen = (await import('../src/collision.js'))
+    .penetrationDepth(char.dir, S.colliders, [], 0);
+  check('house footprint blocks, diagonal slides, never inside',
+    pen <= 0.001 && dist > 0.16,
+    `ended ${dist.toFixed(3)} rad, penetration ${pen.toFixed(4)}`);
   S.colliders = [];
 }
 {
@@ -322,21 +328,12 @@ function setChar(dir, heading) {
   check('stepOff moors and walks again', S.sailing === false);
 }
 {
-  // Tools: plant on land adds an object; raise grows a bump.
+  // Tools: Raise only. Plant and Rain removed 29 Dec 2026.
   const land = findDir(h => h > 0.3 && h < 0.55);
   setChar(land, new THREE.Vector3(0, 0, -1));
-  const beforeCount = S.placed.length;
-  tools.toolPressStart('plant');
-  tools.toolPressEnd('plant');
-  check('plant press applies immediately',
-    S.placed.length === beforeCount + 1);
-  // Holding Plant repeats every 450ms on the physics step.
-  tools.toolPressStart('plant');
-  for (let i = 0; i < 120; i++) tools.updateToolHold(1 / 120);
-  tools.toolPressEnd('plant');
-  check('hold plant keeps planting',
-    S.placed.length >= beforeCount + 3,
-    `${S.placed.length - beforeCount} planted in about 1s of hold`);
+  check('plant and rain tools are gone',
+    tools.applyTool('plant') === false &&
+    tools.applyTool('rain') === false);
   S.terrain = {
     geometry: {
       attributes: {
@@ -359,20 +356,9 @@ function setChar(dir, heading) {
     S.bumps.length === 1 && S.bumps[0].amp > 0.3 && S.bumps[0].amp <= 1.1,
     `amp ${S.bumps[0] && S.bumps[0].amp.toFixed(2)}`);
   S.bumps = [];
-  // Rain toggles, and Plant and Raise refuse from the boat.
-  tools.toolPressStart('rain');
-  check('rain press starts rain', !!S.rainCloud);
-  tools.toolPressStart('rain');
-  check('rain press again stops it early', !S.rainCloud);
   S.sailing = true;
-  const placedBefore = S.placed.length;
-  check('plant and raise refuse from the boat',
-    tools.applyTool('plant') === false &&
-    tools.applyTool('raise') === false &&
-    S.placed.length === placedBefore && S.bumps.length === 0);
-  check('rain still works from the boat',
-    tools.applyTool('rain') === true && !!S.rainCloud);
-  tools.finishRain(true);
+  check('raise refuses from the boat',
+    tools.applyTool('raise') === false && S.bumps.length === 0);
   S.sailing = false;
   check('five stones configured', STONE_COUNT === 5);
   check('sun direction is a unit vector',
@@ -522,13 +508,13 @@ function setChar(dir, heading) {
     [rootHtml, projHtml].every(h =>
       h.includes('id="menuBtn"') && h.includes('id="newPlanet"') &&
       h.includes('id="soundBtn"') && h.includes('id="postcardBtn"') &&
-      h.includes('id="howBtn"') && h.includes('data-tool="plant"') &&
-      h.includes('data-tool="raise"') && h.includes('data-tool="rain"') &&
+      h.includes('id="howBtn"') && !h.includes('data-tool="plant"') &&
+      h.includes('data-tool="raise"') && !h.includes('data-tool="rain"') &&
       h.includes('id="sailBtn"') && h.includes('hidden>Sail') &&
       h.includes('id="jumpBtn"')));
   check('build marker visible in hint and menu, both shells',
     [rootHtml, projHtml].every(h =>
-      (h.match(/small-planet-scale-2026-12-28/g) || []).length >= 3));
+      (h.match(/small-planet-desktop-2026-12-29/g) || []).length >= 3));
   check('root shell keeps project links in the menu',
     rootHtml.includes('projects/parcel-island/') &&
     rootHtml.includes('projects/collapse-village/') &&
@@ -608,9 +594,9 @@ function setChar(dir, heading) {
   const beforeSail = boatMod.boat.dir.clone();
   input.keys.KeyW = true;
   camFwd = char.heading.clone();
-  for (let i = 0; i < 180; i++) moveCharacter(1 / 60);
+  for (let i = 0; i < 360; i++) moveCharacter(1 / 60);
   check('sailing from the button moves',
-    beforeSail.angleTo(boatMod.boat.dir) * R > 1,
+    beforeSail.angleTo(boatMod.boat.dir) * R > 0.5,
     `moved ${(beforeSail.angleTo(boatMod.boat.dir) * R).toFixed(2)} units`);
   check('wake dropped behind the boat', boatMod.wake.length > 0,
     `${boatMod.wake.length} wake quads`);
@@ -721,8 +707,8 @@ function setChar(dir, heading) {
   check('camera spring constants are the preview values',
     movement.CAMERA_K === 38 &&
     Math.abs(movement.CAMERA_C - 12.33) < 0.01 &&
-    movement.CAM_DIST_MIN === 2.3 && movement.CAM_DIST_MAX === 13 &&
-    movement.CAM_FROM_MIN === 2.0 && movement.CAM_FROM_MAX === 14.5 &&
+    movement.CAM_DIST_MIN === 2.6 && movement.CAM_DIST_MAX === 15 &&
+    movement.CAM_FROM_MIN === 2.4 && movement.CAM_FROM_MAX === 16.5 &&
     movement.CAM_PITCH_MIN === 0.06 && movement.CAM_PITCH_MAX === 1.25);
 
   // Islet collision: head-on stops at 0.160 rad, grazing slides,
@@ -821,8 +807,8 @@ function setChar(dir, heading) {
     new URL('../src/input.js', import.meta.url), 'utf8');
   const mainSrc = readFileSync(
     new URL('../src/main.js', import.meta.url), 'utf8');
-  check('input acts on 1/2/3 press, no E, no Use, coarse pointer',
-    inputSrc.includes("Digit1: 'plant'") &&
+  check('input acts on 1 press, no E, no Use, coarse pointer',
+    inputSrc.includes("Digit1: 'raise'") &&
     inputSrc.includes('toolPressStart') &&
     !inputSrc.includes('KeyE') && !inputSrc.includes('useBtn') &&
     inputSrc.includes("(pointer: coarse)") &&
@@ -888,6 +874,26 @@ function setChar(dir, heading) {
   check('big scatter cleared round houses, small kept',
     clearEntry.items[0].cleared === true &&
     !clearEntry.items[1].cleared && !clearEntry.items[2].cleared);
+  // Trunk, canopy and crown share one items array. Clearing
+  // must zero the instance in every entry, or ghost canopies
+  // hang round houses with no occluder left to fade them.
+  const sharedItems = [
+    { dir: hd.clone(), lift: 0, scale: 2.2, rot: 0 },
+    { dir: hd.clone().negate(), lift: 0, scale: 2.2, rot: 0 }
+  ];
+  const sharedScales = [[], [], []];
+  S.instanced = sharedScales.map(scales => ({
+    mesh: {
+      setMatrixAt(i, m) { scales[i] = Math.abs(m.elements[0]) +
+        Math.abs(m.elements[5]) + Math.abs(m.elements[10]); },
+      instanceMatrix: {}
+    },
+    items: sharedItems
+  }));
+  scatter2.clearScatterAround([hd], 0.36);
+  check('cleared tree zeroed in trunk canopy and crown entries',
+    sharedScales.every(s => s[0] === 0 && s[1] > 0),
+    sharedScales.map(s => s.map(v => v.toFixed(2)).join('/')).join(' '));
   const settleSrc2 = readFileSync(
     new URL('../src/settlement.js', import.meta.url), 'utf8');
   check('village spacing clears grown houses',
@@ -899,6 +905,173 @@ function setChar(dir, heading) {
     saveDoc.includes('no save in the code yet'));
 }
 
+
+/* ---------- controls and camera, 28 Dec 2026 ---------- */
+{
+  const walk = movement.cameraFraming({ aspect: 1.6 });
+  const village = movement.cameraFraming({ nearHouse: true, aspect: 0.46 });
+  const boatF = movement.cameraFraming({ sailing: true, aspect: 0.46 });
+  check('wide framing fixed on land, boat farther, phone more',
+    walk.dist === 10.8 && village.dist === 13.0 &&
+    boatF.dist > village.dist && boatF.yawOffset > 0.3 &&
+    boatF.targetH > walk.targetH,
+    `walk ${walk.dist}, village ${village.dist}, boat ${boatF.dist}`);
+  const target = new THREE.Vector3(0, 10.7, 0);
+  const desired = new THREE.Vector3(0, 13, 8);
+  const wall = { centre: new THREE.Vector3(0, 12, 4), radius: 2.55,
+    house: { id: 'wall' } };
+  const occ = movement.occlusionDistance(target, desired, [wall]);
+  check('house wall pulls camera in before it',
+    occ.dist < 4.5 && occ.dist >= 2.7 && occ.house === wall.house,
+    `clear ${occ.dist.toFixed(2)} of ${target.distanceTo(desired).toFixed(2)}`);
+  const clear = movement.occlusionDistance(target, desired,
+    [{ centre: new THREE.Vector3(6, 12, 4), radius: 1.2, house: null }]);
+  check('off-axis tree does not pull camera',
+    Math.abs(clear.dist - target.distanceTo(desired)) < 1e-9);
+  const inside = movement.occlusionDistance(target, desired,
+    [{ centre: target.clone(), radius: 2.55, house: wall.house }]);
+  check('blocker at target does not collapse camera',
+    inside.dist > 6, `clear ${inside.dist.toFixed(2)}`);
+  // Camera bounded with occlusion-style desired jumps, 30/60/120.
+  for (const rate of [30, 60, 120]) {
+    const pos = desired.clone(), vel = new THREE.Vector3();
+    let finite = true, maxD = 0;
+    for (let i = 0; i < rate * 8; i++) {
+      const want = i % (rate * 2) < rate
+        ? target.clone().add(new THREE.Vector3(0, 1, 2.7))
+        : desired.clone();
+      movement.stepCameraSpring(pos, vel, want, 1 / rate);
+      finite = finite && movement.isFiniteVec(pos);
+      maxD = Math.max(maxD, pos.distanceTo(target));
+    }
+    check(`occlusion pull-in bounded at ${rate}fps`,
+      finite && maxD < 16.5, `max ${maxD.toFixed(2)}`);
+  }
+  const inputSrc2 = readFileSync(
+    new URL('../src/input.js', import.meta.url), 'utf8');
+  const cssSrc = readFileSync(
+    new URL('../styles.css', import.meta.url), 'utf8');
+  const planetSrc3 = readFileSync(
+    new URL('../src/planet.js', import.meta.url), 'utf8');
+  check('controls press on pointerdown, click deduped',
+    inputSrc2.includes('bindPress') &&
+    inputSrc2.includes('performance.now() - lastPointer < 700') &&
+    !inputSrc2.includes("addEventListener('click', () => {\n  markInteracted"));
+  check('capture and audio cannot eat a press',
+    inputSrc2.includes('try { el.setPointerCapture') &&
+    inputSrc2.includes('controls still work without sound'));
+  check('pinch zoom and blur reset wired',
+    inputSrc2.includes('lookPointers') &&
+    inputSrc2.includes("addEventListener('blur'"));
+  check('touch-action on controls themselves, big hit areas',
+    cssSrc.includes('#tools, #actions, #stick') &&
+    cssSrc.includes('touch-action: none; pointer-events: auto') &&
+    cssSrc.includes('min-height: 58px') &&
+    cssSrc.includes('width: 96px'));
+  check('rigid wide camera and canopy fade in planet source',
+    planetSrc3.includes('camPos.copy(desired)') &&
+    planetSrc3.includes("fadePartKey(source, 'canopy')") &&
+    planetSrc3.includes('cameraFraming'));
+  // Camera2, 29 Dec: near blockers count, clear position is
+  // outside every blocker and not huge-close.
+  const nearWall = { centre: new THREE.Vector3(0, 11.045, 1.2),
+    radius: 0.8, house: null };
+  const nearOcc = movement.occlusionDistance(target, desired, [nearWall]);
+  check('blocker hugging traveller is reported, not ignored',
+    nearOcc.blocked && nearOcc.hitDist < 0.7,
+    `hit ${nearOcc.hitDist.toFixed(2)}`);
+  const clearPos = movement.cameraClearPosition(
+    target, desired, [wall, nearWall], {});
+  check('clear camera outside blockers, readable framing',
+    movement.pointBlockerClearance(clearPos.position,
+      [wall, nearWall]).clearance >= movement.CAMERA_MARGIN - 0.01 &&
+    clearPos.dist >= 3.6,
+    `dist ${clearPos.dist.toFixed(2)}`);
+  check('camera occluder registry wired',
+    planetSrc3.includes('cameraOccluders'));
+  const aheadTree = { centre: new THREE.Vector3(0, 12, -3),
+    radius: 1.1, kind: 'tree', part: 'canopy' };
+  const behindTree = { centre: new THREE.Vector3(0, 12, 3),
+    radius: 1.1, kind: 'tree', part: 'canopy' };
+  const ahead = movement.aheadConeBlockers(target,
+    new THREE.Vector3(0, 0, -1), new THREE.Vector3(0, 1, 0),
+    [aheadTree, behindTree]);
+  check('ahead cone ghosts canopy ahead, not behind',
+    ahead.length === 1 && ahead[0] === aheadTree &&
+    movement.fadeOpacityForBlocker(aheadTree, 'ahead') >
+      movement.fadeOpacityForBlocker(aheadTree, 'between'));
+  check('rigid camera, instanced canopy can ghost',
+    planetSrc3.includes('camPos.copy(desired)') &&
+    readFileSync(new URL('../src/scatter.js', import.meta.url), 'utf8')
+      .includes('aFade'));
+  check('seed in URL reproduces a reported frame',
+    readFileSync(new URL('../src/state.js', import.meta.url), 'utf8')
+      .includes("get('seed')"));
+}
+
+/* ---------- wide camera and calm movement, 29 Dec 2026 ---------- */
+{
+  const wide = movement.cameraFraming({ aspect: 0.46 });
+  const wideBoat = movement.cameraFraming({
+    aspect: 0.46, sailing: true });
+  const desktop = movement.cameraFraming({ aspect: 1.6 });
+  check('wide raised framing, desktop first, phone farther',
+    wide.dist === 13.0 && wide.pitch === 0.80 &&
+    desktop.dist === 10.8 && desktop.pitch === 0.74 &&
+    wideBoat.dist > wide.dist,
+    `wide ${wide.dist}/${wide.pitch}, desktop ${desktop.dist}`);
+  const canopy = { kind: 'tree', part: 'canopy' };
+  const trunk = { kind: 'tree', part: 'trunk' };
+  const roof = { kind: 'house', part: 'roof' };
+  const wall = { kind: 'house', part: 'wall' };
+  check('only tree canopy ghosts, nothing else',
+    movement.fadeOpacityForBlocker(canopy, 'between') < 0.2 &&
+    movement.fadeOpacityForBlocker(canopy, 'ahead') === 0.30 &&
+    movement.fadeOpacityForBlocker(roof, 'ahead') === 1 &&
+    movement.fadeOpacityForBlocker(roof, 'between') === 1 &&
+    movement.fadeOpacityForBlocker(trunk, 'between') === 1 &&
+    movement.fadeOpacityForBlocker(wall, 'ahead') === 1 &&
+    movement.fadeOpacityForBlocker({ kind: 'cloud' }, 'between') === 1 &&
+    movement.fadeOpacityForBlocker({ kind: 'boat', part: 'hull' },
+      'between') === 1);
+  const calm = movement.moveTuning();
+  const current = { topSpeed: 3.0, deadzone: 0.08, curve: 1,
+    heading: 8, camFollow: 0 };
+  const halfCalm = calm.topSpeed *
+    movement.stickSpeedFraction(0.5, calm);
+  const halfCurrent = current.topSpeed *
+    movement.stickSpeedFraction(0.5, current);
+  check('calm stick half push is a stroll, full still full',
+    calm.topSpeed === 2.2 && halfCalm < 0.85 &&
+    halfCalm < halfCurrent * 0.6 &&
+    movement.stickSpeedFraction(1, calm) === 1 &&
+    movement.stickSpeedFraction(0.1, calm) === 0,
+    `half calm ${halfCalm.toFixed(2)}, current ${halfCurrent.toFixed(2)}`);
+  // Sweep and stop at 30/60/120: velocity follows rotating
+  // target, settles, and stops inside half a second.
+  for (const rate of [30, 60, 120]) {
+    const vel = new THREE.Vector3();
+    let finite = true;
+    for (let i = 0; i < rate * 4; i++) {
+      const a = i / rate * Math.PI / 2;
+      const target = new THREE.Vector3(Math.sin(a), 0, -Math.cos(a))
+        .multiplyScalar(calm.topSpeed);
+      movement.stepWalkVelocity(vel, target, 1 / rate, calm);
+      finite = finite && movement.isFiniteVec(vel) &&
+        vel.length() <= calm.topSpeed + 0.01;
+    }
+    let stopT = 0;
+    while (vel.length() > 0.1 && stopT < 2) {
+      movement.stepWalkVelocity(vel, new THREE.Vector3(), 1 / rate, calm);
+      stopT += 1 / rate;
+    }
+    check(`calm sweep bounded and stops at ${rate}fps`,
+      finite && stopT < 0.6, `stop ${stopT.toFixed(2)}s`);
+  }
+  check('calm heading and camera follow are the shipped feel',
+    calm.heading < current.heading && calm.camFollow > 0 &&
+    current.camFollow === 0);
+}
 
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

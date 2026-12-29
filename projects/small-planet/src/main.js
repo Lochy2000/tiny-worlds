@@ -14,8 +14,8 @@ import { PHYS_STEP, advanceAccumulator, updateSunCycle, sunAxisFor,
 import { buildPlanet } from './world.js';
 import { char, buildCharacter, moveCharacter, updateJump, placeCharacter } from './character.js';
 import { boat, wake, buildBoat, placeBoat, boardBoat, toggleSail } from './boat.js';
-import { jump, toolPressStart, toolPressEnd, updateToolHold,
-  updateRaise, finishRain, cancelRain } from './tools.js';
+import { jump, toolPressStart, toolPressEnd,
+  updateRaise } from './tools.js';
 import { initInput } from './input.js';
 import { caption, setStonesLabel, updateSailUI } from './ui.js';
 import { blip, setMuted, isMuted } from './audio.js';
@@ -37,7 +37,7 @@ S.scene = new THREE.Scene();
 // horizon so the far side of the planet melts into it.
 S.scene.background = new THREE.Color('#F2E3C2');
 S.scene.fog = new THREE.FogExp2('#DCE8DC', FOG_DENSITY);
-S.camera = new THREE.PerspectiveCamera(42, 1, 0.1, 400);
+S.camera = new THREE.PerspectiveCamera(42, 1, 0.25, 400);
 
 S.sun = new THREE.DirectionalLight('#FFF1D6', 2.6);
 S.sun.position.copy(SUN_DIR).multiplyScalar(40);
@@ -80,7 +80,7 @@ buildBoat();
 initInput(canvas, {
   jump, toolPressStart, toolPressEnd, toggleSail,
   newPlanet() {
-    cancelRain();
+    S.raiseHeld = false;
     buildPlanet(Math.floor(Math.random() * 900000) + 100000);
     snapCamera();
     caption('New planet. Seed ' + S.seed + '.');
@@ -113,7 +113,6 @@ let moving = false;
 function physicsStep() {
   moving = S.interacted ? moveCharacter(PHYS_STEP) : false;
   updateJump(PHYS_STEP);
-  updateToolHold(PHYS_STEP);
   updateRaise(PHYS_STEP);
   // Boarding threshold, checked every physics step: wade below
   // BOARD_H and the boat is under you that step. Walking back
@@ -238,22 +237,6 @@ function animate() {
         R + Math.max(heightAt(dir), SEA) + 0.06);
       alignToNormal(blob, dir);
     }
-  }
-
-  // Rain cloud hovers over the character until its time is up.
-  if (S.rainCloud) {
-    const above = char.dir.clone()
-      .multiplyScalar(R + Math.max(heightAt(char.dir), SEA) + 2.6);
-    S.rainCloud.position.lerp(above, 1 - Math.exp(-dt * 3));
-    alignToNormal(S.rainCloud, char.dir);
-    const pos = S.rainDrops.geometry.attributes.position;
-    for (let i = 0; i < pos.count; i++) {
-      let y = pos.getY(i) - dt * 3.2;
-      if (y < -2.5) y = 0;
-      pos.setY(i, y);
-    }
-    pos.needsUpdate = true;
-    if (time > S.rainUntil) finishRain();
   }
 
   fireflies.rotation.y += dt * 0.01;
