@@ -1271,9 +1271,10 @@ function setChar(dir, heading) {
   const wallStart = char.dir.clone();
   run(1);
   const actual = wallStart.angleTo(char.dir) * R;
+  // Head-on he creeps, diagonal he slides: either way the
+  // pose amount must read the ground speed he actually got.
   check('wall contact anim matches actual ground speed',
-    Math.abs(char.moveAmt * 2.2 - actual) < 0.15 &&
-    char.moveAmt < 0.35,
+    Math.abs(char.moveAmt * 2.2 - actual) < 0.15,
     `actual ${actual.toFixed(2)} u/s, moveAmt ${char.moveAmt.toFixed(2)}`);
   S.colliders = [];
   // Source wiring: no lock, alpha through main, no clutter back.

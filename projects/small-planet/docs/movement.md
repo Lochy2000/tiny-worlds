@@ -116,7 +116,14 @@ the numbers the feel is built from.
 
 Read for the shape of the fix, code written here.
 
-- Bruno Simon folio 2019, camera and controls feel:
+One distinction worth keeping: Bruno Simon's character is
+a car. His folio is a reference for camera and world feel
+only, not for how the traveller moves. No car physics, no
+steering model, no drift. The movement itself is based on
+walking character controllers, spherical planet walking,
+animation and stride, and camera-relative input, below.
+
+- Bruno Simon folio 2019, camera and world feel only:
   https://github.com/brunosimon/folio-2019
 - Three.js third-person controller, camera-relative WASD
   and exponential velocity blend:
