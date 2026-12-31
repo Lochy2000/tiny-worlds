@@ -160,12 +160,19 @@ function setChar(dir, heading) {
   char.jumpH = 0; char.jumpV = 0; char.grounded = true;
   char.idleTime = 0;
   char.vel.set(0, 0, 0); char.moveAmt = 0; char.turnSm = 0;
-  S.suppressBoard = false; 
+  char.actualSpeed = 0; char.gaitAmp = 0; char.inputActive = false;
+  char.inputForward = 0; char.speedFrac = 0; char.contactAways = [];
+  char.visualGroundR = null; char.visualUp = null;
+  if (charMod.resetRenderState) charMod.resetRenderState();
+  S.suppressBoard = false;
   input.clearDesiredLock();
   for (const k of Object.keys(input.keys)) delete input.keys[k];
   input.stickVec.x = 0; input.stickVec.y = 0;
   S.sailing = false;
   S.camYaw = 0;
+  // Camera frame starts behind him and is transported as he
+  // walks, same as snapCamera in the real game.
+  S.camHeading = char.heading.clone();
   camFwd = char.heading.clone();
 }
 
@@ -174,9 +181,9 @@ function setChar(dir, heading) {
   const start = findDir(h => h > 0.2 && h < 0.6);
   setChar(start, new THREE.Vector3(0, 0, -1));
   S.camYaw = 0.8;
-  // Camera forward is heading rotated by camYaw around up, as the
-  // follow camera would present it.
-  camFwd = char.heading.clone().applyAxisAngle(char.dir, -S.camYaw);
+  // Dragged camera offset: W is away from that camera, and the
+  // gated align must not fight the offset into a curve.
+  camFwd = char.heading.clone().applyAxisAngle(char.dir, S.camYaw);
   const startDir = char.dir.clone();
   let path = 0, prev = char.dir.clone();
   input.keys.KeyW = true;
@@ -211,6 +218,7 @@ function setChar(dir, heading) {
   // quantised signature lock lagged the stick by up to 60 degrees
   // and only turned in coarse steps.
   input.clearDesiredLock();
+  S.camHeading = null;
   camFwd = new THREE.Vector3(0, 0, -1);
   S.camYaw = 0;
   const up = new THREE.Vector3(0, 1, 0);
@@ -235,7 +243,7 @@ function setChar(dir, heading) {
   d = input.desiredDir(1, 0, up);
   const rightErr = Math.abs(fwd.angleTo(d) - Math.PI / 2);
   for (let i = 0; i < 120; i++) d = input.desiredDir(1, 0, up);
-  check('key changes rotate lock, held key no drift',
+  check('key changes rotate wish, held key no drift',
     diagErr < 0.01 && rightErr < 0.01 && d.x > 0.999,
     `diag err ${diagErr.toFixed(3)} right err ${rightErr.toFixed(3)}`);
   input.clearDesiredLock();
@@ -485,7 +493,7 @@ function setChar(dir, heading) {
       h.includes('id="jumpBtn"')));
   check('build marker visible in hint and menu, both shells',
     [rootHtml, projHtml].every(h =>
-      (h.match(/small-planet-houses-2026-12-29/g) || []).length >= 3));
+      (h.match(/movement-smooth-2026-12-31/g) || []).length >= 3));
   check('root shell keeps project links in the menu',
     rootHtml.includes('projects/parcel-island/') &&
     rootHtml.includes('projects/collapse-village/') &&
@@ -683,8 +691,9 @@ function setChar(dir, heading) {
     movement.PHYS_STEP === 1 / 120 && a1.steps === 2 &&
     a2.steps === 12 && a3.steps === 0 && a4.steps === 0);
 
-  // Walk easing: 95 percent speed about 0.43s, stop under 0.25
-  // about 0.28s, same at any step rate.
+  // Walk easing: 95 percent speed about 0.27s, stop under 0.25
+  // about 0.16s, same at any step rate. The old 4.5/6.5 rates
+  // took 0.52s to 90 percent and read as floaty.
   for (const rate of [30, 60, 120]) {
     const vel = new THREE.Vector3();
     const target = new THREE.Vector3(3, 0, 0);
@@ -700,7 +709,7 @@ function setChar(dir, heading) {
       tStop += 1 / rate;
     }
     check(`walk ease timing at ${rate}fps`,
-      Math.abs(t95 - 0.43) < 0.05 && Math.abs(tStop - 0.28) < 0.05,
+      Math.abs(t95 - 0.27) < 0.05 && Math.abs(tStop - 0.16) < 0.05,
       `95% in ${t95.toFixed(2)}s, stop in ${tStop.toFixed(2)}s`);
   }
 
@@ -1021,8 +1030,9 @@ function setChar(dir, heading) {
     ahead.length === 1 && ahead[0] === aheadTree &&
     movement.fadeOpacityForBlocker(aheadTree, 'ahead') >
       movement.fadeOpacityForBlocker(aheadTree, 'between'));
-  check('rigid camera, instanced canopy can ghost',
-    planetSrc3.includes('camPos.copy(desired)') &&
+  check('smoothed camera, instanced canopy can ghost',
+    planetSrc3.includes('CAMERA_SMOOTH_RATE') &&
+    !planetSrc3.includes('Rigid follow') &&
     readFileSync(new URL('../src/scatter.js', import.meta.url), 'utf8')
       .includes('aFade'));
   check('seed in URL reproduces a reported frame',
@@ -1030,7 +1040,7 @@ function setChar(dir, heading) {
       .includes("get('seed')"));
 }
 
-/* ---------- wide camera and calm movement, 29 Dec 2026 ---------- */
+/* ---------- wide camera, calm top speed ---------- */
 {
   const wide = movement.cameraFraming({ aspect: 0.46 });
   const wideBoat = movement.cameraFraming({
@@ -1089,10 +1099,203 @@ function setChar(dir, heading) {
     check(`calm sweep bounded and stops at ${rate}fps`,
       finite && stopT < 0.6, `stop ${stopT.toFixed(2)}s`);
   }
-  check('calm heading and camera follow are the shipped feel',
-    calm.heading < current.heading && calm.camFollow > 0 &&
-    current.camFollow === 0);
+  check('responsive heading, slow gated camera align',
+    calm.heading === 10 && calm.turnCap === 8 &&
+    calm.accel === 11 && calm.stop === 16 && calm.reverse === 19 &&
+    calm.deadzone === 0.12 && calm.camFollow === 1.1);
 }
+
+/* ---------- movement smoothness, 31 Dec 2026 ---------- */
+{
+  const up = new THREE.Vector3(0, 1, 0);
+  // Facing turn by angle: 180 completes (nlerp stalled forever),
+  // 90 is quicker, and the cap is respected every tick.
+  for (const [deg, limit] of [[180, 0.65], [90, 0.45]]) {
+    const heading = new THREE.Vector3(0, 0, -1);
+    const target = heading.clone()
+      .applyAxisAngle(up, deg * Math.PI / 180);
+    let t = 0, capOk = true, prev = heading.clone();
+    while (heading.angleTo(target) > 0.087 && t < 3) {
+      movement.turnTowardTangent(heading, target, up,
+        movement.PHYS_STEP);
+      if (prev.angleTo(heading) >
+          movement.TURN_CAP * movement.PHYS_STEP + 1e-6) capOk = false;
+      prev = heading.clone();
+      t += movement.PHYS_STEP;
+    }
+    check(`facing turn ${deg}deg completes, capped`,
+      t < limit && capOk, `${t.toFixed(2)}s to within 5deg`);
+  }
+  // Camera-relative wish: forward projected to tangent, right
+  // is screen right, fallback facing when camera looks down up.
+  const camF = new THREE.Vector3(1, -0.6, 0);
+  const wishW = movement.wishDir(0, 1, up, camF, null);
+  const wishD = movement.wishDir(1, 0, up, camF, null);
+  const wishFallback = movement.wishDir(0, 1, up,
+    new THREE.Vector3(0, -1, 0), new THREE.Vector3(0, 0, -1));
+  check('wish is camera-relative with facing fallback',
+    wishW.x > 0.99 && Math.abs(wishW.y) < 1e-9 &&
+    wishD.z > 0.99 && wishFallback.z < -0.99,
+    `W ${wishW.x.toFixed(2)}, D z ${wishD.z.toFixed(2)}`);
+  // Camera gate: forward aligned aligns, strafe/back/dragged do not.
+  const gate = movement.cameraFollowGate;
+  check('camera align gate: forward only, no A/D/S swing',
+    gate({ inputForward: 1, camYaw: 0, headingDotCam: 1,
+      speedFrac: 1 }) > 0.8 &&
+    gate({ inputForward: 0, camYaw: 0, headingDotCam: 0,
+      speedFrac: 1 }) === 0 &&
+    gate({ inputForward: -1, camYaw: 0, headingDotCam: -1,
+      speedFrac: 1 }) === 0 &&
+    gate({ inputForward: 1, camYaw: 1.2, headingDotCam: 1,
+      speedFrac: 1 }) < 0.05 &&
+    gate({ inputForward: 1, camYaw: 0, headingDotCam: 1,
+      speedFrac: 0 }) === 0);
+  // Stick hysteresis around the deadzone edge.
+  let active = false;
+  const seq = [0.1, 0.15, 0.17, 0.12, 0.1, 0.08, 0.12]
+    .map(len => (active = movement.nextInputActive(active, len)));
+  check('stick hysteresis on 0.16, off 0.09',
+    JSON.stringify(seq) ===
+    JSON.stringify([false, false, true, true, true, false, false]));
+  // Contact strip: into-wall wish removed, slide kept.
+  const target = new THREE.Vector3(-1, 0, 1);
+  movement.stripIntoTarget(target,
+    [new THREE.Vector3(1, 0, 0)], up);
+  check('wish into last wall stripped, tangent kept',
+    Math.abs(target.x) < 1e-9 && target.z === 1);
+  // Gait: full swing phase rate, smaller swing faster per unit.
+  check('gait phase from displacement, amplitude scales',
+    movement.GAIT_PHASE_PER_UNIT === 5.6 &&
+    Math.abs(movement.gaitPhasePerUnit(1) - 5.6) < 1e-9 &&
+    movement.gaitPhasePerUnit(0.5) > 9 &&
+    movement.gaitAmpFor(0) === 0.45 &&
+    movement.gaitAmpFor(1) === 1);
+  // Slerp midpoint for render interpolation.
+  const mid = movement.slerpUnit(new THREE.Vector3(0, 1, 0),
+    new THREE.Vector3(1, 0, 0), 0.5, new THREE.Vector3());
+  check('render slerp midpoint on sphere',
+    Math.abs(mid.length() - 1) < 1e-9 &&
+    Math.abs(mid.x - Math.SQRT1_2) < 1e-9);
+
+  // Integration at the real physics step: start, stop, turns.
+  const DT = movement.PHYS_STEP;
+  const run = (seconds, fn) => {
+    const n = Math.round(seconds / DT);
+    for (let i = 0; i < n; i++) { moveCharacter(DT); if (fn) fn(i); }
+  };
+  let start = findDir(h => h > 0.25 && h < 0.55);
+  setChar(start, new THREE.Vector3(0, 0, -1));
+  input.keys.KeyW = true;
+  let t90 = null;
+  run(2, i => { if (t90 === null && char.vel.length() >= 1.98) {
+    t90 = (i + 1) * DT; } });
+  check('start to 90 percent top speed fast, top stays 2.2',
+    t90 !== null && t90 < 0.3 &&
+    Math.abs(char.vel.length() - 2.2) < 0.01,
+    `t90 ${t90 && t90.toFixed(2)}s`);
+  delete input.keys.KeyW;
+  let tStop = null;
+  const stopStart = char.dir.clone();
+  run(2, i => { if (tStop === null && char.vel.length() < 0.1) {
+    tStop = (i + 1) * DT; } });
+  check('stop quick and short',
+    tStop !== null && tStop < 0.3 &&
+    stopStart.angleTo(char.dir) * R < 0.25,
+    `t ${tStop && tStop.toFixed(2)}s, ` +
+    `${(stopStart.angleTo(char.dir) * R).toFixed(2)} units`);
+  for (const [key, ix, iz, label, limit] of [
+    ['KeyD', 1, 0, '90deg turn', 0.55],
+    ['KeyS', 0, -1, '180deg turn, no moonwalk stall', 0.75]]) {
+    setChar(start, new THREE.Vector3(0, 0, -1));
+    input.keys.KeyW = true;
+    run(3);
+    delete input.keys.KeyW;
+    input.keys[key] = true;
+    let tHead = null;
+    run(3, i => {
+      const wish = input.desiredDir(ix, iz, char.dir, char.heading);
+      if (tHead === null && char.heading.angleTo(wish) < 0.087) {
+        tHead = (i + 1) * DT;
+      }
+    });
+    check(label, tHead !== null && tHead < limit &&
+      char.vel.length() > 2.0,
+      `heading within 5deg in ${tHead && tHead.toFixed(2)}s`);
+  }
+  // Render interpolation: step-distance variance at 144Hz was
+  // CV 0.45 with quantised physics states; interpolated it is
+  // smooth, and end positions agree across frame rates.
+  const ends = {};
+  for (const fps of [30, 60, 120, 144]) {
+    setChar(start, new THREE.Vector3(0, 0, -1));
+    input.keys.KeyW = true;
+    let acc = 0;
+    const pos = [];
+    for (let f = 0; f < fps * 6; f++) {
+      const adv = movement.advanceAccumulator(acc, 1 / fps);
+      acc = adv.acc;
+      for (let i = 0; i < adv.steps; i++) {
+        charMod.snapshotPrev();
+        moveCharacter(DT);
+      }
+      charMod.placeCharacter(1 / fps, true, acc / DT);
+      pos.push(char.group.position.clone());
+    }
+    ends[fps] = pos[pos.length - 1];
+    if (fps === 144) {
+      const dists = pos.slice(1).map((p, i) =>
+        p.distanceTo(pos[i])).slice(288);
+      const mean = dists.reduce((a, b) => a + b, 0) / dists.length;
+      const sd = Math.sqrt(dists.reduce((a, b) =>
+        a + (b - mean) ** 2, 0) / dists.length);
+      // Quantisation signature is zero and double steps
+      // (CV 0.45, min 0 before). Terrain radius legitimately
+      // varies the 3D step on this route, so CV gets room.
+      check('144Hz render steps interpolated, no quantisation',
+        sd / mean < 0.1 && Math.min(...dists) > mean * 0.7,
+        `CV ${(sd / mean).toFixed(3)}, min ${Math.min(...dists).toFixed(4)}, max ${Math.max(...dists).toFixed(4)}, mean ${mean.toFixed(4)}`);
+    }
+  }
+  const spread = Math.max(...[30, 60, 120, 144].map(f =>
+    ends[f].distanceTo(ends[60])));
+  check('same route end at 30/60/120/144fps', spread < 0.02,
+    `spread ${spread.toFixed(4)} units`);
+  // Wall: animation speed is post-collision ground speed.
+  setChar(start, new THREE.Vector3(0, 0, -1));
+  const houseDir = char.dir.clone()
+    .addScaledVector(char.heading, 0.35).normalize();
+  S.colliders = [{ dir: houseDir, kind: 'house', spin: 0,
+    halfW: 2.285, halfD: 1.895, radius: 0.297 }];
+  input.keys.KeyW = true;
+  run(2);
+  const wallStart = char.dir.clone();
+  run(1);
+  const actual = wallStart.angleTo(char.dir) * R;
+  check('wall contact anim matches actual ground speed',
+    Math.abs(char.moveAmt * 2.2 - actual) < 0.15 &&
+    char.moveAmt < 0.35,
+    `actual ${actual.toFixed(2)} u/s, moveAmt ${char.moveAmt.toFixed(2)}`);
+  S.colliders = [];
+  // Source wiring: no lock, alpha through main, no clutter back.
+  const inputSrc = readFileSync(
+    new URL('../src/input.js', import.meta.url), 'utf8');
+  const mainSrc = readFileSync(
+    new URL('../src/main.js', import.meta.url), 'utf8');
+  const rootHtml4 = readFileSync(
+    new URL('../../../index.html', import.meta.url), 'utf8');
+  const projHtml4 = readFileSync(
+    new URL('../index.html', import.meta.url), 'utf8');
+  check('no direction lock, interpolation wired in main',
+    !inputSrc.includes('lockedDir') &&
+    mainSrc.includes('snapshotPrev()') &&
+    mainSrc.includes('placeCharacter(dt, moving, alpha)') &&
+    mainSrc.includes('updateCamera(dt, time, alpha)'));
+  check('Raise, logo, Plant and Rain stay gone',
+    [rootHtml4, projHtml4].every(h =>
+      !h.includes('>Raise<') && !h.includes('>Plant<') &&
+      !h.includes('>Rain<') && !h.includes('id="title"')));
+}
+
 
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

@@ -42,6 +42,12 @@ export const S = {
   sailing: false, interacted: false,
   sunTime: 0, suppressBoard: false,
   wakeTimer: 0,
-  // camera state, written by input.js, read by planet.js
-  camYaw: 0, camPitch: 0.58, camDist: 7.4, camZoom: 1
+  // camera state, written by input.js, read by planet.js.
+  // camHeading is the independent camera heading (tangent
+  // vector, null until snapCamera): input.js reads it for
+  // camera-relative WASD, character.js parallel transports it
+  // as he walks, planet.js aligns it slowly and only through
+  // the gate in movement.js.
+  camYaw: 0, camPitch: 0.58, camDist: 7.4, camZoom: 1,
+  camHeading: null
 };

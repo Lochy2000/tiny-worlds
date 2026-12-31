@@ -14,7 +14,7 @@ Everything else is in `src/`.
 | `src/state.js` | The shared mutable state object `S` | Logic |
 | `src/noise.js` | Seeded random, 3D value noise | Planet knowledge |
 | `src/atmosphere.js` | Pure sky and terrain colour maths | three.js, DOM |
-| `src/movement.js` | Pure movement maths: sun cycle, fixed step, walk ease, camera spring, boat collision | DOM, scene |
+| `src/movement.js` | Pure movement maths: sun cycle, fixed step, velocity and facing turns, wish direction, camera gate, gait, boat collision | DOM, scene |
 | `src/planet.js` | Terrain maths and mesh, ocean, foam, clouds, sky, camera | Character, boat, tools |
 | `src/scatter.js` | Instanced nature and seating it on the ground | Collision |
 | `src/settlement.js` | Houses, paths, fences, lamps, stones, islet, bottle | Movement |
@@ -59,17 +59,23 @@ no top-level calls into another module except in `main.js`.
 1. The sun cycle advances and `SUN_DIR` rotates in place, so
    lights, discs and shader uniforms follow it.
 2. Physics runs on a fixed 120Hz step, capped at 12 steps a
-   frame: `moveCharacter` walks or sails, `updateJump`,
-   then the boarding
-   check compares terrain height against `BOARD_H`.
+   frame. Before each step `snapshotPrev` saves the render
+   interpolation state. Then `moveCharacter` walks or sails,
+   `updateJump`, and the boarding check compares terrain
+   height against `BOARD_H`. The accumulator remainder over
+   the step is alpha, the render interpolation factor.
 3. Sail visibility is worked out: sailing, near the boat, or
    wading. Otherwise the button is hidden.
 4. `placeBoat` and `placeCharacter` set positions and poses.
+   Walking renders between the previous and current physics
+   state at alpha, on a smoothed visual ground radius.
 5. Ambient updates: ocean time, foam pulse, wake fade, bottle bob,
    stone spin and collection, chimney smoke, cloud drift.
 6. `updateSky` sets day and night from the sun angle and puts
    the lights and discs where the sun is.
-7. `updateCamera` runs the clamped spring, then render.
+7. `updateCamera` eases toward the fixed wide framing of the
+   interpolated traveller, canopy fade only, then render.
+   See docs/movement.md for the movement model.
 
 Building a planet is separate from the frame loop. `buildPlanet`
 in `src/world.js` runs on load and on New planet: reset state,

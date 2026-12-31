@@ -12,7 +12,7 @@ import { FOG_DENSITY } from './atmosphere.js';
 import { PHYS_STEP, advanceAccumulator, updateSunCycle, sunAxisFor,
   sailVisible, stonePickupRadius } from './movement.js';
 import { buildPlanet } from './world.js';
-import { char, buildCharacter, moveCharacter, updateJump, placeCharacter } from './character.js';
+import { char, buildCharacter, moveCharacter, updateJump, placeCharacter, snapshotPrev } from './character.js';
 import { boat, wake, buildBoat, placeBoat, boardBoat, toggleSail } from './boat.js';
 import { jump } from './tools.js';
 import { initInput } from './input.js';
@@ -109,6 +109,9 @@ let physAcc = 0;
 let moving = false;
 
 function physicsStep() {
+  // Snapshot for render interpolation before the step moves
+  // anything; placeCharacter renders between prev and current.
+  snapshotPrev();
   moving = S.interacted ? moveCharacter(PHYS_STEP) : false;
   updateJump(PHYS_STEP);
   // Boarding threshold, checked every physics step: wade below
@@ -145,6 +148,7 @@ function animate() {
   const adv = advanceAccumulator(physAcc, rawDt);
   physAcc = adv.acc;
   for (let i = 0; i < adv.steps; i++) physicsStep();
+  const alpha = Math.min(1, physAcc / PHYS_STEP);
 
   // Sail is contextual: sailing, near the boat, or wading.
   updateSailUI(sailVisible({
@@ -155,7 +159,7 @@ function animate() {
   }));
 
   placeBoat(dt, time);
-  placeCharacter(dt, moving);
+  placeCharacter(dt, moving, alpha);
   if (S.oceanMat) S.oceanMat.uniforms.uTime.value = time * 0.001;
   if (S.foam) S.foam.material.opacity = (0.42 + Math.sin(time * 0.0022) * 0.18) * S.foamDay;
   // Wake quads fade and spread.
@@ -240,7 +244,7 @@ function animate() {
 
   fireflies.rotation.y += dt * 0.01;
   updateSky();
-  updateCamera(dt, time);
+  updateCamera(dt, time, alpha);
   S.renderer.render(S.scene, S.camera);
 }
 

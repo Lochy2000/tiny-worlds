@@ -7,8 +7,8 @@ import { S } from './state.js';
 import { caption, setHint, scheduleHintFade, PC_HINT, TOUCH_HINT,
   updateSailUI, setSoundLabel } from './ui.js';
 import { ensureAudio } from './audio.js';
-import { CAM_DIST_MIN, CAM_DIST_MAX, CAM_PITCH_MIN, CAM_PITCH_MAX }
-  from './movement.js';
+import { CAM_DIST_MIN, CAM_DIST_MAX, CAM_PITCH_MIN, CAM_PITCH_MAX,
+  wishDir } from './movement.js';
 
 export const keys = {};
 export const stickVec = { x: 0, y: 0 };
@@ -224,53 +224,43 @@ export function readInput() {
   return { ix, iz, len: Math.hypot(ix, iz) };
 }
 
-// Held input keeps one world direction. The camera follows the
-// heading, so recomputing "forward" from the camera every frame
-// made the desired direction rotate with the character: any
-// camera yaw offset, or A/D strafing, ran in circles. Instead the
-// direction is captured from the camera when the input starts,
-// then parallel transported over the sphere as the character moves
-// (see transportDesired, called with the movement rotation).
+// Camera-relative input, recomputed every physics tick,
+// 31 Dec 2026. W is away from the camera, D is screen right,
+// whatever the traveller heading is. The old direction lock
+// captured a world direction on press and transported it,
+// which fought the auto-follow camera and made A/D/S swing
+// the view. Now the camera heading is independent: it is
+// parallel transported as he walks (character.js), the player
+// drags it with camYaw, and planet.js aligns it behind him
+// slowly only while he pushes forward with an undragged view.
+// So recomputing the wish from the camera frame each tick
+// cannot run in circles, a held stick sweep turns with the
+// thumb with no release, and strafing never swings the camera.
 //
-// Steering a held input rotates the locked direction by however
-// much the input itself rotated since the last step. Sweeping a
-// held stick up -> right -> down turns smoothly with the thumb,
-// no release and no trip back through the centre. The old code
-// recaptured only when a quantised sign signature changed, so the
-// direction moved in coarse steps and lagged the stick by up to
-// 60 degrees inside a signature cell (28 Dec 2026). Keys still
-// work the same way: W -> W+D -> D rotates the lock 45 degrees at
-// a time, and a held key has a constant angle, so it walks
-// straight. Dragging the camera while holding still steers too:
-// the locked direction rotates by the drag amount.
-let lockedDir = null, lockedAngle = null, lockedYaw = 0;
-const wrapAngle = a => Math.atan2(Math.sin(a), Math.cos(a));
-export function desiredDir(ix, iz, up) {
-  const angle = Math.atan2(ix, iz);   // 0 is forward, + is right
-  if (!lockedDir) {
-    const camFwd = new THREE.Vector3();
-    S.camera.getWorldDirection(camFwd);
-    camFwd.addScaledVector(up, -camFwd.dot(up)).normalize();
-    const camRight = camFwd.clone().cross(up).normalize();
-    lockedDir = camFwd.multiplyScalar(iz).addScaledVector(camRight, ix).normalize();
-    lockedYaw = S.camYaw;
-  } else {
-    // Input rotated by dAngle towards the right; rotating the
-    // lock the same way round up is a negative axis angle.
-    const dAngle = wrapAngle(angle - lockedAngle);
-    if (dAngle) lockedDir.applyAxisAngle(up, -dAngle);
-    if (S.camYaw !== lockedYaw) {
-      lockedDir.applyAxisAngle(up, S.camYaw - lockedYaw);
-      lockedYaw = S.camYaw;
-    }
-    lockedDir.normalize();
+// The camera frame is S.camHeading rotated by camYaw: that is
+// the view forward planet.js builds the camera from, before
+// pitch. Using the frame instead of the rendered camera matrix
+// keeps input off the smoothed camera position, so camera lag
+// cannot feed back into steering. Without a camera frame yet
+// (harness, first frame) the rendered camera is asked, and
+// failing that the fallback facing the caller passes.
+export function cameraForward(up, fallback) {
+  if (S.camHeading && S.camHeading.lengthSq() > 1e-8) {
+    return S.camHeading.clone()
+      .applyAxisAngle(up, S.camYaw || 0);
   }
-  lockedAngle = angle;
-  // Re-project onto the tangent plane in case of drift.
-  return lockedDir.clone()
-    .addScaledVector(up, -lockedDir.dot(up)).normalize();
+  if (S.camera && S.camera.getWorldDirection) {
+    const fwd = new THREE.Vector3();
+    S.camera.getWorldDirection(fwd);
+    if (fwd.lengthSq() > 1e-8) return fwd;
+  }
+  return fallback ? fallback.clone() : null;
 }
-export function transportDesired(q) {
-  if (lockedDir) lockedDir.applyQuaternion(q).normalize();
+export function desiredDir(ix, iz, up, fallback) {
+  return wishDir(ix, iz, up, cameraForward(up, fallback), fallback);
 }
-export function clearDesiredLock() { lockedDir = null; lockedAngle = null; }
+// Kept for boat.js and older callers. There is no lock to
+// transport or clear any more; the camera heading transport
+// lives in character.js where the movement rotation is known.
+export function transportDesired(q) { /* no lock since 31 Dec */ }
+export function clearDesiredLock() { /* no lock since 31 Dec */ }

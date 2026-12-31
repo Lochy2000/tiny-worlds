@@ -9,11 +9,17 @@ export const PHYS_STEP = 1 / 120;     // fixed physics step
 export const PHYS_MAX_STEPS = 12;     // per frame, then time is dropped
 export const FRAME_DT_MAX = 0.1;      // clamp long frames and tab returns
 
-export const WALK_ACCEL_RATE = 7;     // velocity ease toward target, /s
-export const WALK_STOP_RATE = 9;      // velocity ease toward zero, /s
-export const HEADING_RATE = 8;        // heading ease, /s
-export const MOVE_AMT_RATE = 8;       // walk pose amount ease, /s
+export const WALK_ACCEL_RATE = 11;    // velocity ease toward target, /s
+export const WALK_STOP_RATE = 16;     // velocity ease toward zero, /s
+export const WALK_REVERSE_RATE = 19;  // velocity ease against travel, /s
+export const HEADING_RATE = 10;       // facing turn ease, /s
+export const TURN_CAP = 8;            // facing turn cap, rad/s
+export const MOVE_AMT_RATE = 10;      // walk pose amount ease, /s
 export const TURN_LEAN_MAX = 0.16;    // rad, body roll into a turn
+export const GAIT_PHASE_PER_UNIT = 5.6; // rad of walk cycle per unit
+export const CAMERA_SMOOTH_RATE = 16; // camera position ease, /s
+export const GROUND_SMOOTH_RATE = 9; // visual ground radius ease, /s
+export const NORMAL_ALIGN = 0.45;     // body up toward terrain normal
 
 export const CAMERA_K = 38;           // spring stiffness
 export const CAMERA_C = 2 * Math.sqrt(38); // critical damping, 12.33
@@ -76,26 +82,168 @@ export function advanceAccumulator(acc, frameDt) {
 }
 
 // Tangent velocity eased toward the target. Exponential ease is
-// frame-rate independent: 95 percent of walk speed in about
-// 0.43s, and a stop from full speed to under 0.25 in about 0.28s.
+// frame-rate independent. Three rates, 31 Dec 2026: accel 11
+// reaches 90 percent of top speed in about 0.21s (was 0.52s at
+// 4.5, which read as floaty), stop 16 gets under 0.1 in about
+// 0.19s, and pushing against current travel uses reverse 19 so
+// a direction change bites instead of drifting through it.
+// Easing off to a slower target counts as stopping, not accel.
 export function stepWalkVelocity(vel, target, dt, tuning = null) {
-  const rate = target.lengthSq() > 0.0001
-    ? (tuning ? tuning.accel : WALK_ACCEL_RATE)
-    : (tuning ? tuning.stop : WALK_STOP_RATE);
+  const accel = tuning ? tuning.accel : WALK_ACCEL_RATE;
+  const stop = tuning ? tuning.stop : WALK_STOP_RATE;
+  const reverse = tuning && tuning.reverse
+    ? tuning.reverse : WALK_REVERSE_RATE;
+  let rate = accel;
+  if (target.lengthSq() <= 0.0001) rate = stop;
+  else if (vel.dot(target) < 0) rate = reverse;
+  else if (vel.lengthSq() > target.lengthSq() * 1.1) rate = stop;
   vel.lerp(target, 1 - Math.exp(-dt * rate));
   return vel;
+}
+
+// Turn a tangent heading toward a tangent target by angle, not
+// by vector lerp. Nlerp stalls dead at 180 degrees: every step
+// renormalises the shrinking vector back to the old heading, so
+// he moonwalked backwards forever after an S press. Here the
+// signed angle eases at HEADING_RATE and is capped at TURN_CAP
+// rad/s, so a 180 takes about half a second and a 90 about a
+// third, with no snap at the start. Mutates heading.
+export function turnTowardTangent(heading, target, up, dt,
+    rate = HEADING_RATE, cap = TURN_CAP) {
+  const t = target.clone()
+    .addScaledVector(up, -target.dot(up));
+  if (t.lengthSq() < 1e-10 || !(dt > 0)) return heading;
+  t.normalize();
+  heading.addScaledVector(up, -heading.dot(up));
+  if (heading.lengthSq() < 1e-10) { heading.copy(t); return heading; }
+  heading.normalize();
+  const signed = Math.atan2(
+    heading.clone().cross(t).dot(up), heading.dot(t));
+  if (Math.abs(signed) < 1e-6) { heading.copy(t); return heading; }
+  const step = Math.sign(signed) * Math.min(Math.abs(signed),
+    cap * dt, Math.abs(signed) * (1 - Math.exp(-dt * rate)) +
+    // Small floor so the tail of the turn finishes instead of
+    // creeping asymptotically for another half second.
+    Math.min(Math.abs(signed), 0.35 * dt));
+  heading.applyAxisAngle(up, step)
+    .addScaledVector(up, -heading.dot(up)).normalize();
+  return heading;
+}
+
+// Camera-relative wish direction, recomputed every tick from
+// the camera frame: forward projected onto the tangent plane,
+// right is forward cross up. No direction lock. The old lock
+// fought the auto-follow camera; now the camera heading is
+// independent (drag, plus a slow gated align in planet.js), so
+// recomputing cannot run in circles. camForward may be null or
+// parallel to up (camera looking straight down the normal);
+// then the fallback facing is used.
+export function wishDir(ix, iz, up, camForward, fallback) {
+  let fwd = camForward && isFiniteVec(camForward)
+    ? camForward.clone()
+      .addScaledVector(up, -camForward.dot(up)) : null;
+  if (!fwd || fwd.lengthSq() < 1e-8) {
+    fwd = fallback && isFiniteVec(fallback)
+      ? fallback.clone()
+        .addScaledVector(up, -fallback.dot(up)) : null;
+  }
+  if (!fwd || fwd.lengthSq() < 1e-8) {
+    const seed = Math.abs(up.y) < 0.9
+      ? new THREE.Vector3(0, 1, 0) : new THREE.Vector3(1, 0, 0);
+    fwd = seed.addScaledVector(up, -seed.dot(up));
+  }
+  fwd.normalize();
+  const right = fwd.clone().cross(up).normalize();
+  const wish = fwd.multiplyScalar(iz).addScaledVector(right, ix);
+  if (wish.lengthSq() < 1e-10) return fwd;
+  return wish.normalize();
+}
+
+// How much the camera heading may align behind the traveller
+// this frame, 0..1. Only while pushing roughly forward, only
+// when the player has not dragged the camera away from behind
+// him, and only when he already faces roughly where the camera
+// looks. A, D and S never swing the camera, and a dragged
+// offset view is left alone instead of fought.
+export function cameraFollowGate({ inputForward = 0, camYaw = 0,
+    headingDotCam = 1, speedFrac = 0 } = {}) {
+  const ramp = (x, a, b) => {
+    const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
+    return t * t * (3 - 2 * t);
+  };
+  return ramp(inputForward, 0.3, 0.8) *
+    ramp(Math.cos(camYaw), 0.75, 0.95) *
+    ramp(headingDotCam, 0.55, 0.9) *
+    Math.min(1, Math.max(0, speedFrac));
+}
+
+// Stick hysteresis: a resting thumb near the deadzone edge
+// should not chatter the walk on and off. Switch on past 0.16,
+// off below 0.09. Keys report len 1 or 0, so they are exact.
+export function nextInputActive(active, len) {
+  return active ? len >= 0.09 : len > 0.16;
+}
+
+// Remove the into-wall part of a wish target using last tick's
+// contact normals. Without this the velocity re-accelerates
+// into the wall every tick, penetrates a hair, and gets pushed
+// back out: a small buzz against every house. The tangent part
+// is untouched, so diagonal input still slides.
+export function stripIntoTarget(target, aways, up) {
+  for (const away of aways || []) {
+    const a = away.clone().addScaledVector(up, -away.dot(up));
+    if (a.lengthSq() < 1e-10) continue;
+    a.normalize();
+    const into = target.dot(a);
+    if (into < 0) target.addScaledVector(a, -into);
+  }
+  return target;
+}
+
+// Gait phase rate for a swing amplitude factor. Full swing
+// steps about 0.56 units, so one cycle (two steps) covers
+// about 1.12 units: 5.6 rad per unit, up from 3.86, which had
+// the feet sliding at about half ground speed. A smaller swing
+// at low speed steps shorter, so phase advances faster per
+// unit to keep the planted foot matched to the ground.
+export function gaitPhasePerUnit(ampFactor) {
+  const amp = Math.min(1, Math.max(0.25, ampFactor));
+  const ratio = Math.sin(0.72) / Math.sin(0.72 * amp);
+  return GAIT_PHASE_PER_UNIT * Math.min(2.6, ratio);
+}
+export function gaitAmpFor(speedFrac) {
+  return 0.45 + 0.55 * Math.min(1, Math.max(0, speedFrac));
+}
+
+// Slerp between two unit directions for render interpolation.
+// Falls back to nlerp for near-identical or opposite vectors.
+export function slerpUnit(a, b, t, out) {
+  const dot = Math.min(1, Math.max(-1, a.dot(b)));
+  if (dot > 0.9995 || dot < -0.9995) {
+    out.copy(a).lerp(b, t);
+    if (out.lengthSq() < 1e-10) out.copy(b);
+    return out.normalize();
+  }
+  const angle = Math.acos(dot);
+  const s = Math.sin(angle);
+  return out.copy(a).multiplyScalar(Math.sin((1 - t) * angle) / s)
+    .addScaledVector(b, Math.sin(t * angle) / s).normalize();
 }
 export function easeAmount(current, target, rate, dt) {
   return current + (target - current) * (1 - Math.exp(-dt * rate));
 }
 
-// Calm movement, approved 29 Dec 2026: top speed 2.2,
-// wider deadzone, power curve so half stick is a stroll,
-// slower accel, stop and heading, camera lags turns.
+// Movement tuning, 31 Dec 2026. Top speed stays the calm 2.2
+// approved 29 Dec and half stick is still a stroll (deadzone
+// 0.12, curve 1.35), but the triple lag is gone: velocity,
+// facing and camera no longer each trail the last by half a
+// second. camFollow is the slow gated camera align rate; the
+// gate in cameraFollowGate decides when it may act at all.
 export function moveTuning() {
   return {
-    topSpeed: 2.2, deadzone: 0.14, curve: 1.35,
-    accel: 4.5, stop: 6.5, heading: 5.5, camFollow: 2.2 };
+    topSpeed: 2.2, deadzone: 0.12, curve: 1.35,
+    accel: 11, stop: 16, reverse: 19, heading: 10,
+    turnCap: 8, camFollow: 1.1 };
 }
 // Stick magnitude to speed fraction. Keys report len 1 or
 // more, so they still get full speed.

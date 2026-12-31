@@ -127,6 +127,18 @@ There is a message bottle drifting near it.
   Path, fence and lamps keep clear of the footprints and
   seat on their own ground. Marker
   small-planet-houses-2026-12-29. Raise button and the on-screen title removed at the same time.
+- Movement smoothness (31 Dec 2026): camera-relative WASD
+  recomputed every tick, no direction lock, camera heading
+  independent with a slow gated align so A, D and S never
+  swing the view. Velocity, facing and camera lag cut:
+  start to 90 percent speed 0.52s to 0.22s, stop 0.48s to
+  0.20s, 180 turn no longer stalls into a moonwalk. Render
+  interpolation between 120Hz physics steps, smoothed
+  camera and terrain height, partial slope alignment, gait
+  phase from ground actually covered so feet stop sliding.
+  Top speed stays 2.2, wide raised camera and canopy-only
+  fade unchanged. Notes and numbers in docs/movement.md.
+  Marker movement-smooth-2026-12-31.
 - Village of three houses with paths, fences and lamps. Trees,
   bushes, rocks, flowers and grass, mostly instanced.
 - Character with walk, jump, idle look-around, blink and
@@ -140,6 +152,8 @@ There is a message bottle drifting near it.
 
 - [Scale and save](docs/scale-and-save.md): frozen sizes, and
   the save design. Design only, no save in code yet.
+- [Movement](docs/movement.md): why walking felt off, what
+  changed, measured numbers and sources.
 - [Architecture](docs/architecture.md): module map and how a frame
   runs. Read this before changing code.
 - [Features](docs/features.md): feature log by stage, with

@@ -326,3 +326,54 @@ code-verified, not screenshot-verified. The repo copy has no
 browser render check in this environment. Walk and boat feel,
 and the PC controls, want eyes and hands on the live page.
 Screenshots for this entry are outstanding, same as the others.
+
+## Movement smoothness, 31 Dec 2026
+
+Walking still did not feel smooth. Audit first, then fix.
+Causes ranked: no render interpolation with a rigid camera,
+triple lag across velocity, heading and camera, heading
+facing the wish instead of travel with an nlerp stall at
+180 degrees, direction lock fighting auto-follow, terrain
+height snap, pre-collision animation, and gait phase at
+3.86 rad per unit sliding the feet at half ground speed.
+
+- Camera-relative WASD and stick recomputed every physics
+  tick from the camera frame, projected onto the tangent
+  plane, facing as fallback. Direction lock removed.
+- Camera heading independent: parallel transported while
+  walking, dragged by the player, slow gated align only
+  while pushing forward with an undragged view. A, D and S
+  never swing the camera. Wide raised framing and
+  canopy-only fade unchanged.
+- Velocity 11/s accel, 16/s stop, 19/s reverse. Top speed
+  stays 2.2. Stick deadzone 0.12, curve 1.35, hysteresis.
+  Facing by signed angle, 10/s capped at 8 rad/s, following
+  actual travel while moving.
+- Render interpolation prev to current at accumulator
+  alpha: direction, heading, radius. Camera smoothed on
+  the same clock. Terrain visual radius smoothed, body up
+  45 percent toward the terrain normal.
+- Gait phase from post-collision ground covered, 5.6 rad
+  per unit at full swing, amplitude scales with actual
+  speed, bob at mid-stance. Wall contact strips the
+  into-wall wish so sliding does not buzz.
+
+Measured before and after in docs/movement.md: start to
+90 percent speed 0.52s to 0.22s, stop 0.48s to 0.20s,
+90 degree turn 0.57s to 0.23s, 180 heading stall fixed at
+0.49s, 144Hz render step CV 0.45 to about 0.004, route end
+spread across 30 to 144fps under 0.002 units.
+
+Code: `src/movement.js`, `src/input.js`, `src/character.js`,
+`src/planet.js`, `src/main.js`, `src/state.js`, both index
+shells, `docs/movement.md`. Tests: `tests/harness.mjs`,
+153 checks, including facing turn cap and 180 completion,
+wish fallback, camera gate, stick hysteresis, contact
+strip, gait rates, start, stop and turn timings, 144Hz
+interpolation, frame-rate route ends, wall animation speed,
+and Raise, logo, Plant and Rain staying gone.
+
+Known limits: feel is judged on the live page, desktop
+first, phone stick sweep second. Sailing is not
+interpolated. The 180 turn backpedals briefly. Marker
+movement-smooth-2026-12-31 in hint and menu, both shells.

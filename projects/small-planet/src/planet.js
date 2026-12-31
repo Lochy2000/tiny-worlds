@@ -14,7 +14,9 @@ import { stepCameraSpring, isFiniteVec, CAM_DIST_MIN, CAM_DIST_MAX,
   occlusionDistance, cameraClearPosition, pushOutOfBlockers,
   pointBlockerClearance, segmentBlockers, segmentBlockerHit,
   CAMERA_MARGIN, CAMERA_MIN_FRAMING,
-  fadeOpacityForBlocker, aheadConeBlockers, moveTuning }
+  fadeOpacityForBlocker, aheadConeBlockers, moveTuning,
+  cameraFollowGate, turnTowardTangent, CAMERA_SMOOTH_RATE,
+  slerpUnit }
   from './movement.js';
 
 // Terrain height is a pure function of direction. The mesh, the
@@ -42,6 +44,27 @@ export function slopeAt(dir) {
   const d2 = dir.clone().addScaledVector(t2, e).normalize();
   const h = heightAt(dir);
   return Math.max(Math.abs(heightAt(d1) - h), Math.abs(heightAt(d2) - h)) / (e * R);
+}
+
+// Terrain surface normal at a direction, from height samples
+// either side along two tangents. Used for partial body
+// alignment in character.js; colour and placement keep using
+// the radial up, so nothing else tilts.
+export function terrainNormal(dir) {
+  const t1 = Math.abs(dir.y) < 0.9
+    ? new THREE.Vector3(0, 1, 0).cross(dir).normalize()
+    : new THREE.Vector3(1, 0, 0).cross(dir).normalize();
+  const t2 = dir.clone().cross(t1).normalize();
+  const a = 0.02; // sample angle, arc about 0.2 units
+  const sample = t => heightAt(dir.clone()
+    .multiplyScalar(Math.cos(a))
+    .addScaledVector(t, Math.sin(a)).normalize());
+  const dh1 = (sample(t1) - sample(t1.clone().negate())) /
+    (2 * a * R);
+  const dh2 = (sample(t2) - sample(t2.clone().negate())) /
+    (2 * a * R);
+  return dir.clone().addScaledVector(t1, -dh1)
+    .addScaledVector(t2, -dh2).normalize();
 }
 
 export function colourFor(h, slope, jitter) {
@@ -406,9 +429,13 @@ export function buildContactShadows() {
 export function updateContactShadows(day) {
   if (!S.contactShadows) return;
   const cs = S.contactShadows;
-  const groundR = R + Math.max(heightAt(char.dir), SEA);
-  cs.character.position.copy(char.dir).multiplyScalar(groundR + 0.04);
-  alignToNormal(cs.character, char.dir);
+  const dir = renderDirNow();
+  const groundR = char.visualGroundR !== null &&
+    char.visualGroundR !== undefined
+    ? char.visualGroundR
+    : R + Math.max(heightAt(dir), SEA);
+  cs.character.position.copy(dir).multiplyScalar(groundR + 0.04);
+  alignToNormal(cs.character, dir);
   const liftFade = Math.max(0, 1 - char.jumpH * 0.55);
   cs.character.material.opacity = 0.24 * (0.35 + 0.65 * day) * liftFade;
   cs.character.visible = !S.sailing;
@@ -439,15 +466,28 @@ let camBlockers = [];    // occluder spheres for this frame
 let camTargetPos = null; // view target for this frame
 let camDesiredDir = null; // last clear offset dir, hysteresis
 let camFadeTargets = new Map(); // group/item -> opacity
-let camHeading = null; // lagged heading the camera follows
 
 function framingNow() {
   const aspect = S.camera ? S.camera.aspect : 1;
   return cameraFraming({ sailing: S.sailing, aspect });
 }
+// Render-interpolated direction when it is current, else the
+// physics direction (spawn, harness, teleport frames).
+function renderDirNow() {
+  return char.renderDir &&
+    char.renderDir.angleTo(char.dir) < 0.05
+    ? char.renderDir : char.dir;
+}
 function cameraTarget(frame) {
-  const groundR = R + Math.max(heightAt(char.dir), SEA);
-  return char.dir.clone().multiplyScalar(groundR + frame.targetH);
+  const dir = renderDirNow();
+  // Smoothed visual ground radius, same clock as the feet, so
+  // terrain bumps do not bob the whole frame.
+  const groundR = char.visualGroundR !== null &&
+    char.visualGroundR !== undefined &&
+    dir === char.renderDir
+    ? char.visualGroundR
+    : R + Math.max(heightAt(dir), SEA);
+  return dir.clone().multiplyScalar(groundR + frame.targetH);
 }
 
 // Camera occluders. Everything grown that can sit between the
@@ -1037,7 +1077,7 @@ function fadeTargetsFor(target, pos, blockers, axis) {
     }
   }
   if (axis) {
-    for (const b of aheadConeBlockers(target, axis, char.dir, blockers)) {
+    for (const b of aheadConeBlockers(target, axis, renderDirNow(), blockers)) {
       put(b, fadeOpacityForBlocker(b, 'ahead'));
     }
   }
@@ -1065,19 +1105,34 @@ function cameraDesired(dt = 0) {
     CAM_PITCH_MIN, CAM_PITCH_MAX);
   const dist = THREE.MathUtils.clamp(frame.dist * S.camZoom,
     CAM_DIST_MIN, CAM_DIST_MAX + 3);
-  const up = char.dir;
-  // Camera heading lags the traveller heading (rate 2.2/s)
-  // instead of swinging rigidly with every turn.
-  const follow = moveTuning().camFollow;
-  if (!camHeading || !(dt > 0) || follow === 0) {
-    camHeading = char.heading.clone();
-  } else {
-    camHeading.lerp(char.heading, 1 - Math.exp(-dt * follow));
-    camHeading.addScaledVector(up, -camHeading.dot(up));
-    if (camHeading.lengthSq() < 1e-6) camHeading.copy(char.heading);
-    camHeading.normalize();
+  const up = renderDirNow();
+  // Independent camera heading, 31 Dec 2026. It is parallel
+  // transported as he walks (character.js) and dragged by the
+  // player (camYaw). It aligns behind him slowly, and only
+  // through the gate: pushing forward, view not dragged away,
+  // already facing roughly where the camera looks. A, D and S
+  // never swing it, so camera-relative input cannot fight it.
+  if (!S.camHeading || S.camHeading.lengthSq() < 1e-8) {
+    S.camHeading = char.heading.clone();
   }
-  const back = camHeading.clone().negate()
+  S.camHeading.addScaledVector(up, -S.camHeading.dot(up));
+  if (S.camHeading.lengthSq() < 1e-8) {
+    S.camHeading.copy(char.heading);
+  } else S.camHeading.normalize();
+  if (dt > 0) {
+    const follow = moveTuning().camFollow;
+    const gate = cameraFollowGate({
+      inputForward: char.inputForward || 0,
+      camYaw: S.camYaw || 0,
+      headingDotCam: char.heading.dot(S.camHeading),
+      speedFrac: char.speedFrac || 0
+    });
+    if (gate > 0.001) {
+      turnTowardTangent(S.camHeading, char.heading, up, dt,
+        follow * gate, follow * gate);
+    }
+  }
+  const back = S.camHeading.clone().negate()
     .applyAxisAngle(up, S.camYaw + frame.yawOffset);
   const offset = back.multiplyScalar(Math.cos(pitch))
     .addScaledVector(up, Math.sin(pitch)).normalize();
@@ -1088,16 +1143,18 @@ function cameraDesired(dt = 0) {
   // Ahead axis: where he faces blended with where the camera
   // looks, so dragging the view ghosts that way too.
   const viewForward = back.clone().negate();
-  const axis = char.heading.clone().add(viewForward);
+  const axis = (char.renderHeading || char.heading).clone()
+    .add(viewForward);
   if (axis.lengthSq() < 1e-6) axis.copy(viewForward);
   axis.normalize();
 
-  // No occlusion pull-in, swing or spring correction.
-  // Desired is the camera, every frame, at the fixed wide
-  // distance and pitch. Tree canopy in the way ghosts
-  // instead of moving the view. Terrain is the one
-  // exception: lift radially if a dragged-low camera would
-  // sit under a hill, never pull in.
+  // No occlusion pull-in or swing correction. Desired is the
+  // fixed wide distance and pitch from the interpolated
+  // traveller; updateCamera eases the actual camera toward it
+  // on the same clock. Tree canopy in the way ghosts instead
+  // of moving the view. Terrain is the one exception: lift
+  // radially if a dragged-low camera would sit under a hill,
+  // never pull in.
   liftCameraPoint(desired);
   camDesiredDir = desired.clone().sub(target).normalize();
   camFadeTargets = fadeTargetsFor(target, desired, camBlockers, axis);
@@ -1115,14 +1172,14 @@ export function snapCamera() {
   S.camZoom = 1;
   camFrame = null;
   camDesiredDir = null;
-  camHeading = null;
+  S.camHeading = null;
   for (const group of [...fadedGroups]) setGroupFade(group, 1);
   fadedGroups.clear();
   sharedMats = null;
   sharedMatsPlacedCount = -1;
   camPos.copy(cameraDesired(0));
   camVel.set(0, 0, 0);
-  camUp.copy(char.dir);
+  camUp.copy(renderDirNow());
   camReady = true;
   if (S.camera) {
     S.camera.position.copy(camPos);
@@ -1130,7 +1187,7 @@ export function snapCamera() {
     S.camera.lookAt(cameraTarget(framingNow()));
   }
 }
-export function updateCamera(dt, time) {
+export function updateCamera(dt, time, alpha = 1) {
   const frame = framingNow();
   const target = cameraTarget(frame);
   const desired = cameraDesired(dt);
@@ -1139,14 +1196,26 @@ export function updateCamera(dt, time) {
     snapCamera();
     return;
   }
-  // Rigid follow: distance and pitch cannot jitter because
-  // nothing recalculates them from blockers. Fades ease.
-  camPos.copy(desired);
+  // Smoothed follow on the interpolation clock: desired comes
+  // from the render-interpolated traveller (alpha, applied in
+  // placeCharacter), and the camera eases toward it instead
+  // of copying it rigidly, so physics quantisation and
+  // terrain bumps do not transmit. Distance and pitch still
+  // cannot jitter from blockers: nothing recalculates them.
+  // A teleport-sized gap snaps instead of swooping.
+  if (!(dt > 0) || camPos.distanceTo(desired) > 2.5) {
+    camPos.copy(desired);
+  } else {
+    camPos.lerp(desired, 1 - Math.exp(-dt * CAMERA_SMOOTH_RATE));
+  }
   camVel.set(0, 0, 0);
   updateOccluderFades(camFadeTargets, dt);
   S.camera.position.copy(camPos);
-  camUp.lerp(char.dir, 1 - Math.exp(-dt * 5)).normalize();
-  if (!isFiniteVec(camUp) || camUp.lengthSq() < 0.5) camUp.copy(char.dir);
+  slerpUnit(camUp, renderDirNow(),
+    1 - Math.exp(-dt * 8), camUp);
+  if (!isFiniteVec(camUp) || camUp.lengthSq() < 0.5) {
+    camUp.copy(renderDirNow());
+  }
   S.camera.up.copy(camUp);
   S.camera.lookAt(target);
 }

@@ -10,16 +10,19 @@
 import * as THREE from 'three';
 import { R, SEA, SUN_DIR, COL } from './config.js';
 import { S } from './state.js';
-import { heightAt, slopeAt, randomDir } from './planet.js';
-import { readInput, desiredDir, transportDesired, clearDesiredLock } from './input.js';
+import { heightAt, slopeAt, randomDir, terrainNormal } from './planet.js';
+import { readInput, desiredDir, clearDesiredLock } from './input.js';
 import { blip } from './audio.js';
 import { applyCollision } from './collision.js';
 import { sailStep } from './boat.js';
 import { stepWalkVelocity, easeAmount, MOVE_AMT_RATE,
-  TURN_LEAN_MAX, moveTuning, stickSpeedFraction }
+  TURN_LEAN_MAX, moveTuning, stickSpeedFraction,
+  turnTowardTangent, nextInputActive, stripIntoTarget,
+  gaitPhasePerUnit, gaitAmpFor, slerpUnit,
+  GROUND_SMOOTH_RATE, NORMAL_ALIGN }
   from './movement.js';
 import { buildTraveller, poseTargets, blendPose, blendedAngles,
-  applyTravellerPose } from '../../../shared/traveller3d.js';
+  poseAngles, applyTravellerPose } from '../../../shared/traveller3d.js';
 import { SCALE } from '../../../shared/scale.js';
 export { poseTargets, blendPose, blinkScale, poseAngles,
   blendedAngles } from '../../../shared/traveller3d.js';
@@ -33,6 +36,17 @@ export const char = {
   jumpH: 0, jumpV: 0, grounded: true,
   walkPhase: 0, squash: 0, idleTime: 0, hatLag: 0,
   vel: new THREE.Vector3(), moveAmt: 0, turnSm: 0,
+  // Movement smoothness state, 31 Dec 2026. actualSpeed is
+  // post-collision ground speed; inputForward and speedFrac
+  // feed the camera gate; contactAways are last tick's wall
+  // normals; prev*/render* are the render interpolation pair.
+  actualSpeed: 0, gaitAmp: 0, inputActive: false,
+  inputForward: 0, speedFrac: 0, contactAways: [],
+  prevDir: new THREE.Vector3(0, 1, 0),
+  prevHeading: new THREE.Vector3(0, 0, -1),
+  prevRadius: R, renderDir: new THREE.Vector3(0, 1, 0),
+  renderHeading: new THREE.Vector3(0, 0, -1),
+  renderGroundR: R, visualGroundR: null, visualUp: null,
   group: null, body: null, torso: null, head: null, hat: null,
   armL: null, armR: null, elbowL: null, elbowR: null,
   legL: null, legR: null, kneeL: null, kneeR: null,
@@ -96,6 +110,9 @@ export function resetCharacter(buildDock, seatPlaced) {
   if (char.heading.lengthSq() < 0.1) char.heading.set(1, 0, 0);
   char.jumpH = 0; char.jumpV = 0; char.grounded = true;
   char.vel.set(0, 0, 0); char.moveAmt = 0; char.turnSm = 0;
+  char.actualSpeed = 0; char.gaitAmp = 0; char.inputActive = false;
+  char.inputForward = 0; char.speedFrac = 0; char.contactAways = [];
+  resetRenderState();
 
   if (S.flag) { S.world.remove(S.flag); S.placed = S.placed.filter(p => p !== S.flag); }
   S.flag = new THREE.Group();
@@ -117,58 +134,118 @@ export function resetCharacter(buildDock, seatPlaced) {
   seatPlaced();
 }
 
+
+/* ---------- render interpolation ---------- */
+// Physics runs at 120Hz, the screen does not. Rendering the
+// latest physics state quantises motion to physics steps: at
+// 144Hz some frames move a full step and some move nothing,
+// which the rigid camera transmitted as jitter. Instead main.js
+// snapshots prev before each physics step and passes the
+// accumulator remainder as alpha; placeCharacter renders
+// between prev and current. One physics step of lag, no steps
+// in the picture.
+export function snapshotPrev() {
+  char.prevDir.copy(char.dir);
+  char.prevHeading.copy(char.heading);
+  char.prevRadius = currentRadius();
+}
+export function resetRenderState() {
+  char.prevDir.copy(char.dir);
+  char.prevHeading.copy(char.heading);
+  char.renderDir.copy(char.dir);
+  char.renderHeading.copy(char.heading);
+  char.prevRadius = currentRadius();
+  char.visualGroundR = null;
+  char.visualUp = null;
+}
+function currentRadius() {
+  const groundR = R + Math.max(heightAt(char.dir), SEA);
+  return groundR + char.jumpH + (S.sailing ? 0.30 : 0);
+}
+// Parallel transport the independent camera heading with the
+// same rotation that moved the traveller, so the camera frame
+// keeps its bearing on the surface instead of twisting as he
+// walks round the planet.
+function transportCamHeading(q) {
+  if (!S.camHeading) return;
+  S.camHeading.applyQuaternion(q);
+  S.camHeading.addScaledVector(char.dir,
+    -S.camHeading.dot(char.dir));
+  if (S.camHeading.lengthSq() < 1e-10) {
+    S.camHeading.copy(char.heading);
+  } else S.camHeading.normalize();
+}
+
 export function moveCharacter(dt) {
   const { ix, iz, len } = readInput();
   const tuning = moveTuning();
+  char.inputActive = nextInputActive(char.inputActive, len);
+  const active = char.inputActive && len > tuning.deadzone;
+  char.inputForward = active ? iz / Math.max(1, len) : 0;
   if (S.sailing) {
     char.vel.set(0, 0, 0);
     char.moveAmt = easeAmount(char.moveAmt, 0, MOVE_AMT_RATE, dt);
-    if (len < tuning.deadzone) {
-      clearDesiredLock();
+    char.actualSpeed = 0; char.speedFrac = 0;
+    if (!active) {
       char.idleTime += dt;
       return sailStep(dt, null, 0);
     }
     char.idleTime = 0;
     const nix = ix / Math.max(1, len), niz = iz / Math.max(1, len);
-    const desired = desiredDir(nix, niz, char.dir);
-    return sailStep(dt, desired, stickSpeedFraction(len, tuning));
+    const desired = desiredDir(nix, niz, char.dir, char.heading);
+    const prevDir = char.dir.clone();
+    const moving = sailStep(dt, desired,
+      stickSpeedFraction(len, tuning));
+    // Boat moved him: transport the camera frame with him.
+    if (prevDir.angleTo(char.dir) > 1e-9) {
+      transportCamHeading(new THREE.Quaternion()
+        .setFromUnitVectors(prevDir, char.dir));
+    }
+    char.speedFrac = Math.min(1,
+      (prevDir.angleTo(char.dir) * R / Math.max(dt, 1e-6)) /
+      tuning.topSpeed);
+    return moving;
   }
 
-  // Tangent velocity eased toward the input target. One walk
-  // speed, no run modifier, but starting and stopping take a
-  // moment instead of snapping. No input still moves while the
-  // velocity eases out.
+  // Kinematic tangent controller: wish direction from the
+  // camera frame this tick, velocity eased toward it, position
+  // integrated on the sphere, collision projected after.
+  // Facing is separate from velocity (below), so turning the
+  // body never steers the feet.
   let target = new THREE.Vector3();
   let desired = null;
-  if (len >= tuning.deadzone) {
+  if (active) {
     char.idleTime = 0;
     const nix = ix / Math.max(1, len), niz = iz / Math.max(1, len);
-    desired = desiredDir(nix, niz, char.dir);
+    desired = desiredDir(nix, niz, char.dir, char.heading);
     target = desired.clone().multiplyScalar(
       tuning.topSpeed * stickSpeedFraction(len, tuning));
-  } else {
-    clearDesiredLock();
+    // Do not re-accelerate into last tick's wall.
+    stripIntoTarget(target, char.contactAways, char.dir);
   }
-  // Keep velocity tangent where the character stands now.
   char.vel.addScaledVector(char.dir, -char.vel.dot(char.dir));
   stepWalkVelocity(char.vel, target, dt, tuning);
   const speed = char.vel.length();
-  char.moveAmt = easeAmount(char.moveAmt,
-    Math.min(1, speed / tuning.topSpeed), MOVE_AMT_RATE, dt);
-  if (speed < 0.02) {
+  if (speed < 0.02 && !desired) {
     char.vel.set(0, 0, 0);
     char.turnSm = easeAmount(char.turnSm, 0, MOVE_AMT_RATE, dt);
     char.idleTime += dt;
+    char.actualSpeed = 0; char.speedFrac = 0;
+    char.gaitAmp = easeAmount(char.gaitAmp, 0, MOVE_AMT_RATE, dt);
+    char.moveAmt = easeAmount(char.moveAmt, 0, MOVE_AMT_RATE, dt);
     // Standing still inside a trunk or wall (spawn, step
     // ashore, a tree planted on him) still pushes him out.
-    // Without this he only escaped once he walked, and the
-    // first walk step started deep inside the geometry.
-    applyCollision(char.dir.clone());
+    const res = applyCollision(char.dir.clone());
+    char.contactAways = (res.contacts || []).map(c => c.away);
     return false;
   }
-  const travel = char.vel.clone().normalize();
+  const startDir = char.dir.clone();
+  const travel = speed > 1e-6
+    ? char.vel.clone().normalize() : (desired || char.heading);
   const angle = (speed * dt) / R;
-  const axis = char.dir.clone().cross(travel).normalize();
+  const axis = char.dir.clone().cross(travel);
+  if (axis.lengthSq() < 1e-12) axis.copy(char.heading);
+  axis.normalize();
   // Swept substeps: no single step moves more than 0.06 units,
   // and collision sees the position before each substep, so
   // entry side is known and walls, fences and trunks cannot
@@ -178,30 +255,59 @@ export function moveCharacter(dt) {
     Math.max(1, Math.ceil((speed * dt) / 0.06)));
   const q = new THREE.Quaternion()
     .setFromAxisAngle(axis, angle / substeps);
+  const contacts = [];
   for (let i = 0; i < substeps; i++) {
     const prevDir = char.dir.clone();
     char.dir.applyQuaternion(q).normalize();
     char.heading.applyQuaternion(q);
     char.vel.applyQuaternion(q);
-    transportDesired(q);
-    char.heading.addScaledVector(char.dir, -char.heading.dot(char.dir)).normalize();
+    transportCamHeading(q);
+    char.heading.addScaledVector(char.dir,
+      -char.heading.dot(char.dir)).normalize();
     char.vel.addScaledVector(char.dir, -char.vel.dot(char.dir));
-    applyCollision(prevDir);
+    const res = applyCollision(prevDir);
+    if (res.contacts) contacts.push(...res.contacts);
   }
-  const face = (desired || travel).clone()
-    .addScaledVector(char.dir, -(desired || travel).dot(char.dir)).normalize();
-  // Lean into the turn: signed angle from heading to face,
-  // smoothed and clamped, read by placeCharacter as body roll.
+  char.contactAways = contacts.map(c => c.away);
+  // Actual ground covered, after collision. Animation, pose
+  // amount and the camera gate all read this, not the
+  // pre-collision velocity, so running at a wall no longer
+  // animates a full-speed run on the spot.
+  const displacement = startDir.angleTo(char.dir) * R;
+  char.actualSpeed = dt > 0 ? displacement / dt : 0;
+  char.speedFrac = Math.min(1, char.actualSpeed / tuning.topSpeed);
+  char.moveAmt = easeAmount(char.moveAmt, char.speedFrac,
+    MOVE_AMT_RATE, dt);
+  char.gaitAmp = easeAmount(char.gaitAmp,
+    gaitAmpFor(char.speedFrac), MOVE_AMT_RATE, dt);
+  // Facing: follow actual travel while moving at any real
+  // speed, the wish while nearly stopped. Facing the wish at
+  // full speed was the moonwalk: body turned, feet kept going
+  // the old way. Angle turn with a cap, never nlerp.
+  const postSpeed = char.vel.length();
+  const opposing = desired && postSpeed > 0.02 &&
+    desired.dot(char.vel) < 0;
+  const face = (postSpeed > 0.4 && !opposing
+    ? char.vel.clone().normalize()
+    : (desired || (postSpeed > 0.02
+      ? char.vel.clone().normalize() : char.heading)));
   const signed = Math.atan2(
     char.heading.clone().cross(face).dot(char.dir),
     char.heading.dot(face));
   const leanTarget = Math.max(-TURN_LEAN_MAX,
     Math.min(TURN_LEAN_MAX, signed * 0.35));
-  char.turnSm = easeAmount(char.turnSm, leanTarget, MOVE_AMT_RATE, dt);
-  char.heading.lerp(face, 1 - Math.exp(-dt * tuning.heading)).normalize();
-  // Stride rate rises as he shrinks, so feet match ground.
-  char.walkPhase += dt * speed * 3.4 / SCALE.travellerScale;
-  return speed > 0.12;
+  char.turnSm = easeAmount(char.turnSm, leanTarget,
+    MOVE_AMT_RATE, dt);
+  turnTowardTangent(char.heading, face, char.dir, dt,
+    tuning.heading, tuning.turnCap);
+  // Gait phase from ground actually covered. Feet match the
+  // ground at full swing and at a stroll; a wall stops the
+  // phase with the feet.
+  if (char.grounded) {
+    char.walkPhase += displacement *
+      gaitPhasePerUnit(Math.max(char.gaitAmp, 0.45));
+  }
+  return char.actualSpeed > 0.12;
 }
 
 export function updateJump(dt) {
@@ -222,15 +328,66 @@ export function updateJump(dt) {
   }
 }
 
-export function placeCharacter(dt, moving) {
-  const groundR = R + Math.max(heightAt(char.dir), SEA);
-  // Bench top in the grown dinghy, less the sail pose drop.
-  const seatLift = S.sailing ? 0.30 : 0;
-  const pos = char.dir.clone().multiplyScalar(groundR + char.jumpH + seatLift);
+export function placeCharacter(dt, moving, alpha = 1) {
+  // Sailing stays glued to the boat group, which is not
+  // interpolated; walking interpolates between physics steps.
+  const a01 = S.sailing ? 1 : (Number.isFinite(alpha)
+    ? Math.min(1, Math.max(0, alpha)) : 1);
+  // Teleports (board, step ashore, new planet) snap instead of
+  // sliding across the planet through the interpolation.
+  if (char.prevDir.angleTo(char.dir) > 0.05) resetRenderState();
+  slerpUnit(char.prevDir, char.dir, a01, char.renderDir);
+  slerpUnit(char.prevHeading, char.heading, a01,
+    char.renderHeading);
+  char.renderHeading.addScaledVector(char.renderDir,
+    -char.renderHeading.dot(char.renderDir));
+  if (char.renderHeading.lengthSq() < 1e-10) {
+    char.renderHeading.copy(char.heading);
+  } else char.renderHeading.normalize();
+  // Terrain height, smoothed. heightAt is exact and bumpy;
+  // snapping the feet and camera target to it every frame
+  // transmits every bump. The visual radius eases toward the
+  // true radius, and the render radius interpolates between
+  // physics steps on the same clock.
+  const trueGroundR = R +
+    Math.max(heightAt(char.renderDir), SEA);
+  if (char.visualGroundR === null || !(dt > 0)) {
+    char.visualGroundR = trueGroundR;
+  } else {
+    char.visualGroundR = easeAmount(char.visualGroundR,
+      trueGroundR, GROUND_SMOOTH_RATE, dt);
+    // Never float or sink more than a boot height for long:
+    // a cliff edge or step ashore catches up at once.
+    char.visualGroundR = Math.min(trueGroundR + 0.16,
+      Math.max(trueGroundR - 0.16, char.visualGroundR));
+  }
+  char.renderGroundR = char.visualGroundR;
+  const interpRadius = char.prevRadius +
+    (currentRadius() - char.prevRadius) * a01;
+  // Lift above ground (jump, boat seat) interpolates between
+  // physics steps; the ground itself is the smoothed radius.
+  const lift = interpRadius -
+    (R + Math.max(heightAt(char.dir), SEA));
+  const pos = char.renderDir.clone().multiplyScalar(
+    char.visualGroundR + lift);
   char.group.position.copy(pos);
-  // Basis: Y is up (the direction), local +Z faces along heading.
-  const y = char.dir.clone();
-  const z = char.heading.clone();
+  // Partial terrain-normal alignment: body up leans 45 percent
+  // toward the slope normal, smoothed, so hills tilt him
+  // without the full normal making him look glued sideways.
+  const normal = terrainNormal(char.renderDir);
+  const wantUp = slerpUnit(char.renderDir, normal,
+    NORMAL_ALIGN, new THREE.Vector3());
+  if (!char.visualUp || !(dt > 0)) {
+    char.visualUp = wantUp;
+  } else {
+    slerpUnit(char.visualUp, wantUp,
+      1 - Math.exp(-dt * 8), char.visualUp);
+  }
+  const y = char.visualUp.clone().normalize();
+  const z = char.renderHeading.clone()
+    .addScaledVector(y, -char.renderHeading.dot(y));
+  if (z.lengthSq() < 1e-10) z.copy(char.renderHeading);
+  z.normalize();
   const x = new THREE.Vector3().crossVectors(y, z).normalize();
   z.crossVectors(x, y).normalize();
   const m = new THREE.Matrix4().makeBasis(x, y, z);
@@ -243,6 +400,21 @@ export function placeCharacter(dt, moving) {
   blendPose(char.pose, target, Math.max(dt, 0.0001));
   const t = performance.now() * 0.001;
   const a = blendedAngles(char.pose, char.walkPhase, t);
+  // Swing amplitude scales with actual speed, and bob peaks at
+  // mid-stance (leg vertical, phase 0 and pi), not at leg
+  // extremes. The shared pose has fixed amplitude and
+  // abs(sin) bob; correct only the walk contribution here so
+  // other pieces keep their shared pose.
+  if (char.pose.walk > 0.001) {
+    const walk = poseAngles('walk', char.walkPhase, t);
+    const amp = Math.max(0.45, char.gaitAmp);
+    for (const key of ['legL', 'legR', 'armL', 'armR',
+      'twist', 'headYaw']) {
+      a[key] += walk[key] * char.pose.walk * (amp - 1);
+    }
+    a.bob = char.pose.walk * amp * 0.028 *
+      (1 + Math.cos(2 * char.walkPhase));
+  }
 
   // Landing squash is set on char by updateJump; hand it to
   // the shared pose applier, which decays it.

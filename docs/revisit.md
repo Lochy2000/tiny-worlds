@@ -111,6 +111,13 @@ Write down what is off, fix it, then tick.
       meets the ground, path and fence clear the walls.
       Marker small-planet-houses-2026-12-29.
       No Raise button, no on-screen title.
+- [ ] Movement smoothness, 31 Dec 2026: desktop WASD start,
+      stop, A/D strafe with no camera swing, S turn round
+      with no moonwalk, drag camera then hold W straight,
+      village walls slide without buzz, slopes keep boots
+      planted. Phone held stick sweep up, right, down
+      without release. Marker movement-smooth-2026-12-31
+      in hint and menu, both shells.
 - [ ] Atmosphere stage 1 (26 Dec 2026): sky is a gradient, never
       flat white. Dusk glows toward the sun, night stays readable.
       Day, Dusk and Night buttons removed 27 Dec 2026, the sun
