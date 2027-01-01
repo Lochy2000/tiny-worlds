@@ -377,3 +377,52 @@ Known limits: feel is judged on the live page, desktop
 first, phone stick sweep second. Sailing is not
 interpolated. The 180 turn backpedals briefly. Marker
 movement-smooth-2026-12-31 in hint and menu, both shells.
+
+## Rounded-world movement and camera follow, 31 Dec 2026
+
+Movement still felt off after the smoothness pass: the
+rounded world changed the feel. Radius 10, camera 10.8
+away, so walking rotates the whole frame about 12.6
+degrees a second at top speed, and anything with its own
+smoothing lag in that frame behaved differently by
+direction of travel: world-space camera lerp cutting the
+chord, camera up slerp tilting the horizon, gated align
+turning the input frame under a held W, terrain-normal
+body lean, eased ground radius, and surface speed rising
+on high ground.
+
+- Stable tangent frame by default: camera up is radial up
+  exactly, camera offset exact in the frame, body up
+  radial, ground radius exact on the interpolated
+  direction, angle step divided by ground radius and
+  slope stretch so surface speed is constant uphill,
+  downhill, high and low. Input read in the same frame
+  every tick, so W/A/D/S mean the same screen directions
+  everywhere. ?movement=current keeps the previous lags
+  for compare, no switcher on screen.
+- Camera auto-follow: the view forward eases behind his
+  heading inside the tangent frame, camHeading turning
+  and camYaw unwinding about radial up under one capped
+  swing budget (rate 3.0, cap 2.2 rad/s moving, gentler
+  idle), so pitch, distance and horizon roll stay exact.
+  Dragging overrides for 1.6 seconds after the last drag
+  movement. A and D strafe first; held, the camera swings
+  behind travel. A wish anchor (the view forward when the
+  input direction was chosen, parallel transported) keeps
+  held inputs straight while the camera swings; a new
+  direction re-anchors to the current view.
+
+Measured in the harness: input direction error 0.00
+degrees max over 24 positions x WASD, surface speed 2.05
+to 2.25 u/s, camera roll, pitch and distance constant to
+floating point; follow settles 90 degrees to within 5 in
+1.09s and 180 in 1.81s, held A, D, S and W+D end with
+view error under 6 degrees and net/path 1.0000.
+
+Code: `src/movement.js`, `src/planet.js`,
+`src/character.js`, `src/input.js`, `src/state.js`,
+`src/ui.js`, both index shells, `docs/movement.md`.
+Tests: `tests/harness.mjs`, round-frame and follow checks
+included. Marker movement-follow-2026-12-31 in hint and
+menu, both shells. Feel judged on the live page, desktop
+first.

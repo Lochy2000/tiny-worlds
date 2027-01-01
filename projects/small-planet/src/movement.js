@@ -21,6 +21,68 @@ export const CAMERA_SMOOTH_RATE = 16; // camera position ease, /s
 export const GROUND_SMOOTH_RATE = 9; // visual ground radius ease, /s
 export const NORMAL_ALIGN = 0.45;     // body up toward terrain normal
 
+// Rounded-world movement, 31 Dec 2026. Default is the stable
+// tangent frame: camera up is exactly the traveller's radial
+// up, camera offset is exactly the framing offset in that
+// frame, input is read in that frame, and surface speed is
+// constant whatever the terrain height or slope. The planet
+// rolls under him; screen movement is the same everywhere,
+// the Mario Galaxy arrangement. ?movement=current keeps the
+// 31 Dec smoothing lags (camera lerp, up slerp, gated align,
+// terrain-normal body tilt, ground-radius ease) for compare.
+// No switcher on screen.
+export const ROUND_MOVEMENT = (() => {
+  try {
+    return new URLSearchParams(location.search)
+      .get('movement') !== 'current';
+  } catch (e) { return true; }
+})();
+
+// Angle to advance for a constant surface speed. Ground
+// radius is R + height, so the old angle = speed*dt/R made
+// him up to about 10 percent faster on high ground and
+// slower in dips. Slope along travel stretches the surface
+// path by sqrt(1 + slope^2); divide that out too, so uphill,
+// downhill and flat all cover ground at the same rate.
+export function surfaceAngleStep(speed, dt, groundRadius,
+    slopeAlong = 0) {
+  const gr = Number.isFinite(groundRadius) && groundRadius > 1
+    ? groundRadius : 10;
+  const slope = Number.isFinite(slopeAlong) ? slopeAlong : 0;
+  return (speed * dt) / (gr * Math.sqrt(1 + slope * slope));
+}
+export function surfaceDisplacement(angle, groundRadius,
+    slopeAlong = 0) {
+  const gr = Number.isFinite(groundRadius) && groundRadius > 1
+    ? groundRadius : 10;
+  const slope = Number.isFinite(slopeAlong) ? slopeAlong : 0;
+  return angle * gr * Math.sqrt(1 + slope * slope);
+}
+// Orthonormal tangent frame at up, forward projected into it.
+// right is forward cross up, the D-key axis in wishDir.
+export function tangentFrame(up, forward) {
+  const u = up.clone().normalize();
+  let f = forward.clone().addScaledVector(u, -forward.dot(u));
+  if (f.lengthSq() < 1e-10) {
+    const seed = Math.abs(u.y) < 0.9
+      ? new THREE.Vector3(0, 1, 0) : new THREE.Vector3(1, 0, 0);
+    f = seed.addScaledVector(u, -seed.dot(u));
+  }
+  f.normalize();
+  const right = f.clone().cross(u).normalize();
+  return { up: u, forward: f, right };
+}
+// Camera offset in the tangent frame: behind forward by yaw,
+// raised by pitch, at dist. Same numbers at every point on
+// the planet, so framing cannot drift with position.
+export function cameraOffsetInFrame(frame, yaw, pitch, dist) {
+  const back = frame.forward.clone().negate()
+    .applyAxisAngle(frame.up, yaw || 0);
+  return back.multiplyScalar(Math.cos(pitch))
+    .addScaledVector(frame.up, Math.sin(pitch))
+    .normalize().multiplyScalar(dist);
+}
+
 export const CAMERA_K = 38;           // spring stiffness
 export const CAMERA_C = 2 * Math.sqrt(38); // critical damping, 12.33
 export const CAM_DIST_MIN = 2.6;      // zoom target limits
@@ -175,6 +237,94 @@ export function cameraFollowGate({ inputForward = 0, camYaw = 0,
     ramp(Math.cos(camYaw), 0.75, 0.95) *
     ramp(headingDotCam, 0.55, 0.9) *
     Math.min(1, Math.max(0, speedFrac));
+}
+
+// Camera auto-follow behind the traveller, 31 Dec 2026.
+// The round frame made the camera heading fully independent,
+// so after a strafe or a drag the screen no longer moved the
+// way he was looking. Now the view forward eases behind his
+// heading inside the tangent frame: camHeading turns and
+// camYaw unwinds, both about radial up, so pitch, distance
+// and horizon roll stay exact while the bearing swings.
+// Dragging overrides for a grace period, then it eases back.
+// A and D still strafe first (screen left and right); held,
+// the camera swings behind the travel direction and the
+// strafe becomes the new forward. S turns him toward the
+// camera and the view swings round behind him. The wish
+// anchor in input.js keeps a held input on a straight path
+// while this swings, so follow cannot spiral the walk.
+export const CAM_FOLLOW_RATE = 3.0;   // view error ease, /s
+export const CAM_FOLLOW_CAP = 2.2;    // view swing cap, rad/s
+export const CAM_FOLLOW_IDLE_RATE = 1.6;
+export const CAM_FOLLOW_IDLE_CAP = 1.1;
+export const CAM_DRAG_GRACE = 1.6;    // seconds after a drag
+export function wrapAngle(a) {
+  let x = Number.isFinite(a) ? a : 0;
+  while (x > Math.PI) x -= Math.PI * 2;
+  while (x <= -Math.PI) x += Math.PI * 2;
+  return x;
+}
+// Signed angle from a to b about up, matching applyAxisAngle:
+// rotating a by this angle about up lands on b.
+export function signedTangentAngle(a, b, up) {
+  return Math.atan2(a.clone().cross(b).dot(up), a.dot(b));
+}
+export function cameraFollowActive({ overrideT = 0,
+    sailing = false } = {}) {
+  return !(overrideT > 0) && !sailing;
+}
+// One follow step. Mutates camHeading, returns the new
+// camYaw and the view error left, in radians. The total
+// swing this step is capped and eased as one budget, split
+// between unwinding camYaw and turning camHeading, so a
+// dragged offset and a strafe cannot stack into a whip.
+export function followCameraFrame(camHeading, camYaw, heading,
+    up, dt, opts = {}) {
+  const yaw = wrapAngle(camYaw || 0);
+  if (!(dt > 0) || !isFiniteVec(camHeading) ||
+      !isFiniteVec(heading) || !isFiniteVec(up)) {
+    return { camYaw: yaw, error: 0 };
+  }
+  const u = up.clone().normalize();
+  const view = camHeading.clone()
+    .addScaledVector(u, -camHeading.dot(u));
+  const face = heading.clone()
+    .addScaledVector(u, -heading.dot(u));
+  if (view.lengthSq() < 1e-10 || face.lengthSq() < 1e-10) {
+    return { camYaw: yaw, error: 0 };
+  }
+  view.normalize().applyAxisAngle(u, yaw);
+  face.normalize();
+  const error = signedTangentAngle(face, view, u);
+  if (Math.abs(error) < 0.002 && Math.abs(yaw) < 0.002) {
+    camHeading.copy(face);
+    return { camYaw: 0, error: 0 };
+  }
+  const rate = Number.isFinite(opts.rate)
+    ? opts.rate : CAM_FOLLOW_RATE;
+  const cap = Number.isFinite(opts.cap)
+    ? opts.cap : CAM_FOLLOW_CAP;
+  // Error is heading offset plus camYaw. Reduce both toward
+  // zero, sharing one swing budget in proportion to their
+  // size, so a dragged yaw that cancels a heading offset
+  // still unwinds without the view overshooting.
+  const headError = wrapAngle(error - yaw);
+  const total = Math.abs(headError) + Math.abs(yaw);
+  const ease = 1 - Math.exp(-dt * rate);
+  const budget = cap * dt;
+  const share = part => total > 1e-9
+    ? budget * Math.abs(part) / total : 0;
+  const clampStep = (part) => Math.sign(part) * Math.min(
+    Math.abs(part), Math.abs(part) * ease, share(part));
+  const yawStep = clampStep(yaw);
+  const headStep = clampStep(headError);
+  const step = yawStep + headStep;
+  if (Math.abs(headStep) > 1e-12) {
+    camHeading.applyAxisAngle(u, -headStep)
+      .addScaledVector(u, -camHeading.dot(u)).normalize();
+  }
+  return { camYaw: wrapAngle(yaw - yawStep),
+    error: error - step };
 }
 
 // Stick hysteresis: a resting thumb near the deadzone edge

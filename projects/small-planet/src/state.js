@@ -43,11 +43,16 @@ export const S = {
   sunTime: 0, suppressBoard: false,
   wakeTimer: 0,
   // camera state, written by input.js, read by planet.js.
-  // camHeading is the independent camera heading (tangent
-  // vector, null until snapCamera): input.js reads it for
-  // camera-relative WASD, character.js parallel transports it
-  // as he walks, planet.js aligns it slowly and only through
-  // the gate in movement.js.
+  // camHeading is the camera heading (tangent vector, null
+  // until snapCamera): character.js parallel transports it
+  // as he walks, planet.js eases it behind his heading in
+  // the tangent frame, and a drag sets camOverrideT so the
+  // follow waits before easing back. inputHeading is the
+  // wish anchor: the view forward when the current input
+  // direction was chosen, transported with him, so a held
+  // input walks straight while the camera swings behind.
   camYaw: 0, camPitch: 0.58, camDist: 7.4, camZoom: 1,
-  camHeading: null
+  camHeading: null, camOverrideT: 0,
+  inputHeading: null, inputAnchorAngle: 0,
+  inputWasActive: false
 };

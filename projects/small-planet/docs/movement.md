@@ -145,3 +145,100 @@ animation and stride, and camera-relative input, below.
   round. Judged on the live page, not in Node.
 - Visual ground smoothing can float or sink the feet up to
   0.16 units on sharp crests. Watch boot contact on slopes.
+
+## Rounded world, 31 Dec 2026
+
+Marker movement-round-2026-12-31.
+Lochlann: movement still off, the rounded world changes
+the feel, movement should be smooth throughout and the
+same. He was right about the mechanism. The planet radius
+is 10 and the camera sits 10.8 away, so walking rotates
+the whole frame at about 12.6 degrees a second at top
+speed. Anything in that frame with its own smoothing lag
+behaves differently depending on direction of travel:
+
+- Camera position lerped in world space toward a desired
+  point that is itself rotating round the ball. The lerp
+  cuts the chord, so distance and bearing lag varied.
+- Camera up slerped toward radial up at 8/s, so the
+  horizon tilted transiently, most when strafing.
+- Gated camera align turned the input frame under a held
+  W by an amount that depended on heading history.
+- Body up leaned 45 percent toward the terrain normal,
+  smoothed, so tilt varied with slope and direction.
+- Visual ground radius eased, feet sank and floated by
+  up to 0.16 depending on which way the hill ran.
+- Angle step was speed / R, so surface speed rose on
+  high ground and fell in dips, about 10 percent across
+  the terrain height range, more on slopes.
+
+Fix is the stable tangent frame, the Mario Galaxy
+arrangement: local up is radial up everywhere, camera
+turns with up so the planet rolls under the traveller
+and he stays upright on screen. Camera offset is exact
+in that frame (no world-space lerp, no up slerp), camera
+heading parallel transported and auto-followed behind
+his heading in the frame (next section),
+body up is radial up, ground radius is exact on the
+render-interpolated direction, and the angle step divides
+by ground radius and slope stretch so surface speed is
+constant uphill, downhill, high and low. Input is read
+in the same frame every tick, so W/A/D/S mean the same
+screen directions at every point on the planet.
+
+?movement=current keeps the smoothing lags for compare.
+No switcher on screen.
+
+Measured in the harness, 24 positions spread over the
+sphere, W/A/D/S each, settled then 2s: input direction
+error in the camera frame 0.00 degrees max, surface
+speed 2.05 to 2.25 u/s (terrain and collision residue,
+top speed 2.2), camera roll, pitch and distance constant
+to floating point. Start, stop and turn timings from the
+pass above are unchanged. Feel still wants a live check:
+exact framing removes lag, and if it reads too rigid the
+next knob is a small lag in the tangent frame only, never
+in world space.
+
+Sources for this pass:
+
+- Tiny planet gravity, camera follows up so the planet
+  rolls under the character:
+  https://soyouwannagame.dev/watch/planet-gravity?code=true
+- Spherical planet controller, up from position, camera
+  forward projected onto the tangent plane:
+  https://burnwoodinteractive.com/devlog/threejs-spherical-planet-character-controller
+
+## Camera follow, 31 Dec 2026
+
+Marker movement-follow-2026-12-31, pushed 1 Jan 2027
+with the round frame above.
+The round frame alone left the camera heading independent,
+so after a strafe, an S turn or a drag the screen did not
+move the way he was looking. Now the view forward eases
+behind his heading inside the tangent frame: camHeading
+turns and camYaw unwinds about radial up under one capped
+swing budget (rate 3.0, cap 2.2 rad/s moving; gentler idle),
+so pitch, distance and horizon roll stay exact while the
+bearing swings. Dragging overrides for 1.6 seconds after
+the last drag movement, then the view eases back behind
+him. Sailing keeps its own framing.
+
+A and D still strafe first, screen left and right. Held,
+the camera swings behind the travel direction and the
+strafe becomes the new forward. S turns him toward the
+camera and the view swings round behind him. W is always
+screen up when chosen. A held input walks straight while
+the camera swings because the wish is anchored: the view
+forward when the input direction was chosen is parallel
+transported with him, and choosing a new direction (key
+change, stick sweep past about 20 degrees) re-anchors to
+the current view. Recomputing the wish from the swinging
+camera every tick is what spiralled held diagonals before.
+
+Measured in the harness: follow settles a 90 degree error
+to within 5 degrees in 1.09s and 180 degrees in 1.81s,
+swing capped every tick; held A, D, S and W+D with follow
+running end with view error under 6 degrees and net/path
+1.0000, no spiral; a full W lap keeps view error, roll
+and pitch constant. Feel wants his desktop check.

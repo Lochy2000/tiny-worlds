@@ -19,7 +19,8 @@ import { stepWalkVelocity, easeAmount, MOVE_AMT_RATE,
   TURN_LEAN_MAX, moveTuning, stickSpeedFraction,
   turnTowardTangent, nextInputActive, stripIntoTarget,
   gaitPhasePerUnit, gaitAmpFor, slerpUnit,
-  GROUND_SMOOTH_RATE, NORMAL_ALIGN }
+  GROUND_SMOOTH_RATE, NORMAL_ALIGN, ROUND_MOVEMENT,
+  surfaceAngleStep, surfaceDisplacement }
   from './movement.js';
 import { buildTraveller, poseTargets, blendPose, blendedAngles,
   poseAngles, applyTravellerPose } from '../../../shared/traveller3d.js';
@@ -162,18 +163,21 @@ function currentRadius() {
   const groundR = R + Math.max(heightAt(char.dir), SEA);
   return groundR + char.jumpH + (S.sailing ? 0.30 : 0);
 }
-// Parallel transport the independent camera heading with the
-// same rotation that moved the traveller, so the camera frame
-// keeps its bearing on the surface instead of twisting as he
-// walks round the planet.
+// Parallel transport the camera heading and the wish anchor
+// with the same rotation that moved the traveller, so both
+// keep their bearing on the surface instead of twisting as
+// he walks round the planet. The anchor is what keeps a
+// held input straight while the camera swings behind him.
 function transportCamHeading(q) {
-  if (!S.camHeading) return;
-  S.camHeading.applyQuaternion(q);
-  S.camHeading.addScaledVector(char.dir,
-    -S.camHeading.dot(char.dir));
-  if (S.camHeading.lengthSq() < 1e-10) {
-    S.camHeading.copy(char.heading);
-  } else S.camHeading.normalize();
+  for (const key of ['camHeading', 'inputHeading']) {
+    const v = S[key];
+    if (!v) continue;
+    v.applyQuaternion(q);
+    v.addScaledVector(char.dir, -v.dot(char.dir));
+    if (v.lengthSq() < 1e-10) {
+      v.copy(char.heading);
+    } else v.normalize();
+  }
 }
 
 export function moveCharacter(dt) {
@@ -181,6 +185,9 @@ export function moveCharacter(dt) {
   const tuning = moveTuning();
   char.inputActive = nextInputActive(char.inputActive, len);
   const active = char.inputActive && len > tuning.deadzone;
+  // Released input drops the wish anchor, so the next press
+  // is relative to wherever the camera looks then.
+  if (!active) clearDesiredLock();
   char.inputForward = active ? iz / Math.max(1, len) : 0;
   if (S.sailing) {
     char.vel.set(0, 0, 0);
@@ -192,7 +199,11 @@ export function moveCharacter(dt) {
     }
     char.idleTime = 0;
     const nix = ix / Math.max(1, len), niz = iz / Math.max(1, len);
-    const desired = desiredDir(nix, niz, char.dir, char.heading);
+    // Sailing steers relative to the camera each tick, no
+    // wish anchor and no auto-follow: the boat framing has
+    // its own yaw offset and the hull turns slowly.
+    const desired = desiredDir(nix, niz, char.dir, char.heading,
+      { lock: false });
     const prevDir = char.dir.clone();
     const moving = sailStep(dt, desired,
       stickSpeedFraction(len, tuning));
@@ -242,7 +253,24 @@ export function moveCharacter(dt) {
   const startDir = char.dir.clone();
   const travel = speed > 1e-6
     ? char.vel.clone().normalize() : (desired || char.heading);
-  const angle = (speed * dt) / R;
+  // Constant surface speed round the ball: angle from the
+  // ground radius here and the slope along travel, not the
+  // bare planet radius. High ground and hills no longer
+  // change how fast he covers ground.
+  const groundR = R + Math.max(heightAt(char.dir), SEA);
+  let slopeAlong = 0;
+  if (ROUND_MOVEMENT) {
+    const e = 0.02;
+    const ahead = char.dir.clone().multiplyScalar(Math.cos(e))
+      .addScaledVector(travel, Math.sin(e)).normalize();
+    const behind = char.dir.clone().multiplyScalar(Math.cos(e))
+      .addScaledVector(travel, -Math.sin(e)).normalize();
+    slopeAlong = (Math.max(heightAt(ahead), SEA) -
+      Math.max(heightAt(behind), SEA)) / (2 * e * groundR);
+  }
+  const angle = ROUND_MOVEMENT
+    ? surfaceAngleStep(speed, dt, groundR, slopeAlong)
+    : (speed * dt) / R;
   const axis = char.dir.clone().cross(travel);
   if (axis.lengthSq() < 1e-12) axis.copy(char.heading);
   axis.normalize();
@@ -273,7 +301,10 @@ export function moveCharacter(dt) {
   // amount and the camera gate all read this, not the
   // pre-collision velocity, so running at a wall no longer
   // animates a full-speed run on the spot.
-  const displacement = startDir.angleTo(char.dir) * R;
+  const displacement = ROUND_MOVEMENT
+    ? surfaceDisplacement(startDir.angleTo(char.dir),
+        groundR, slopeAlong)
+    : startDir.angleTo(char.dir) * R;
   char.actualSpeed = dt > 0 ? displacement / dt : 0;
   char.speedFrac = Math.min(1, char.actualSpeed / tuning.topSpeed);
   char.moveAmt = easeAmount(char.moveAmt, char.speedFrac,
@@ -351,7 +382,11 @@ export function placeCharacter(dt, moving, alpha = 1) {
   // physics steps on the same clock.
   const trueGroundR = R +
     Math.max(heightAt(char.renderDir), SEA);
-  if (char.visualGroundR === null || !(dt > 0)) {
+  if (char.visualGroundR === null || !(dt > 0) ||
+      ROUND_MOVEMENT) {
+    // Exact radius on the interpolated direction: the ease
+    // lagged every slope by a boot height, so feet sank and
+    // floated depending on which way the hill ran.
     char.visualGroundR = trueGroundR;
   } else {
     char.visualGroundR = easeAmount(char.visualGroundR,
@@ -374,10 +409,15 @@ export function placeCharacter(dt, moving, alpha = 1) {
   // Partial terrain-normal alignment: body up leans 45 percent
   // toward the slope normal, smoothed, so hills tilt him
   // without the full normal making him look glued sideways.
-  const normal = terrainNormal(char.renderDir);
-  const wantUp = slerpUnit(char.renderDir, normal,
-    NORMAL_ALIGN, new THREE.Vector3());
-  if (!char.visualUp || !(dt > 0)) {
+  // Body up is radial up, exactly, in the round frame. The
+  // old 45 percent terrain-normal lean, smoothed, tilted him
+  // by different amounts on different slopes, so the same
+  // walk looked and felt different round the planet.
+  const wantUp = ROUND_MOVEMENT
+    ? char.renderDir.clone()
+    : slerpUnit(char.renderDir, terrainNormal(char.renderDir),
+        NORMAL_ALIGN, new THREE.Vector3());
+  if (!char.visualUp || !(dt > 0) || ROUND_MOVEMENT) {
     char.visualUp = wantUp;
   } else {
     slerpUnit(char.visualUp, wantUp,

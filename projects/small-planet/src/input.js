@@ -8,7 +8,7 @@ import { caption, setHint, scheduleHintFade, PC_HINT, TOUCH_HINT,
   updateSailUI, setSoundLabel } from './ui.js';
 import { ensureAudio } from './audio.js';
 import { CAM_DIST_MIN, CAM_DIST_MAX, CAM_PITCH_MIN, CAM_PITCH_MAX,
-  wishDir } from './movement.js';
+  CAM_DRAG_GRACE, wrapAngle, wishDir } from './movement.js';
 
 export const keys = {};
 export const stickVec = { x: 0, y: 0 };
@@ -146,6 +146,10 @@ canvas.addEventListener('pointermove', e => {
     return;
   }
   if (!dragging) return;
+  // Dragging overrides the auto-follow. It stays overridden
+  // for a grace period after the last drag movement, then
+  // planet.js eases the view back behind him.
+  S.camOverrideT = CAM_DRAG_GRACE;
   S.camYaw -= (e.clientX - lastX) * 0.005;
   S.camPitch = THREE.MathUtils.clamp(
     S.camPitch + (e.clientY - lastY) * 0.004,
@@ -224,26 +228,30 @@ export function readInput() {
   return { ix, iz, len: Math.hypot(ix, iz) };
 }
 
-// Camera-relative input, recomputed every physics tick,
-// 31 Dec 2026. W is away from the camera, D is screen right,
-// whatever the traveller heading is. The old direction lock
-// captured a world direction on press and transported it,
-// which fought the auto-follow camera and made A/D/S swing
-// the view. Now the camera heading is independent: it is
-// parallel transported as he walks (character.js), the player
-// drags it with camYaw, and planet.js aligns it behind him
-// slowly only while he pushes forward with an undragged view.
-// So recomputing the wish from the camera frame each tick
-// cannot run in circles, a held stick sweep turns with the
-// thumb with no release, and strafing never swings the camera.
+// Camera-relative input with a wish anchor, 31 Dec 2026.
+// W is away from the camera and D is screen right when the
+// input direction is chosen. The camera then auto-follows
+// behind his heading (planet.js), including after a strafe
+// or an S turn, so the screen ends up moving the way he is
+// looking. Recomputing the wish from the swinging camera
+// every tick would spiral a held diagonal, the old gated
+// align fault, so the wish is anchored instead: the view
+// forward at the moment the input direction was chosen is
+// stored in S.inputHeading and parallel transported with
+// him (character.js). A held input therefore walks a
+// straight great-circle path while the camera swings.
+// Choosing a new direction, a key change or a stick sweep
+// past about 20 degrees, re-anchors to the current view,
+// so W after a strafe swing is screen up again and a held
+// stick sweep still turns with the thumb, no release.
 //
-// The camera frame is S.camHeading rotated by camYaw: that is
-// the view forward planet.js builds the camera from, before
-// pitch. Using the frame instead of the rendered camera matrix
-// keeps input off the smoothed camera position, so camera lag
-// cannot feed back into steering. Without a camera frame yet
-// (harness, first frame) the rendered camera is asked, and
-// failing that the fallback facing the caller passes.
+// The camera frame is S.camHeading rotated by camYaw: that
+// is the view forward planet.js builds the camera from,
+// before pitch. Using the frame instead of the rendered
+// camera matrix keeps input off the camera position, so
+// camera motion cannot feed back into steering. Without a
+// camera frame yet (harness, first frame) the rendered
+// camera is asked, and failing that the fallback facing.
 export function cameraForward(up, fallback) {
   if (S.camHeading && S.camHeading.lengthSq() > 1e-8) {
     return S.camHeading.clone()
@@ -256,11 +264,37 @@ export function cameraForward(up, fallback) {
   }
   return fallback ? fallback.clone() : null;
 }
-export function desiredDir(ix, iz, up, fallback) {
-  return wishDir(ix, iz, up, cameraForward(up, fallback), fallback);
+const REANCHOR_ANGLE = 0.35; // about 20 degrees of input turn
+export function desiredDir(ix, iz, up, fallback, opts = {}) {
+  if (opts.lock === false) {
+    return wishDir(ix, iz, up, cameraForward(up, fallback),
+      fallback);
+  }
+  const angle = Math.atan2(ix, iz);
+  const view = cameraForward(up, fallback);
+  const anchor = S.inputHeading;
+  const stale = !S.inputWasActive || !anchor ||
+    anchor.lengthSq() < 1e-8 ||
+    Math.abs(wrapAngle(angle - S.inputAnchorAngle)) >
+      REANCHOR_ANGLE;
+  if (stale && view) {
+    const flat = view.clone()
+      .addScaledVector(up, -view.dot(up));
+    if (flat.lengthSq() > 1e-8) {
+      S.inputHeading = flat.normalize();
+      S.inputAnchorAngle = angle;
+    }
+  }
+  S.inputWasActive = true;
+  const frame = S.inputHeading || view;
+  return wishDir(ix, iz, up, frame, fallback);
 }
-// Kept for boat.js and older callers. There is no lock to
-// transport or clear any more; the camera heading transport
-// lives in character.js where the movement rotation is known.
-export function transportDesired(q) { /* no lock since 31 Dec */ }
-export function clearDesiredLock() { /* no lock since 31 Dec */ }
+// Input released: the next press anchors to wherever the
+// camera is looking then. Transport of the anchor with the
+// movement rotation lives in character.js.
+export function transportDesired(q) { /* transported there */ }
+export function clearDesiredLock() {
+  S.inputWasActive = false;
+  S.inputHeading = null;
+  S.inputAnchorAngle = 0;
+}

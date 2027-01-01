@@ -4,7 +4,7 @@
 
 import { S } from './state.js';
 
-export const BUILD_MARKER = 'small-planet-houses-2026-12-29';
+export const BUILD_MARKER = 'movement-follow-2026-12-31';
 
 const captionEl = document.getElementById('caption');
 let captionTimer = 0;

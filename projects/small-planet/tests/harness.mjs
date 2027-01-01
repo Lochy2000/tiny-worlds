@@ -493,7 +493,7 @@ function setChar(dir, heading) {
       h.includes('id="jumpBtn"')));
   check('build marker visible in hint and menu, both shells',
     [rootHtml, projHtml].every(h =>
-      (h.match(/movement-smooth-2026-12-31/g) || []).length >= 3));
+      (h.match(/movement-follow-2026-12-31/g) || []).length >= 3));
   check('root shell keeps project links in the menu',
     rootHtml.includes('projects/parcel-island/') &&
     rootHtml.includes('projects/collapse-village/') &&
@@ -1291,6 +1291,194 @@ function setChar(dir, heading) {
     mainSrc.includes('snapshotPrev()') &&
     mainSrc.includes('placeCharacter(dt, moving, alpha)') &&
     mainSrc.includes('updateCamera(dt, time, alpha)'));
+// Rounded-world frame: same screen movement everywhere.
+  // Walk W/A/D/S from many positions and orientations; input
+  // direction in the camera tangent frame, surface speed and
+  // camera offset geometry must not depend on where he is.
+  {
+    let maxAngleErr = 0, minSpeed = 9, maxSpeed = 0;
+    let maxRoll = 0, maxPitchErr = 0, maxDistErr = 0;
+    const dirs = [];
+    for (let i = 0; i < 24; i++) {
+      const y = 1 - (i / 23) * 2, r = Math.sqrt(1 - y * y);
+      const a = i * 2.399963;
+      dirs.push(new THREE.Vector3(r * Math.cos(a), y, r * Math.sin(a)));
+    }
+    for (const startDir of dirs) {
+      for (const [key, ix, iz] of [['KeyW',0,1],['KeyD',1,0],
+          ['KeyS',0,-1],['KeyA',-1,0]]) {
+        setChar(startDir, new THREE.Vector3(0, 0, -1));
+        S.colliders = [];
+        input.keys[key] = true;
+        run(4); // settle to top speed, wherever this is
+        const f0 = movement.tangentFrame(char.dir, S.camHeading);
+        const p0 = char.dir.clone();
+        const off0 = movement.cameraOffsetInFrame(f0, 0, 0.74, 10.8);
+        run(2);
+        const f1 = movement.tangentFrame(char.dir, S.camHeading);
+        // Travel direction in the start camera frame.
+        const travel = char.dir.clone().addScaledVector(p0,
+          -char.dir.dot(p0)).normalize();
+        const want = movement.wishDir(ix, iz, p0, f0.forward, f0.forward);
+        maxAngleErr = Math.max(maxAngleErr,
+          travel.angleTo(want) * 180 / Math.PI);
+        const surf = movement.surfaceDisplacement(
+          p0.angleTo(char.dir), R + Math.max(planet.heightAt(char.dir), 0));
+        minSpeed = Math.min(minSpeed, surf / 2);
+        maxSpeed = Math.max(maxSpeed, surf / 2);
+        // Camera geometry in frame: roll is right dot up,
+        // pitch from offset dot up, dist is offset length.
+        const off1 = movement.cameraOffsetInFrame(f1, 0, 0.74, 10.8);
+        maxRoll = Math.max(maxRoll,
+          Math.abs(f1.right.dot(f1.up)));
+        maxPitchErr = Math.max(maxPitchErr, Math.abs(
+          Math.asin(off1.clone().normalize().dot(f1.up)) - 0.74));
+        maxDistErr = Math.max(maxDistErr,
+          Math.abs(off1.length() - 10.8), Math.abs(off0.length() - 10.8));
+        delete input.keys[key];
+      }
+    }
+    check('round frame: input angle same at 24 positions x WASD',
+      maxAngleErr < 6, `max err ${maxAngleErr.toFixed(2)}deg`);
+    check('round frame: surface speed same everywhere',
+      minSpeed > 1.9 && maxSpeed < 2.45,
+      `${minSpeed.toFixed(2)}..${maxSpeed.toFixed(2)} u/s`);
+    check('round frame: camera roll/pitch/dist constant',
+      maxRoll < 1e-9 && maxPitchErr < 1e-9 && maxDistErr < 1e-9,
+      `roll ${maxRoll.toExponential(1)} pitchErr ${maxPitchErr.toExponential(1)}`);
+    check('surface angle step compensates height and slope',
+      Math.abs(movement.surfaceDisplacement(
+        movement.surfaceAngleStep(2.2, 1, 11, 0.5), 11, 0.5) - 2.2) < 1e-9 &&
+      movement.surfaceAngleStep(2.2, 1, 11, 0) <
+        movement.surfaceAngleStep(2.2, 1, 10, 0));
+    const planetSrc = readFileSync(
+      new URL('../src/planet.js', import.meta.url), 'utf8');
+    const charSrc = readFileSync(
+      new URL('../src/character.js', import.meta.url), 'utf8');
+    check('round frame wired, current behind query only',
+      movement.ROUND_MOVEMENT === true &&
+      planetSrc.includes('ROUND_MOVEMENT') &&
+      charSrc.includes('surfaceAngleStep') &&
+      !rootHtml4.includes('movement=current'));
+  }
+  // Camera auto-follow behind heading, 31 Dec 2026. The
+  // round frame alone left the camera independent, so the
+  // screen moved a different way from his face after a
+  // strafe, S turn or drag. Follow swings the bearing in
+  // the tangent frame; the wish anchor keeps held inputs
+  // on straight paths while it swings.
+  {
+    const upF = new THREE.Vector3(0, 1, 0);
+    for (const [deg, limit] of [[90, 1.6], [180, 2.4]]) {
+      const heading = new THREE.Vector3(0, 0, -1);
+      const camH = heading.clone()
+        .applyAxisAngle(upF, deg * Math.PI / 180);
+      let yaw = 0, t = 0, capOk = true;
+      let err = deg * Math.PI / 180;
+      while (Math.abs(err) > 0.087 && t < 5) {
+        const prevErr = err;
+        const res = movement.followCameraFrame(camH, yaw,
+          heading, upF, DT, { rate: movement.CAM_FOLLOW_RATE,
+            cap: movement.CAM_FOLLOW_CAP });
+        yaw = res.camYaw; err = res.error;
+        if (Math.abs(prevErr - err) >
+            movement.CAM_FOLLOW_CAP * DT + 1e-9) capOk = false;
+        t += DT;
+      }
+      check(`camera follow ${deg}deg behind heading, capped`,
+        t < limit && capOk,
+        `${t.toFixed(2)}s to within 5deg`);
+    }
+    // Dragged yaw unwinds to zero, view ends behind him.
+    const heading = new THREE.Vector3(0, 0, -1);
+    const camH = heading.clone();
+    let yaw = 1.2, err = 1.2;
+    for (let i = 0; i < 360; i++) {
+      const res = movement.followCameraFrame(camH, yaw,
+        heading, upF, DT,
+        { rate: movement.CAM_FOLLOW_IDLE_RATE,
+          cap: movement.CAM_FOLLOW_IDLE_CAP });
+      yaw = res.camYaw; err = res.error;
+    }
+    check('dragged camYaw eases back behind him',
+      Math.abs(yaw) < 0.05 && Math.abs(err) < 0.087,
+      `yaw ${yaw.toFixed(3)}, err ${(err * 180 / Math.PI).toFixed(1)}deg`);
+    check('drag override pauses follow, then releases',
+      !movement.cameraFollowActive({ overrideT: 1 }) &&
+      movement.cameraFollowActive({ overrideT: 0 }) &&
+      !movement.cameraFollowActive({ sailing: true }));
+    // Integration: strafe, S and diagonal held while the
+    // camera swings behind travel. Path must stay straight
+    // (wish anchor) and view error must settle small.
+    const viewError = () => {
+      const view = S.camHeading.clone()
+        .applyAxisAngle(char.dir, S.camYaw || 0);
+      return Math.abs(movement.signedTangentAngle(
+        char.heading, view, char.dir)) * 180 / Math.PI;
+    };
+    const followTick = () => {
+      moveCharacter(DT);
+      const res = movement.followCameraFrame(S.camHeading,
+        S.camYaw, char.heading, char.dir, DT,
+        { rate: movement.CAM_FOLLOW_RATE,
+          cap: movement.CAM_FOLLOW_CAP });
+      S.camYaw = res.camYaw;
+    };
+    for (const [keys, label, seconds] of [
+        [['KeyD'], 'D strafe', 3],
+        [['KeyA'], 'A strafe', 3],
+        [['KeyS'], 'S turn', 4],
+        [['KeyW', 'KeyD'], 'W+D diagonal', 4]]) {
+      setChar(start, new THREE.Vector3(0, 0, -1));
+      S.colliders = [];
+      for (const k of keys) input.keys[k] = true;
+      const p0 = char.dir.clone();
+      let path = 0, prev = char.dir.clone();
+      const n = Math.round(seconds / DT);
+      for (let i = 0; i < n; i++) {
+        followTick();
+        path += prev.angleTo(char.dir);
+        prev = char.dir.clone();
+      }
+      const net = p0.angleTo(char.dir);
+      check(`${label}: camera swings behind, path straight`,
+        viewError() < 6 && net / path > 0.97,
+        `view err ${viewError().toFixed(1)}deg, net/path ${(net / path).toFixed(4)}`);
+      for (const k of keys) delete input.keys[k];
+    }
+    // Full lap holding W with follow: error stays small and
+    // framing geometry constant the whole way round.
+    setChar(start, new THREE.Vector3(0, 0, -1));
+    S.colliders = [];
+    input.keys.KeyW = true;
+    let maxErr = 0, maxRollF = 0, maxPitchF = 0;
+    for (let i = 0; i < Math.round(32 / DT); i++) {
+      followTick();
+      if (i > 240) {
+        maxErr = Math.max(maxErr, viewError());
+        const f = movement.tangentFrame(char.dir, S.camHeading);
+        const off = movement.cameraOffsetInFrame(f, S.camYaw,
+          0.74, 10.8);
+        maxRollF = Math.max(maxRollF, Math.abs(f.right.dot(f.up)));
+        maxPitchF = Math.max(maxPitchF, Math.abs(
+          Math.asin(off.clone().normalize().dot(f.up)) - 0.74));
+      }
+    }
+    delete input.keys.KeyW;
+    check('lap with follow: error, roll, pitch constant',
+      maxErr < 3 && maxRollF < 1e-9 && maxPitchF < 1e-9,
+      `max view err ${maxErr.toFixed(2)}deg over lap`);
+    const planetSrc2 = readFileSync(
+      new URL('../src/planet.js', import.meta.url), 'utf8');
+    const inputSrc2 = readFileSync(
+      new URL('../src/input.js', import.meta.url), 'utf8');
+    check('follow and drag grace wired, no switcher',
+      planetSrc2.includes('followCameraFrame') &&
+      planetSrc2.includes('cameraFollowActive') &&
+      inputSrc2.includes('CAM_DRAG_GRACE') &&
+      inputSrc2.includes('inputHeading') &&
+      !rootHtml4.includes('movement=follow'));
+  }
   check('Raise, logo, Plant and Rain stay gone',
     [rootHtml4, projHtml4].every(h =>
       !h.includes('>Raise<') && !h.includes('>Plant<') &&

@@ -16,7 +16,11 @@ import { stepCameraSpring, isFiniteVec, CAM_DIST_MIN, CAM_DIST_MAX,
   CAMERA_MARGIN, CAMERA_MIN_FRAMING,
   fadeOpacityForBlocker, aheadConeBlockers, moveTuning,
   cameraFollowGate, turnTowardTangent, CAMERA_SMOOTH_RATE,
-  slerpUnit }
+  followCameraFrame, cameraFollowActive,
+  CAM_FOLLOW_RATE, CAM_FOLLOW_CAP,
+  CAM_FOLLOW_IDLE_RATE, CAM_FOLLOW_IDLE_CAP,
+  slerpUnit, ROUND_MOVEMENT, tangentFrame,
+  cameraOffsetInFrame }
   from './movement.js';
 
 // Terrain height is a pure function of direction. The mesh, the
@@ -1106,12 +1110,18 @@ function cameraDesired(dt = 0) {
   const dist = THREE.MathUtils.clamp(frame.dist * S.camZoom,
     CAM_DIST_MIN, CAM_DIST_MAX + 3);
   const up = renderDirNow();
-  // Independent camera heading, 31 Dec 2026. It is parallel
-  // transported as he walks (character.js) and dragged by the
-  // player (camYaw). It aligns behind him slowly, and only
-  // through the gate: pushing forward, view not dragged away,
-  // already facing roughly where the camera looks. A, D and S
-  // never swing it, so camera-relative input cannot fight it.
+  // Camera heading, 31 Dec 2026. Parallel transported as he
+  // walks (character.js), dragged by the player (camYaw),
+  // and auto-followed behind his heading in the tangent
+  // frame so the screen moves the way he is looking. The
+  // round frame alone left the camera independent, which
+  // read as the screen going a different way from his face
+  // after any strafe, S turn or drag. Follow turns only the
+  // bearing about radial up, so pitch, distance and horizon
+  // roll stay exact, and the wish anchor in input.js keeps
+  // a held input straight while the view swings. Dragging
+  // overrides for a grace period, then it eases back.
+  // Sailing keeps its own framing.
   if (!S.camHeading || S.camHeading.lengthSq() < 1e-8) {
     S.camHeading = char.heading.clone();
   }
@@ -1120,22 +1130,39 @@ function cameraDesired(dt = 0) {
     S.camHeading.copy(char.heading);
   } else S.camHeading.normalize();
   if (dt > 0) {
-    const follow = moveTuning().camFollow;
-    const gate = cameraFollowGate({
-      inputForward: char.inputForward || 0,
-      camYaw: S.camYaw || 0,
-      headingDotCam: char.heading.dot(S.camHeading),
-      speedFrac: char.speedFrac || 0
-    });
-    if (gate > 0.001) {
-      turnTowardTangent(S.camHeading, char.heading, up, dt,
-        follow * gate, follow * gate);
+    S.camOverrideT = Math.max(0, (S.camOverrideT || 0) - dt);
+    if (ROUND_MOVEMENT && cameraFollowActive({
+        overrideT: S.camOverrideT, sailing: S.sailing })) {
+      const moving = (char.speedFrac || 0) > 0.12;
+      const followed = followCameraFrame(S.camHeading,
+        S.camYaw, char.heading, up, dt, moving
+          ? { rate: CAM_FOLLOW_RATE, cap: CAM_FOLLOW_CAP }
+          : { rate: CAM_FOLLOW_IDLE_RATE,
+              cap: CAM_FOLLOW_IDLE_CAP });
+      S.camYaw = followed.camYaw;
+    } else if (!ROUND_MOVEMENT) {
+      // Current compare only: the old gated align, kept so
+      // ?movement=current still shows the previous faults.
+      const follow = moveTuning().camFollow;
+      const gate = cameraFollowGate({
+        inputForward: char.inputForward || 0,
+        camYaw: S.camYaw || 0,
+        headingDotCam: char.heading.dot(S.camHeading),
+        speedFrac: char.speedFrac || 0
+      });
+      if (gate > 0.001) {
+        turnTowardTangent(S.camHeading, char.heading, up, dt,
+          follow * gate, follow * gate);
+      }
     }
   }
   const back = S.camHeading.clone().negate()
     .applyAxisAngle(up, S.camYaw + frame.yawOffset);
-  const offset = back.multiplyScalar(Math.cos(pitch))
-    .addScaledVector(up, Math.sin(pitch)).normalize();
+  const offset = ROUND_MOVEMENT
+    ? cameraOffsetInFrame(tangentFrame(up, S.camHeading),
+        S.camYaw + frame.yawOffset, pitch, 1)
+    : back.multiplyScalar(Math.cos(pitch))
+        .addScaledVector(up, Math.sin(pitch)).normalize();
   const target = cameraTarget(frame);
   camTargetPos = target;
   const desired = target.clone().addScaledVector(offset, dist);
@@ -1173,6 +1200,9 @@ export function snapCamera() {
   camFrame = null;
   camDesiredDir = null;
   S.camHeading = null;
+  S.camOverrideT = 0;
+  S.inputHeading = null;
+  S.inputWasActive = false;
   for (const group of [...fadedGroups]) setGroupFade(group, 1);
   fadedGroups.clear();
   sharedMats = null;
@@ -1203,7 +1233,14 @@ export function updateCamera(dt, time, alpha = 1) {
   // terrain bumps do not transmit. Distance and pitch still
   // cannot jitter from blockers: nothing recalculates them.
   // A teleport-sized gap snaps instead of swooping.
-  if (!(dt > 0) || camPos.distanceTo(desired) > 2.5) {
+  if (!(dt > 0) || camPos.distanceTo(desired) > 2.5 ||
+      ROUND_MOVEMENT) {
+    // Exact offset in the tangent frame. Desired already
+    // comes from the render-interpolated traveller, so it is
+    // smooth; lerping toward it in world space cut the chord
+    // as the frame rotated round the ball, shrinking and
+    // lagging the framing by an amount that varied with
+    // direction of travel.
     camPos.copy(desired);
   } else {
     camPos.lerp(desired, 1 - Math.exp(-dt * CAMERA_SMOOTH_RATE));
@@ -1211,7 +1248,8 @@ export function updateCamera(dt, time, alpha = 1) {
   camVel.set(0, 0, 0);
   updateOccluderFades(camFadeTargets, dt);
   S.camera.position.copy(camPos);
-  slerpUnit(camUp, renderDirNow(),
+  if (ROUND_MOVEMENT) camUp.copy(renderDirNow());
+  else slerpUnit(camUp, renderDirNow(),
     1 - Math.exp(-dt * 8), camUp);
   if (!isFiniteVec(camUp) || camUp.lengthSq() < 0.5) {
     camUp.copy(renderDirNow());

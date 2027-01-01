@@ -139,6 +139,16 @@ There is a message bottle drifting near it.
   Top speed stays 2.2, wide raised camera and canopy-only
   fade unchanged. Notes and numbers in docs/movement.md.
   Marker movement-smooth-2026-12-31.
+- Rounded-world movement and camera follow (31 Dec 2026):
+  stable tangent frame, so screen movement, surface speed
+  and framing are the same everywhere on the planet; camera
+  up is radial up exactly and the planet rolls under him.
+  The view eases behind his heading after a strafe, an S
+  turn or a drag, with a wish anchor so held inputs walk
+  straight while it swings. ?movement=current keeps the
+  previous lags for compare, no switcher on screen. Notes
+  and numbers in docs/movement.md. Marker
+  movement-follow-2026-12-31.
 - Village of three houses with paths, fences and lamps. Trees,
   bushes, rocks, flowers and grass, mostly instanced.
 - Character with walk, jump, idle look-around, blink and

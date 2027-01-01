@@ -118,6 +118,21 @@ Write down what is off, fix it, then tick.
       planted. Phone held stick sweep up, right, down
       without release. Marker movement-smooth-2026-12-31
       in hint and menu, both shells.
+- [ ] Rounded-world movement, 31 Dec 2026: walk W, A, D
+      and S for a full lap and across slopes, same speed
+      and screen direction everywhere, horizon level, no
+      tilt when strafing, boots planted uphill and down.
+      Compare ?movement=current. Marker
+      movement-round-2026-12-31 in hint and menu, both
+      shells.
+- [ ] Camera follow, 31 Dec 2026: hold D and A, camera
+      swings behind travel and path stays straight; hold
+      S, view swings round behind him; W+D diagonal does
+      not spiral; drag to look sideways, release, view
+      eases back behind him; W is screen up after every
+      swing. Desktop WASD and phone stick sweep. Marker
+      movement-follow-2026-12-31 in hint and menu, both
+      shells.
 - [ ] Atmosphere stage 1 (26 Dec 2026): sky is a gradient, never
       flat white. Dusk glows toward the sun, night stays readable.
       Day, Dusk and Night buttons removed 27 Dec 2026, the sun
