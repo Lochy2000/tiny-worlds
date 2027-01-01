@@ -497,7 +497,7 @@ export function makeHouse(dir) {
   g.userData = { dir, lift: -0.03, spin, style: HOUSE_VARIANT, index,
     houseScale: dims.scale, dims, houseGround: true,
     foundationLayers, grounding: bestGround };
-  const house = { windowMat, smoke, smokeOrigin, dir, group: g, fade: 1 };
+  const house = { windowMat, smoke, smokeOrigin, dir, group: g, fade: 1, index, spin, dims };
   S.houses.push(house);
   // Houses block movement. Footprint collision, not a big
   // circle: core half extents plus traveller radius, turned by

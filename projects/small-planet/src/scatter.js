@@ -8,7 +8,7 @@ import * as THREE from 'three';
 import { COL, SEA, R, scaledCount, angleForUnits } from './config.js';
 import { S } from './state.js';
 import { heightAt, slopeAt, groundPoint, randomDir, findLand, randomTangent, alignToNormal, biomeAt, UP_Y } from './planet.js';
-import { varyColour, hexColour } from './atmosphere.js';
+import { varyColour, hexColour, biomeWeights } from './atmosphere.js';
 import { SCALE } from '../../../shared/scale.js';
 
 // Camera occluder contract lives in state.js.
@@ -80,9 +80,13 @@ export function scatter(geometry, material, count, accept, scaleRange, lift = 0,
     // Per-instance colour so a field of trees is not one stamp.
     // Material colour is white where tint is used; the instance
     // colour carries the base, varied per item.
-    const base = Array.isArray(tint) ? tint : hexColour(tint);
     const c = new THREE.Color();
     items.forEach((item, i) => {
+      // Tint may be a hex, an [r,g,b] array, or a function
+      // of the item (biome species pick their own colour).
+      const chosen = typeof tint === 'function' ? tint(item) : tint;
+      const base = Array.isArray(chosen) ? chosen
+        : hexColour(chosen);
       const v = varyColour(base, S.rand);
       c.setRGB(v[0], v[1], v[2], THREE.SRGBColorSpace);
       mesh.setColorAt(i, c);
@@ -370,7 +374,8 @@ export function makeTree(scale = SCALE.treeHeight / 1.42) {
   // Tag for whoever places it. tools.js replaces userData when
   // planting, so collision.js also spots planted trees by
   // shape; keep trunk plus two crowns as the first children.
-  g.userData = { kind: 'planted', treeScale: scale };
+  g.userData = { kind: 'planted', treeScale: scale,
+    clearRadius: 0.55 * scale };
   return g;
 }
 
@@ -410,89 +415,182 @@ export function scatterNature() {
 // settlement), so the occluder list resets here and settlement
 // and planted trees append to it. Colliders reset in world.js.
 S.cameraOccluders = [];
-// Scatter. Accept rules keep trees off beaches and cliffs.
-const trunkGeo = new THREE.CylinderGeometry(0.05, 0.08, 0.5, 6);
-trunkGeo.translate(0, 0.25, 0);
-const topGeo = new THREE.IcosahedronGeometry(0.42, 0);
-topGeo.translate(0, 0.85, 0);
-// Trees thin out in dry country and crowd in lush country.
-const treeRule = (h, s, dir) => {
-  if (!(h > 0.16 && h < 0.95 && s < 0.6)) return false;
-  const b = biomeAt(dir);
-  return S.rand() > b.dry * 0.72;
+// Biomes pass, 1 Jan 2027. Each biome gets its own tree
+// silhouette, not one tree tinted four ways: round open
+// crowns in meadow, vertical tiered pines in cold country,
+// wide layered broadleaf in lush country, flat angular
+// scrub crowns in dry country. Accept rules are probability
+// mixes on the biome weights, so species thin and thicken
+// across the same noisy borders the ground uses. Counts
+// are capped and every species is instanced: two or three
+// draw calls each, however many stand on the planet.
+const keepProb = (b, meadow, dry, lush, cold) => {
+  // Normalised weights: a wet cold hillside is a mix of
+  // lush and cold, not both at full strength, so species
+  // share transition ground instead of stacking there.
+  const w = biomeWeights(b);
+  // Squared and renormalised: borders sharpen so a species
+  // is mostly in its own country, with a genuine mix only
+  // where the weights are genuinely close.
+  const sq = { meadow: w.meadow ** 2, dry: w.dry ** 2,
+    lush: w.lush ** 2, cold: w.cold ** 2 };
+  const total = sq.meadow + sq.dry + sq.lush + sq.cold || 1;
+  return Math.max(0.02, Math.min(1,
+    (sq.meadow * meadow + sq.dry * dry + sq.lush * lush +
+      sq.cold * cold) / total));
 };
-// Trunks and canopies share one placement list so they line up.
-const trees = scatter(trunkGeo,
-  new THREE.MeshStandardMaterial({ color: COL.trunk, roughness: 1 }),
-  scaledCount(130, 300), treeRule, [1.8, 2.7], 0, null, item => {
-    item.kind = 'tree';
-    item.clearRadius = 0.55 * item.scale; // canopy reach
-    // Trunk blocks, canopy does not: he walks under the crown
-    // and round the trunk. Radius includes the player.
-    S.colliders.push({
-      dir: item.dir, kind: 'tree', item, height: 1.6,
-      radiusUnits: 0.10 * item.scale + 0.14
+// One tree species: trunk, canopy and optional second crown
+// sharing one placement list, tinted per instance, trunk
+// collider, canopy occluder (canopy-only fade, as ever).
+function treeSpecies(spec) {
+  const entry = scatter(spec.trunkGeo,
+    new THREE.MeshStandardMaterial({ color: spec.trunk,
+      roughness: 1 }),
+    spec.count, spec.accept, spec.scaleRange, 0, null,
+    item => {
+      item.kind = spec.kind;
+      item.clearRadius = spec.clear * item.scale;
+      S.colliders.push({
+        dir: item.dir, kind: 'tree', item, height: 1.6,
+        radiusUnits: 0.10 * item.scale + 0.14
+      });
+      scatterOccluder({
+        dir: item.dir, lift: spec.lift * item.scale,
+        radius: spec.occluder * item.scale, group: null,
+        kind: spec.kind, item
+      });
     });
-    scatterOccluder({
-      dir: item.dir, lift: 0.95 * item.scale,
-      radius: 0.54 * item.scale, group: null, kind: 'tree', item
+  const canopyMeshes = [];
+  for (const layer of spec.layers) {
+    const mesh = fadeableInstanced(layer.geo,
+      new THREE.MeshStandardMaterial({ color: '#FFFFFF',
+        flatShading: true, roughness: 1 }),
+      entry.items.length);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    const c = new THREE.Color();
+    entry.items.forEach((item, i) => {
+      const v = varyColour(hexColour(layer.tint(item)), S.rand);
+      c.setRGB(v[0], v[1], v[2], THREE.SRGBColorSpace);
+      mesh.setColorAt(i, c);
     });
-  }); // about 3.20 tall
-const canopies = fadeableInstanced(topGeo,
-  new THREE.MeshStandardMaterial({ color: '#FFFFFF', flatShading: true, roughness: 1 }),
-  trees.items.length);
-canopies.castShadow = true;
-canopies.receiveShadow = true;
-{
-  const c = new THREE.Color();
-  trees.items.forEach((item, i) => {
-    const b = biomeAt(item.dir);
-    const base = b.cold > 0.45 ? '#41604F'
-      : b.dry > 0.45 ? '#7A7A45' : '#4A6B3F';
-    const v = varyColour(hexColour(base), S.rand);
-    c.setRGB(v[0], v[1], v[2], THREE.SRGBColorSpace);
-    canopies.setColorAt(i, c);
-  });
-  if (canopies.instanceColor) canopies.instanceColor.needsUpdate = true;
+    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+    const layerEntry = { mesh, items: entry.items };
+    S.instanced.push(layerEntry);
+    seatInstanced(layerEntry);
+    canopyMeshes.push(mesh);
+  }
+  for (const item of entry.items) {
+    item.fadeMeshes = [entry.mesh, ...canopyMeshes];
+    item.canopyFadeMeshes = canopyMeshes;
+    item.trunkFadeMeshes = [entry.mesh];
+  }
+  S.world.add(entry.mesh, ...canopyMeshes);
+  return entry;
 }
-const canopyEntry = { mesh: canopies, items: trees.items };
-S.instanced.push(canopyEntry);
-seatInstanced(canopyEntry);
-// Second crown, same placements, smaller and offset in the
-// geometry so the instancing stays one extra draw call.
-const crown2Geo = new THREE.IcosahedronGeometry(0.28, 0);
-crown2Geo.translate(0.20, 1.14, 0.10);
-const crowns2 = fadeableInstanced(crown2Geo,
-  new THREE.MeshStandardMaterial({
-    color: '#FFFFFF', flatShading: true, roughness: 1 }),
-  trees.items.length);
-crowns2.castShadow = true;
-crowns2.receiveShadow = true;
-{
-  const c = new THREE.Color();
-  trees.items.forEach((item, i) => {
-    const v = varyColour(hexColour('#71915A'), S.rand);
-    c.setRGB(v[0], v[1], v[2], THREE.SRGBColorSpace);
-    crowns2.setColorAt(i, c);
-  });
-  if (crowns2.instanceColor) crowns2.instanceColor.needsUpdate = true;
-}
-const crown2Entry = { mesh: crowns2, items: trees.items };
-S.instanced.push(crown2Entry);
-seatInstanced(crown2Entry);
-for (const item of trees.items) {
-  item.fadeMeshes = [trees.mesh, canopies, crowns2];
-  item.canopyFadeMeshes = [canopies, crowns2];
-  item.trunkFadeMeshes = [trees.mesh];
-}
-S.treeItems = trees.items;
-S.world.add(trees.mesh, canopies, crowns2);
+const geoAt = (geo, x, y, z) => { geo.translate(x, y, z); return geo; };
 
+// Meadow: round open crown plus offset second crown, the
+// original tree. Thins hard into dry and cold country.
+const trees = treeSpecies({
+  kind: 'tree', trunk: COL.trunk, count: scaledCount(72, 155),
+  scaleRange: [1.8, 2.7], clear: 0.55, lift: 0.95,
+  occluder: 0.54,
+  trunkGeo: geoAt(new THREE.CylinderGeometry(0.05, 0.08, 0.5, 6),
+    0, 0.25, 0),
+  accept: (h, s, dir) => h > 0.16 && h < 0.95 && s < 0.6 &&
+    S.rand() < keepProb(biomeAt(dir), 1, 0.10, 0.42, 0.06),
+  layers: [
+    { geo: geoAt(new THREE.IcosahedronGeometry(0.42, 0), 0, 0.85, 0),
+      tint: item => biomeAt(item.dir).lush > 0.4
+        ? '#3E7D4E' : '#5E9A4A' },
+    { geo: geoAt(new THREE.IcosahedronGeometry(0.28, 0),
+        0.20, 1.14, 0.10),
+      tint: () => '#79B657' }
+  ]
+});
+S.treeItems = trees.items;
+
+// Cold: tiered pines, narrow and vertical, snow-dusted top
+// tier. Dense where cold weight is high, absent elsewhere.
+treeSpecies({
+  kind: 'pine', trunk: '#4E3A2A', count: scaledCount(52, 115),
+  scaleRange: [1.15, 1.8], clear: 0.42, lift: 1.15,
+  occluder: 0.44,
+  trunkGeo: geoAt(new THREE.CylinderGeometry(0.04, 0.07, 0.7, 6),
+    0, 0.35, 0),
+  accept: (h, s, dir) => h > 0.16 && h < 1.08 && s < 0.68 &&
+    S.rand() < keepProb(biomeAt(dir), 0.02, 0.01, 0.08, 1),
+  layers: [
+    { geo: geoAt(new THREE.ConeGeometry(0.48, 1.35, 7), 0, 1.05, 0),
+      tint: () => '#2F5D4A' },
+    { geo: geoAt(new THREE.ConeGeometry(0.33, 1.05, 7), 0, 1.68, 0),
+      tint: () => S.rand() < 0.45 ? '#7E9A8E' : '#356650' }
+  ]
+});
+
+// Lush: broad layered canopy, wider than tall, crowding in
+// wet country. Two flattened layers read as one deep crown.
+const lushCanopy = new THREE.IcosahedronGeometry(0.58, 0);
+lushCanopy.scale(1.3, 0.58, 1.3);
+const lushTop = new THREE.IcosahedronGeometry(0.42, 0);
+lushTop.scale(1.25, 0.55, 1.25);
+treeSpecies({
+  kind: 'lush', trunk: '#5A4632', count: scaledCount(50, 115),
+  scaleRange: [1.7, 2.5], clear: 0.82, lift: 0.95,
+  occluder: 0.78,
+  trunkGeo: geoAt(new THREE.CylinderGeometry(0.07, 0.11, 0.65, 6),
+    0, 0.32, 0),
+  accept: (h, s, dir) => h > 0.14 && h < 0.88 && s < 0.58 &&
+    S.rand() < keepProb(biomeAt(dir), 0.04, 0.01, 1, 0.02),
+  layers: [
+    { geo: geoAt(lushCanopy, 0, 0.92, 0),
+      tint: () => S.rand() < 0.4 ? '#2F6245' : '#3E7D4E' },
+    { geo: geoAt(lushTop, 0.16, 1.22, 0.08),
+      tint: () => '#4C8A57' }
+  ]
+});
+
+// Dry: flat angular scrub crown on a short trunk, sage and
+// rust, sparse even in its own country so dry ground reads
+// open. Dodecahedron, squashed and tilted, never round.
+const dryCanopy = new THREE.DodecahedronGeometry(0.44, 0);
+dryCanopy.scale(1.35, 0.48, 1.05);
+if (dryCanopy.rotateZ) dryCanopy.rotateZ(0.16);
+treeSpecies({
+  kind: 'drytree', trunk: '#6B4A2E', count: scaledCount(40, 90),
+  scaleRange: [1.3, 2.1], clear: 0.62, lift: 0.8,
+  occluder: 0.58,
+  trunkGeo: geoAt(new THREE.CylinderGeometry(0.045, 0.09, 0.55, 6),
+    0, 0.27, 0),
+  accept: (h, s, dir) => h > 0.14 && h < 0.92 && s < 0.66 &&
+    S.rand() < keepProb(biomeAt(dir), 0.05, 0.72, 0.01, 0.02),
+  layers: [
+    { geo: geoAt(dryCanopy, 0, 0.78, 0),
+      tint: () => ['#8A9A6B', '#A88A52', '#9A6A4A']
+        [Math.floor(S.rand() * 3)] }
+  ]
+});
+
+// Rocks: common in dry and cold country and on slopes,
+// sparse in lush. Tint follows the biome rock family.
+const biomePick = (item, table) => {
+  const name = biomeAt(item.dir).name;
+  const options = table[name];
+  return options[Math.floor(S.rand() * options.length)];
+};
 const rockGeo = new THREE.DodecahedronGeometry(0.22, 0);
 rockGeo.translate(0, 0.1, 0);
 S.world.add(scatter(rockGeo,
   new THREE.MeshStandardMaterial({ color: '#FFFFFF', flatShading: true, roughness: 1 }),
-  scaledCount(70, 170), (h, s) => h > 0.05 && h < 1.15, [0.7, 2.0], 0, '#8A8178', (item, entry) => {
+  scaledCount(70, 170),
+  (h, s, dir) => h > 0.05 && h < 1.15 &&
+    S.rand() < keepProb(biomeAt(dir), 0.55, 1, 0.4, 0.95) + s * 0.3,
+  [0.7, 2.0], 0,
+  item => biomePick(item, {
+    meadow: ['#8A8178'], dry: ['#9A6A4A', '#A44A38', '#8A8178'],
+    lush: ['#5E6B55', '#6E7A5E'], cold: ['#7E8B94', '#B9CED8'] }),
+  (item, entry) => {
     item.kind = 'rock';
     item.clearRadius = 0.26 * item.scale;
     item.fadeMeshes = [entry.mesh];
@@ -510,42 +608,78 @@ S.world.add(scatter(rockGeo,
     });
   }).mesh);
 
+// Tufts: dense meadow and lush, sparse dry, pale and thin
+// in cold country where snow does the ground cover.
 const tuftGeo = new THREE.ConeGeometry(0.09, 0.3, 5);
 tuftGeo.translate(0, 0.15, 0);
 S.world.add(scatter(tuftGeo,
   new THREE.MeshStandardMaterial({ color: '#FFFFFF', flatShading: true, roughness: 1 }),
-  scaledCount(320, 760), (h, s) => h > 0.12 && h < 0.8 && s < 0.7, [0.9, 1.8], 0, '#71915A',
+  scaledCount(320, 760),
+  (h, s, dir) => h > 0.12 && h < 0.85 && s < 0.7 &&
+    S.rand() < keepProb(biomeAt(dir), 1, 0.32, 1, 0.30),
+  [0.9, 1.8], 0,
+  item => biomePick(item, {
+    meadow: ['#79B657', '#A8C86B'], dry: ['#C2A15C', '#8A9A6B'],
+    lush: ['#3E7D4E', '#2F6245'], cold: ['#B9CED8', '#8AA5A0'] }),
   item => { item.kind = 'grass';
     item.clearRadius = 0.12 * item.scale; }).mesh);
 
+// Flowers: meadow is the flower country, lush second, dry
+// gets rust and cream sparsely, cold gets white and pale
+// blue like snowdrops through the snow.
 const flowerGeo = new THREE.IcosahedronGeometry(0.08, 0);
 flowerGeo.translate(0, 0.22, 0);
 S.world.add(scatter(flowerGeo,
   new THREE.MeshStandardMaterial({ color: '#FFFFFF', flatShading: true, roughness: 1 }),
-  scaledCount(90, 220), (h, s) => h > 0.14 && h < 0.7 && s < 0.5, [1.0, 1.7], 0, '#C98A1B',
+  scaledCount(90, 220),
+  (h, s, dir) => h > 0.14 && h < 0.7 && s < 0.5 &&
+    S.rand() < keepProb(biomeAt(dir), 1, 0.26, 0.72, 0.20),
+  [1.0, 1.7], 0,
+  item => biomePick(item, {
+    meadow: ['#F3EFE6', '#E8B4C8', '#C98A1B', '#A63A2A'],
+    dry: ['#C48B4A', '#F3EFE6'],
+    lush: ['#E8B4C8', '#F3EFE6', '#C9A7E8'],
+    cold: ['#F3EFE6', '#B9CED8'] }),
   item => { item.kind = 'flower';
     item.clearRadius = 0.12 * item.scale; }).mesh);
 
-// Bushes and mossy rocks, S.instanced like the trees.
+// Bushes: lush and meadow thickets, dry sage scrub, low
+// cold heather. Soft: occlude the camera, never block him.
 const bushGeo = new THREE.IcosahedronGeometry(0.3, 0);
 bushGeo.translate(0, 0.2, 0); bushGeo.scale(1, 0.75, 1);
 S.world.add(scatter(bushGeo,
   new THREE.MeshStandardMaterial({ color: '#FFFFFF', flatShading: true, roughness: 1 }),
-  scaledCount(80, 200), (h, s) => h > 0.14 && h < 0.8 && s < 0.6, [0.9, 1.9], 0, '#55703F', (item, entry) => {
+  scaledCount(80, 200),
+  (h, s, dir) => h > 0.14 && h < 0.85 && s < 0.6 &&
+    S.rand() < keepProb(biomeAt(dir), 0.85, 0.55, 1, 0.45),
+  [0.9, 1.9], 0,
+  item => biomePick(item, {
+    meadow: ['#5E9A4A'], dry: ['#8A9A6B', '#A88A52'],
+    lush: ['#2F6245', '#3E7D4E'], cold: ['#6E7E7A', '#8A6E7E'] }),
+  (item, entry) => {
     item.kind = 'bush';
     item.clearRadius = 0.36 * item.scale;
     item.fadeMeshes = [entry.mesh];
-    // Bushes are soft: occlude the camera, never block him.
     scatterOccluder({
       dir: item.dir, lift: 0.28 * item.scale,
       radius: 0.34 * item.scale, group: null, kind: 'bush', item
     });
   }).mesh);
+
+// Second rock family, mossy in lush, rusty in dry, icy in
+// cold. Same collider rule as the first family.
 const mossGeo = new THREE.DodecahedronGeometry(0.24, 0);
 mossGeo.translate(0, 0.1, 0);
 S.world.add(scatter(mossGeo,
   new THREE.MeshStandardMaterial({ color: '#FFFFFF', flatShading: true, roughness: 1 }),
-  scaledCount(45, 115), (h, s) => h > 0.1 && h < 1.0, [0.8, 1.9], 0, '#6E7A5E', (item, entry) => {
+  scaledCount(45, 115),
+  (h, s, dir) => h > 0.1 && h < 1.05 &&
+    S.rand() < keepProb(biomeAt(dir), 0.5, 0.9, 0.85, 0.9),
+  [0.8, 1.9], 0,
+  item => biomePick(item, {
+    meadow: ['#6E7A5E'], dry: ['#9A6A4A'],
+    lush: ['#4C6B4A', '#5E7A52'], cold: ['#93A8B2', '#DDE8EC'] }),
+  (item, entry) => {
     item.kind = 'rock';
     item.clearRadius = 0.28 * item.scale;
     item.fadeMeshes = [entry.mesh];
@@ -560,29 +694,86 @@ S.world.add(scatter(mossGeo,
       radius: 0.27 * item.scale, group: null, kind: 'rock', item
     });
   }).mesh);
-// Flower patches: clustered, not evenly spread.
+
+// Lush ferns: flat layered cones under the broadleaf, the
+// dense understorey that makes lush feel crowded at ankle
+// height too. One instanced draw call, capped.
+const fernGeo = new THREE.ConeGeometry(0.34, 0.42, 6);
+fernGeo.translate(0, 0.18, 0); fernGeo.scale(1, 0.72, 1);
+S.world.add(scatter(fernGeo,
+  new THREE.MeshStandardMaterial({ color: '#FFFFFF', flatShading: true, roughness: 1 }),
+  scaledCount(52, 125),
+  (h, s, dir) => h > 0.13 && h < 0.8 && s < 0.6 &&
+    S.rand() < keepProb(biomeAt(dir), 0.03, 0.01, 1, 0.02),
+  [0.8, 1.6], 0,
+  () => ['#2F6245', '#3E7D4E', '#4C8A57']
+    [Math.floor(S.rand() * 3)],
+  item => { item.kind = 'fern';
+    item.clearRadius = 0.36 * item.scale; }).mesh);
+
+// Cold shards: thin pale ice and rock spikes standing out
+// of the snow, vertical like the pines. Big ones block.
+const shardGeo = new THREE.ConeGeometry(0.15, 0.78, 5);
+shardGeo.translate(0, 0.34, 0);
+if (shardGeo.rotateZ) shardGeo.rotateZ(0.10);
+S.world.add(scatter(shardGeo,
+  new THREE.MeshStandardMaterial({ color: '#FFFFFF', flatShading: true, roughness: 0.6 }),
+  scaledCount(32, 75),
+  (h, s, dir) => h > 0.18 && h < 1.15 && s < 0.75 &&
+    S.rand() < keepProb(biomeAt(dir), 0.01, 0.02, 0.01, 1),
+  [0.7, 1.7], 0,
+  () => ['#DDE8EC', '#B9CED8', '#93A8B2']
+    [Math.floor(S.rand() * 3)],
+  item => { item.kind = 'shard';
+    item.clearRadius = 0.20 * item.scale;
+    if (item.scale >= 1.35) {
+      S.colliders.push({
+        dir: item.dir, kind: 'rock', item, height: 0.8,
+        radiusUnits: 0.16 * item.scale + 0.10
+      });
+    } }).mesh);
+
+// Flower patches: clustered, not evenly spread, and mostly
+// meadow or lush. Placed groups carry a clear radius so
+// house and landmark clearing can remove them: the tag
+// the bigger-world build was missing.
 for (let patch = 0; patch < scaledCount(14, 34); patch++) {
-  const centre = findLand(0.16, 0.65, 0.45, 120);
+  let centre = findLand(0.16, 0.65, 0.45, 120);
+  for (let tries = 0; tries < 6; tries++) {
+    const b = biomeAt(centre);
+    if (b.meadow + b.lush > 0.55) break;
+    centre = findLand(0.16, 0.65, 0.45, 120);
+  }
   for (let i = 0; i < 7; i++) {
     const dir = centre.clone()
       .addScaledVector(randomTangent(centre),
         S.rand() * angleForUnits(0.5)).normalize();
     if (heightAt(dir) < SEA + 0.05) continue;
     const f = makeFlower(); f.scale.setScalar(1.35);
-    f.userData = { dir, lift: 0, spin: S.rand() * Math.PI * 2 };
+    f.userData = { dir, lift: 0, kind: 'flower',
+      clearRadius: 0.16, spin: S.rand() * Math.PI * 2 };
     S.placed.push(f); S.world.add(f);
   }
 }
 // Bare trees as individual groups; there are only a few.
+// They belong to dry and cold country now, with the clear
+// radius tag and a group on the collider so clearing a
+// house or landmark footprint disables both.
 for (let i = 0; i < scaledCount(16, 38); i++) {
-  const dir = findLand(0.2, 0.95, 0.65, 160);
+  let dir = findLand(0.2, 0.95, 0.65, 160);
+  for (let tries = 0; tries < 8; tries++) {
+    const b = biomeAt(dir);
+    if (b.dry + b.cold > 0.5) break;
+    dir = findLand(0.2, 0.95, 0.65, 160);
+  }
   const t = makeBareTree();
   const scale = 2.0 + S.rand() * 0.8;
   t.scale.setScalar(scale);
-  t.userData = { dir, lift: 0, spin: S.rand() * Math.PI * 2 };
+  t.userData = { dir, lift: 0, kind: 'bare',
+    clearRadius: 0.42 * scale, spin: S.rand() * Math.PI * 2 };
   S.placed.push(t); S.world.add(t);
   S.colliders.push({
-    dir: dir.clone(), kind: 'bare', height: 1.6,
+    dir: dir.clone(), kind: 'bare', height: 1.6, group: t,
     radiusUnits: 0.10 * scale + 0.14
   });
   scatterOccluder({

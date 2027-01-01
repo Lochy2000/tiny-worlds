@@ -38,6 +38,26 @@ export const COL = {
   stone: new THREE.Color('#8A8178')
 };
 
+// Biome palette, 1 Jan 2027. Two ground tones per biome,
+// shared neutrals for rock, sand, snow and timber so the
+// four regions read as one planet, not four stickers.
+// atmosphere.js holds the same hexes as plain arrays for
+// the Node harness; keep the two in step.
+export const BIOME_COL = {
+  meadow: ['#79B657', '#A8C86B'],
+  dry: ['#D9B36C', '#C48B4A'],
+  lush: ['#3E7D4E', '#2F6245'],
+  cold: ['#DDE8EC', '#B9CED8'],
+  sand: '#D9C3A3', rock: '#7A6F63', snow: '#F3EFE6',
+  rust: '#A44A38', sage: '#8A9A6B', pine: '#2F5D4A'
+};
+// Local particles round the traveller: one Points system,
+// visible count capped by biome, never a per-frame alloc.
+export const PARTICLE_CAP = 90;
+export const PARTICLE_VISIBLE = {
+  meadow: 55, dry: 65, lush: 80, cold: 90
+};
+
 export const BOARD_H = -0.2;         // wade this deep and you are sailing
 export const SHORE_H = -0.05;        // sail this shallow and you step off
 export const WALK_SPEED = 3.0;       // one walk speed, no run modifier

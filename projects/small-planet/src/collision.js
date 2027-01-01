@@ -458,7 +458,7 @@ export function registerPlantedTrees() {
     if (!(scale > 0.5)) scale = 2.25;
     const dir = obj.userData.dir.clone();
     S.colliders.push({
-      dir, kind: 'planted', height: 1.6,
+      dir, kind: 'planted', height: 1.6, group: obj,
       radiusUnits: 0.10 * scale + 0.14
     });
     (S.cameraOccluders || (S.cameraOccluders = [])).push({

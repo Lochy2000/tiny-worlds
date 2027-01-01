@@ -142,8 +142,14 @@ export const MathUtils = {
 };
 
 export class Matrix4 {
+  constructor() { this.elements = new Array(16).fill(0); }
   makeBasis() { return this; }
-  compose() { return this; }
+  compose(position, quaternion, scale) {
+    this.elements[0] = scale.x;
+    this.elements[5] = scale.y;
+    this.elements[10] = scale.z;
+    return this;
+  }
   setFromMatrix4() { return this; }
 }
 
@@ -154,7 +160,8 @@ class Obj {
     this.position = new Vector3();
     this.scale = new Vector3(1, 1, 1);
     this.scale.setScalar = s => { this.scale.set(s, s, s); };
-    this.rotation = { x: 0, y: 0, z: 0 };
+    this.rotation = { x: 0, y: 0, z: 0,
+      set(x, y, z) { this.x = x; this.y = y; this.z = z; } };
     this.quaternion = new Quaternion();
     this.userData = {};
     this.visible = true;
@@ -172,13 +179,20 @@ class Obj {
       setAttribute() {}, setIndex() {}
     };
   }
+  clone() {
+    const c = new this.constructor(this.geometry, this.material);
+    c.position.copy(this.position);
+    c.scale.copy(this.scale);
+    c.name = this.name;
+    return c;
+  }
   add(...objs) {
     for (const o of objs) { o.parent = this; this.children.push(o); }
     return this;
   }
   remove() {}
   traverse(fn) { fn(this); this.children.forEach(c => c.traverse && c.traverse(fn)); }
-  rotateX() {} rotateY() {} rotateZ() {}
+  rotateX() {} rotateY() {} rotateZ() {} rotateZ() {}
   lookAt() {}
   updateMatrixWorld() {}
   getWorldPosition(v) {
@@ -257,9 +271,11 @@ class Geo {
     };
   }
   rotateX() { return this; } rotateY() { return this; }
+  rotateZ() { return this; }
   scale() { return this; } translate() { return this; }
   computeVertexNormals() {} dispose() {}
   setAttribute(name, attr) { this.attributes[name] = attr; }
+  setDrawRange() {}
   setIndex() {}
   toNonIndexed() { return this; }
 }
@@ -275,6 +291,8 @@ export class TorusGeometry extends Geo {}
 export class DodecahedronGeometry extends Geo {}
 export class OctahedronGeometry extends Geo {}
 export class ShapeGeometry extends Geo {}
+export class PlaneGeometry extends Geo {}
+export class RingGeometry extends Geo {}
 export class BufferGeometry extends Geo {}
 export class BufferAttribute {
   constructor(array, itemSize) {
@@ -294,6 +312,11 @@ export class Shape {
 }
 class Mat {
   constructor(opts = {}) { Object.assign(this, opts); }
+  clone() {
+    const c = new this.constructor();
+    Object.assign(c, this);
+    return c;
+  }
   dispose() {}
 }
 export class MeshStandardMaterial extends Mat {}
@@ -304,6 +327,7 @@ export class LineBasicMaterial extends Mat {}
 export const SRGBColorSpace = 'srgb';
 export const BackSide = 1;
 export const DoubleSide = 2;
+export const AdditiveBlending = 2;
 export const PCFSoftShadowMap = 2;
 export const ACESFilmicToneMapping = 4;
 export class FogExp2 {

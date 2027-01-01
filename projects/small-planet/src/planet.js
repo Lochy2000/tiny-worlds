@@ -2,10 +2,12 @@
 // Height is a pure function of direction; everything else asks here.
 // Does not own the character, boat, tools or settlement objects.
 import * as THREE from 'three';
-import { R, SEA, SUN_DIR, WORLD_SCALE, scaledCount } from './config.js';
+import { R, SEA, SUN_DIR, WORLD_SCALE, scaledCount,
+  PARTICLE_CAP, PARTICLE_VISIBLE } from './config.js';
 import { S } from './state.js';
 import { mulberry32 } from './noise.js';
-import { skyState, terrainColour, CLOUD_COUNT, FOG_DENSITY } from './atmosphere.js';
+import { skyState, terrainColour, biomeWeights,
+  CLOUD_COUNT, FOG_DENSITY } from './atmosphere.js';
 import { boat } from './boat.js';
 import { char } from './character.js';
 import { stepCameraSpring, isFiniteVec, CAM_DIST_MIN, CAM_DIST_MAX,
@@ -35,16 +37,34 @@ export function biomeAt(dir) {
     dir.z * 0.85 + 17, 3);
   const wet = S.noise.fbm(dir.x * 0.95 + 7, dir.y * 0.95 + 29,
     dir.z * 0.95 + 53, 3);
+  // Edge wobble, biomes pass: a faster field nudges the
+  // borders so transitions cross over about 1.5 to 3 units
+  // with fingers and inlets, not a smooth contour line.
+  // Amplitude is small next to the region fields, so biome
+  // cores stay put and only the edges move.
+  const edge = S.noise.fbm(dir.x * 3.1 + 91, dir.y * 3.1 + 47,
+    dir.z * 3.1 + 23, 2);
   const clamp01 = v => Math.max(0, Math.min(1, v));
   // fbm values cluster near zero, so the difference needs
   // gain before it names a region. Without it the whole
   // planet reads meadow and cold country never appears.
-  const dry = clamp01((warm - wet - 0.03) * 3.4);
-  const lush = clamp01((wet - warm - 0.01) * 3.4);
-  const cold = clamp01((-warm - 0.10) * 3.6);
-  const name = cold > 0.45 ? 'cold' : dry > 0.45 ? 'dry'
-    : lush > 0.45 ? 'lush' : 'meadow';
-  return { warm, wet, dry, lush, cold, name };
+  const balance = warm - wet + edge * 0.055;
+  const cold = clamp01((-warm - edge * 0.03 - 0.10) * 3.6);
+  // Cold wins over wet and dry: a cold wet hillside is
+  // pine country, not lush broadleaf, and cold dry ground
+  // is tundra, not ochre. Lush and dry are warm biomes.
+  const dry = clamp01((balance - 0.03) * 3.4) *
+    (1 - cold * 0.65);
+  const lush = clamp01((-balance - 0.01) * 3.4) *
+    (1 - cold * 0.78);
+  const meadow = clamp01(1 - Math.max(dry, lush, cold));
+  // Name is the strongest weight, so a wet cold hillside
+  // where lush outweighs cold reads lush, and species,
+  // tints and particles agree with the ground.
+  const name = cold >= dry && cold >= lush && cold > meadow
+    ? 'cold' : dry >= lush && dry > meadow ? 'dry'
+    : lush > meadow ? 'lush' : 'meadow';
+  return { warm, wet, dry, lush, cold, meadow, name };
 }
 
 export function heightAt(dir) {
@@ -489,12 +509,126 @@ export function updateContactShadows(day) {
   cs.boat.visible = !!(boat.group && boat.group.visible);
 }
 
+/* ---------- local biome particles ---------- */
+
+// One Points system round the traveller, capped at
+// PARTICLE_CAP. What it shows depends on the biome under
+// his boots: pollen in meadow, dust in dry country, leaf
+// motes by day and fireflies by night in lush, falling
+// snow and sparkle in cold. Positions are preallocated
+// and reseeded only when he walks out of the patch, so
+// the per-frame update is arithmetic on typed arrays,
+// no allocations. Visible count follows the biome mix.
+export let biomeParticles = null;
+const particleBase = new Float32Array(PARTICLE_CAP * 3);
+const particleDir = new Float32Array(PARTICLE_CAP * 3);
+const particlePhase = new Float32Array(PARTICLE_CAP);
+const particleSpeed = new Float32Array(PARTICLE_CAP);
+const particleAnchor = new THREE.Vector3(0, 0, 0);
+let particleAnchorBiome = '';
+const _pT1 = new THREE.Vector3(), _pT2 = new THREE.Vector3();
+const _pDir = new THREE.Vector3();
+const PARTICLE_COLOUR = {
+  meadow: new THREE.Color('#F2E3A0'),
+  dry: new THREE.Color('#D9B36C'),
+  lush: new THREE.Color('#9AC86B'),
+  lushNight: new THREE.Color('#FFD98A'),
+  cold: new THREE.Color('#FFFFFF')
+};
+const _fogCold = new THREE.Color('#DDE8EC');
+const _fogDry = new THREE.Color('#E8D2A0');
+const _fogLush = new THREE.Color('#BFD8C2');
+export function particleVisibleFor(biome) {
+  const w = biomeWeights(biome);
+  return Math.min(PARTICLE_CAP, Math.round(
+    w.meadow * PARTICLE_VISIBLE.meadow +
+    w.dry * PARTICLE_VISIBLE.dry +
+    w.lush * PARTICLE_VISIBLE.lush +
+    w.cold * PARTICLE_VISIBLE.cold));
+}
+function seedParticles() {
+  particleAnchor.copy(char.dir);
+  _pT1.set(0, 1, 0);
+  if (Math.abs(char.dir.y) > 0.9) _pT1.set(1, 0, 0);
+  _pT1.addScaledVector(char.dir, -_pT1.dot(char.dir)).normalize();
+  _pT2.crossVectors(char.dir, _pT1).normalize();
+  for (let i = 0; i < PARTICLE_CAP; i++) {
+    const a = Math.random() * Math.PI * 2;
+    const dist = 0.8 + Math.random() * 6.2;
+    _pDir.copy(char.dir)
+      .addScaledVector(_pT1, Math.cos(a) * dist / R)
+      .addScaledVector(_pT2, Math.sin(a) * dist / R)
+      .normalize();
+    const lift = 0.25 + Math.random() * 1.9;
+    const radius = R + Math.max(heightAt(_pDir), SEA) + lift;
+    particleDir.set([_pDir.x, _pDir.y, _pDir.z], i * 3);
+    particleBase.set([_pDir.x * radius, _pDir.y * radius,
+      _pDir.z * radius], i * 3);
+    particlePhase[i] = Math.random() * Math.PI * 2;
+    particleSpeed[i] = 0.4 + Math.random() * 0.9;
+  }
+}
+export function buildBiomeParticles() {
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position',
+    new THREE.BufferAttribute(new Float32Array(PARTICLE_CAP * 3), 3));
+  const mat = new THREE.PointsMaterial({
+    color: '#F2E3A0', size: 0.075, transparent: true,
+    opacity: 0.5, depthWrite: false });
+  biomeParticles = new THREE.Points(geo, mat);
+  biomeParticles.frustumCulled = false;
+  S.scene.add(biomeParticles);
+  return biomeParticles;
+}
+export function updateBiomeParticles(night, timeMs) {
+  if (!biomeParticles || !S.noise) return;
+  const biome = biomeAt(char.dir);
+  const moved = particleAnchor.lengthSq() === 0 ||
+    char.dir.angleTo(particleAnchor) * R > 3.5;
+  if (moved || biome.name !== particleAnchorBiome) {
+    particleAnchorBiome = biome.name;
+    seedParticles();
+  }
+  const t = timeMs * 0.001;
+  const pos = biomeParticles.geometry.attributes.position;
+  const fall = biome.name === 'cold' ? 0.55 : 0.08;
+  for (let i = 0; i < PARTICLE_CAP; i++) {
+    const bob = Math.sin(t * particleSpeed[i] +
+      particlePhase[i]) * 0.22 -
+      ((t * fall * particleSpeed[i] + particlePhase[i]) % 1.6);
+    pos.array[i * 3] = particleBase[i * 3] +
+      particleDir[i * 3] * bob;
+    pos.array[i * 3 + 1] = particleBase[i * 3 + 1] +
+      particleDir[i * 3 + 1] * bob;
+    pos.array[i * 3 + 2] = particleBase[i * 3 + 2] +
+      particleDir[i * 3 + 2] * bob;
+  }
+  pos.needsUpdate = true;
+  const visible = particleVisibleFor(biome);
+  if (biomeParticles.geometry.setDrawRange) {
+    biomeParticles.geometry.setDrawRange(0, visible);
+  }
+  const mat = biomeParticles.material;
+  const target = biome.name === 'lush' && night > 0.45
+    ? PARTICLE_COLOUR.lushNight
+    : PARTICLE_COLOUR[biome.name];
+  mat.color.lerp(target, 0.05);
+  const want = biome.name === 'cold' ? 0.85
+    : biome.name === 'lush' ? 0.42 + night * 0.5
+    : biome.name === 'dry' ? 0.5
+    : 0.55 * (1 - night) + 0.18 * night;
+  mat.opacity += (want - mat.opacity) * 0.05;
+  mat.size = biome.name === 'cold' ? 0.06 : 0.08;
+}
+
+
 export function initSky() {
   buildSkyDome();
   buildContactShadows();
   stars = makePoints(900, () => 110, '#F3EFE6', 0.55);
   fireflies = makePoints(scaledCount(140, 320),
     r => R + 0.4 + r() * 0.9, '#FFD98A', 0.09);
+  buildBiomeParticles();
   sunDisc = makeDisc(SUN_DIR, '#FFDF9E', 3.2, 0.22);
   moonDisc = makeDisc(SUN_DIR.clone().negate(), '#E8E4D8', 2.2, 0.12);
 }
@@ -696,6 +830,24 @@ export function cameraBlockers(dist) {
           const item = entry.item || {};
           addTree(entry.dir, item.scale || entry.radius / 0.54,
             item.rot, entry.group, 'tree', item);
+          break;
+        }
+        case 'pine':
+        case 'lush':
+        case 'drytree': {
+          // Species canopy spheres at their real heights,
+          // part canopy so only the crown ghosts.
+          const item = entry.item || {};
+          const sc = item.scale || 1.6;
+          const base = groundPoint(entry.dir, 0);
+          add(base.clone().addScaledVector(entry.dir, 0.35 * sc),
+            0.16 * sc, entry.kind, { group: entry.group, item,
+              part: 'trunk' });
+          add(base.clone().addScaledVector(entry.dir,
+            (entry.kind === 'pine' ? 1.25 : 0.95) * sc),
+            entry.radius,
+            entry.kind, { group: entry.group, item,
+              part: 'canopy' });
           break;
         }
         case 'planted': {
@@ -1302,6 +1454,68 @@ export function updateCamera(dt, time, alpha = 1) {
 // Day and night from one number: how much the character direction
 // faces the S.sun. Positive is day, negative is night, near zero is
 // dusk. Sky, lights, stars, windows and UI all read the same value.
+
+// Landmark animation, registered by explore.js in
+// S.landmarkAnims: lighthouse beam turning at night,
+// waterfall ribbons scrolling, fireflies, crystal sparkle,
+// mist and foam breathing, dock lantern. Emissive and
+// additive fakes only, no point lights. Loop only, no
+// allocations per frame.
+export function updateLandmarkAnims(glow, t) {
+  for (const anim of S.landmarkAnims || []) {
+    const nightHere = anim.dir ? glow(anim.dir) : 0;
+    switch (anim.type) {
+      case 'beam':
+        if (anim.group) {
+          anim.group.rotation.y = t * 0.45 + (anim.phase || 0);
+          anim.group.visible = nightHere > 0.04;
+        }
+        if (anim.mat) anim.mat.opacity = nightHere * 0.30;
+        break;
+      case 'lamp':
+        if (anim.mat) {
+          anim.mat.emissiveIntensity = 0.25 + nightHere * 1.7;
+        }
+        if (anim.halo) anim.halo.opacity = nightHere * 0.34;
+        break;
+      case 'fireflies':
+        if (anim.mat) {
+          anim.mat.opacity = nightHere *
+            (0.55 + 0.35 * Math.sin(t * 2.1 + (anim.phase || 0)));
+        }
+        if (anim.group) anim.group.rotation.y = t * 0.07;
+        break;
+      case 'sparkle':
+        if (anim.mat) {
+          anim.mat.opacity = 0.35 + 0.45 *
+            Math.abs(Math.sin(t * 1.7 + (anim.phase || 0)));
+        }
+        break;
+      case 'fall':
+        if (anim.mat && anim.mat.uniforms) {
+          anim.mat.uniforms.uTime.value = t;
+        }
+        break;
+      case 'mist':
+        if (anim.mat) {
+          anim.mat.opacity = (anim.base || 0.3) *
+            (0.75 + 0.25 * Math.sin(t * 0.9 + (anim.phase || 0)));
+        }
+        if (anim.mesh) {
+          const sc = 1 + 0.08 * Math.sin(t * 0.7 +
+            (anim.phase || 0));
+          anim.mesh.scale.set(sc, 1, sc);
+        }
+        break;
+      case 'flag':
+        if (anim.mesh) {
+          anim.mesh.rotation.y = Math.sin(t * 2.4) * 0.28;
+        }
+        break;
+    }
+  }
+}
+
 export function updateSky() {
   const sunFace = char.dir.dot(SUN_DIR);
   // One smooth state from atmosphere.js. Sky dome, fog, lights,
@@ -1337,7 +1551,20 @@ export function updateSky() {
     moonDisc.position.copy(SUN_DIR).multiplyScalar(-85);
     moonDisc.lookAt(0, 0, 0);
   }
-  if (S.scene.fog) S.scene.fog.color.copy(srgb(sky.fog));
+  // Local biome air: lush mist thickens the fog, cold
+  // pales it, dry warms and thins it. Weights are smooth
+  // as he walks, so the air changes over a border crossing,
+  // never in a step. Ocean fog follows the same density.
+  const localBiome = S.noise ? biomeAt(char.dir) : null;
+  const bw = biomeWeights(localBiome);
+  if (S.scene.fog) {
+    S.scene.fog.color.copy(srgb(sky.fog));
+    S.scene.fog.color.lerp(_fogCold, bw.cold * 0.35 * day);
+    S.scene.fog.color.lerp(_fogDry, bw.dry * 0.30 * day);
+    S.scene.fog.color.lerp(_fogLush, bw.lush * 0.28 * day);
+    S.scene.fog.density = FOG_DENSITY *
+      (1 + bw.lush * 0.55 + bw.cold * 0.28 - bw.dry * 0.16);
+  }
   if (S.scene.background) S.scene.background.copy(srgb(sky.horizon));
   S.sun.intensity = sky.sunIntensity;
   S.sun.color.copy(srgb(sky.sunColour));
@@ -1346,6 +1573,8 @@ export function updateSky() {
   S.hemi.intensity = sky.hemiIntensity;
   S.hemi.color.copy(srgb(sky.hemiSky));
   S.hemi.groundColor.copy(srgb(sky.hemiGround));
+  S.hemi.groundColor.lerp(_fogDry, bw.dry * 0.22 * day);
+  S.hemi.groundColor.lerp(_fogCold, bw.cold * 0.22 * day);
   if (S.cloudMats) {
     S.cloudMats.top.color.copy(srgb(sky.cloud));
     S.cloudMats.low.color.copy(srgb(sky.cloudLow));
@@ -1389,8 +1618,12 @@ export function updateSky() {
     u.uDusk.value = sky.duskGlow;
     u.uSky.value.copy(srgb(sky.oceanSky));
     u.uSunColour.value.copy(srgb(sky.sunColour));
-    u.uFogColour.value.copy(srgb(sky.fog));
+    u.uFogColour.value.copy(S.scene.fog
+      ? S.scene.fog.color : srgb(sky.fog));
+    if (S.scene.fog) u.uFogDensity.value = S.scene.fog.density;
   }
+  updateBiomeParticles(night, performance.now());
+  updateLandmarkAnims(glow, performance.now() * 0.001);
   S.foamDay = sky.foamDay;
   for (const cloud of S.clouds) {
     if (cloud.userData.blob) {

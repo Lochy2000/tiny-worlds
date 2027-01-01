@@ -147,6 +147,18 @@ Write down what is off, fix it, then tick.
       and game loop are unclear - currently it is a walking
       simulator. Next work is that: a purpose and game
       loop for the world, and better biomes and landmarks.
+- [ ] Biomes and landmarks, 1 Jan 2027: four biomes with
+      their own ground, tree silhouette, understorey,
+      density, particles and fog. Eight places rebuilt
+      with ground-following aprons, paths, signposts,
+      slope and shore orientation, silhouette colliders
+      and camera blockers, beam, ribbons, fireflies and
+      sparkle. Check desktop each biome and each place,
+      day and night, phone sanity, no switcher, canopy
+      fade only. Marker biomes-landmarks in hint and
+      menu, both shells. Biomes and landmarks improved;
+      purpose and game loop still open, still a walking
+      simulator with discoveries.
 - [ ] Atmosphere stage 1 (26 Dec 2026): sky is a gradient, never
       flat white. Dusk glows toward the sun, night stays readable.
       Day, Dusk and Night buttons removed 27 Dec 2026, the sun

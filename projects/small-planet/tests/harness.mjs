@@ -493,7 +493,7 @@ function setChar(dir, heading) {
       h.includes('id="jumpBtn"')));
   check('build marker visible in hint and menu, both shells',
     [rootHtml, projHtml].every(h =>
-      (h.match(/bigger-world/g) || []).length >= 3));
+      (h.match(/biomes-landmarks/g) || []).length >= 3));
   check('root shell keeps project links in the menu',
     rootHtml.includes('projects/parcel-island/') &&
     rootHtml.includes('projects/collapse-village/') &&
@@ -669,7 +669,8 @@ function setChar(dir, heading) {
     settleSrc.includes('Cage bars round the bulb') &&
     settleSrc.includes('haloMat'));
   check('instanced second crown in source',
-    scatterSrc.includes('crowns2'));
+    scatterSrc.includes('second crown') ||
+    scatterSrc.includes('layers:'));
   const rootHtml3 = readFileSync(
     new URL('../../../index.html', import.meta.url), 'utf8');
   const projHtml3 = readFileSync(
@@ -1627,6 +1628,140 @@ function setChar(dir, heading) {
       h.includes('Reset discoveries') &&
       !h.includes('radiusSwitch') && !h.includes('>13<') &&
       !h.includes('>20<')));
+}
+
+
+/* ---------- biomes and landmarks, 1 Jan 2027 ---------- */
+{
+  const config = await import('../src/config.js');
+  const explore = await import('../src/explore.js');
+  const atmosphere = await import('../src/atmosphere.js');
+  const scatterMod = await import('../src/scatter.js');
+  // Ground palette: four biomes read apart at same height.
+  const ground = name => atmosphere.terrainColour(
+    0.4, 0.1, 0.5, { [name]: 1 });
+  const meadow = ground('meadow'), dryG = ground('dry'),
+    lushG = ground('lush'), coldG = ground('cold');
+  check('biome ground tones read apart',
+    meadow[1] > meadow[0] + 0.1 && dryG[0] > dryG[2] + 0.3 &&
+    lushG[1] < meadow[1] - 0.15 && coldG[2] >= coldG[0] &&
+    coldG[0] > 0.75,
+    `meadow ${meadow.map(v => v.toFixed(2))} dry ` +
+    `${dryG.map(v => v.toFixed(2))} lush ` +
+    `${lushG.map(v => v.toFixed(2))} cold ` +
+    `${coldG.map(v => v.toFixed(2))}`);
+  check('config and atmosphere palettes agree',
+    config.BIOME_COL.meadow[0] === '#79B657' &&
+    config.BIOME_COL.dry[1] === '#C48B4A' &&
+    config.BIOME_COL.lush[0] === '#3E7D4E' &&
+    config.BIOME_COL.cold[1] === '#B9CED8');
+  const wsum = atmosphere.biomeWeights(
+    { dry: 0.4, lush: 0.2, cold: 0.1, meadow: 0.6 });
+  check('biome weights normalise',
+    Math.abs(wsum.meadow + wsum.dry + wsum.lush +
+      wsum.cold - 1) < 1e-9);
+  check('particle visible counts capped 40 to 90',
+    ['meadow', 'dry', 'lush', 'cold'].every(name => {
+      const n = planet.particleVisibleFor({ [name]: 1 });
+      return n >= 40 && n <= 90;
+    }) && config.PARTICLE_CAP === 90,
+    ['meadow', 'dry', 'lush', 'cold'].map(name =>
+      planet.particleVisibleFor({ [name]: 1 })).join('/'));
+  // Snow drops low in cold country, shore stays sand.
+  const coldSnow = atmosphere.terrainColour(
+    0.75, 0.1, 0.5, { cold: 1 });
+  const meadowHigh = atmosphere.terrainColour(
+    0.75, 0.1, 0.5, { meadow: 1 });
+  check('snow line drops in cold country',
+    coldSnow[0] > meadowHigh[0] + 0.25,
+    `cold ${coldSnow[0].toFixed(2)} meadow ` +
+    `${meadowHigh[0].toFixed(2)}`);
+  // Species silhouettes and placed clear-radius tags.
+  const scatterSrc2 = readFileSync(
+    new URL('../src/scatter.js', import.meta.url), 'utf8');
+  check('biome species in scatter source',
+    ["kind: 'pine'", "kind: 'lush'", "kind: 'drytree'",
+     "kind = 'fern'", "kind = 'shard'"].every(k =>
+      scatterSrc2.includes(k)));
+  check('placed clearRadius tags ported',
+    scatterSrc2.includes('clearRadius: 0.16') &&
+    scatterSrc2.includes('clearRadius: 0.42 * scale') &&
+    scatterSrc2.includes('clearRadius: 0.55 * scale') &&
+    scatterMod.makeTree(2).userData.clearRadius === 1.1);
+  // Placement guarantee, grounding and orientation.
+  let reportOk = true, groundingOk = true, orientOk = true;
+  for (const seed of [408907, 478606, 202289, 608853,
+      466279, 123456, 777001, 31337]) {
+    S.seed = seed;
+    S.noise = makeNoise(seed);
+    S.rand = mulberry32(seed ^ 0x9E3779B9);
+    const village = planet.findLand(0.2, 0.6, 0.4, 900);
+    const placed = explore.placeLandmarks(seed, [village],
+      village);
+    if (!placed.report || placed.report.placed !== 8 ||
+        placed.length !== 8) reportOk = false;
+    for (const place of placed) {
+      const heading = explore.headingForLandmark(
+        place.kind, place.dir, village);
+      const ground2 = explore.footprintGrounding(
+        place.dir, heading,
+        explore.LANDMARK_APRONS[place.kind]);
+      if (!(ground2.samples >= 40 &&
+          Number.isFinite(ground2.range) &&
+          ground2.lift <= 0.02 && ground2.lift >= -0.31 &&
+          explore.LANDMARK_APRONS[place.kind] >= 2.4 &&
+          explore.LANDMARK_APRONS[place.kind] <= 3.6)) {
+        groundingOk = false;
+      }
+      if ((place.kind === 'waterfall' || place.kind === 'cave') &&
+          heading.dot(explore.downhillDir(place.dir)) < 0.9) {
+        orientOk = false;
+      }
+      if ((place.kind === 'dock' || place.kind === 'cove') &&
+          heading.dot(explore.waterDir(place.dir)) < 0.9) {
+        orientOk = false;
+      }
+      if (place.kind === 'lighthouse' &&
+          heading.dot(explore.waterDir(place.dir)) > -0.9) {
+        orientOk = false;
+      }
+    }
+  }
+  check('placement guaranteed with report, eight seeds',
+    reportOk);
+  check('footprint grounding sampled, lift clamped',
+    groundingOk);
+  check('landmarks orient to slope and shore', orientOk);
+  // Full build in the stub: meshes, colliders, occluders,
+  // animation registry, report.
+  S.seed = 408907;
+  S.noise = makeNoise(S.seed);
+  S.rand = mulberry32(S.seed ^ 0x9E3779B9);
+  S.world = new THREE.Group();
+  S.houses = []; S.colliders = []; S.cameraOccluders = [];
+  S.instanced = []; S.placed = []; S.landmarkAnims = [];
+  const village2 = planet.findLand(0.2, 0.6, 0.4, 900);
+  const built = explore.buildLandmarks(S.seed, village2);
+  const animTypes = new Set(S.landmarkAnims.map(a => a.type));
+  check('landmarks build with colliders and occluders',
+    built.length === 8 && S.colliders.length >= 40 &&
+    S.cameraOccluders.length >= 15 &&
+    built.every(l => l.meshes >= 8 && l.colliders >= 3),
+    `${S.colliders.length} colliders, ` +
+    `${S.cameraOccluders.length} occluders, meshes ` +
+    built.map(l => l.meshes).join('/'));
+  check('landmark animation registry complete',
+    ['beam', 'fall', 'fireflies', 'sparkle', 'lamp', 'mist',
+     'flag'].every(t => animTypes.has(t)),
+    [...animTypes].join('/'));
+  check('build report reaches state',
+    !!S.landmarkReport && S.landmarkReport.placed === 8);
+  // Marker in ui source, no switcher anywhere.
+  const uiSrc = readFileSync(
+    new URL('../src/ui.js', import.meta.url), 'utf8');
+  check('marker biomes-landmarks in ui, no switcher',
+    uiSrc.includes("BUILD_MARKER = 'biomes-landmarks'") &&
+    !uiSrc.includes('Switch') && !uiSrc.includes('switcher'));
 }
 
 

@@ -19,7 +19,8 @@ export const S = {
   noise: null, rand: null,
   world: null, terrain: null, terrainBase: null,
   instanced: [], placed: [], stones: [], houses: [], clouds: [],
-  landmarks: [], discoveries: [], discoverySave: null,
+  landmarks: [], landmarkAnims: [], landmarkReport: null,
+  discoveries: [], discoverySave: null,
   treeItems: [],
   colliders: [], fenceSegs: [], fenceGroups: [], lamps: [],
   // Camera occluders, registered by settlement.js, scatter.js

@@ -448,3 +448,44 @@ Biomes: meadow, dry, lush and cold from warmth and wetness
 noise fields, tinting ground and canopy, blended edges.
 Scatter scales with area, capped for phone performance.
 Marker bigger-world.
+
+## Biomes and landmarks, 1 Jan 2027
+
+Ground: two tones per biome (meadow #79B657/#A8C86B, dry
+#D9B36C/#C48B4A, lush #3E7D4E/#2F6245, cold
+#DDE8EC/#B9CED8) picked per face by jitter, so borders
+dither across the 1.5 to 3 units the weights take to
+cross, with a faster noise field fingering the edges.
+Slope rock tints rust in dry country, blue-grey in cold,
+mossy in lush. Shore sand, snow low and patchy in cold.
+
+Species: round meadow crowns, tiered cold pines, broad
+layered lush canopy, flat angular dry scrub, plus lush
+ferns, cold shards, and biome-tinted tufts, flowers,
+bushes and rocks at biome densities. All instanced,
+capped. Placed flower patches, bare trees and planted
+trees carry clear-radius tags so house and landmark
+clearing removes them properly.
+
+Air: one capped particle system round the traveller,
+55 to 90 visible by biome: pollen, dust, leaf motes and
+night fireflies, falling snow. Fog thickens in lush,
+pales in cold, warms and thins in dry.
+
+Places: terrain-seated aprons (2.4 to 3.6 units), worn
+paths and signposts where there is an approach, props
+seated on sampled ground, bases sunk. Waterfall and cave
+face downhill, dock and cove face the water, lighthouse
+door faces land. Colliders follow the silhouette (ring
+stones one by one, hut as well as tower) and camera
+occluders are registered solid, canopy-only fade
+unchanged. Beam, ribbons, fireflies, sparkle, mist,
+foam, lanterns and the cairn flag animate from one
+registry with emissive and additive fakes, no point
+lights. Placement relaxes in steps and falls back
+rather than dropping a place, with a report on state.
+
+Purpose note stays open: this pass is visual. It is
+still a walking simulator with discoveries; the game
+loop question is not answered here.
+Marker biomes-landmarks.

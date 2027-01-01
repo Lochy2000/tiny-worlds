@@ -160,6 +160,22 @@ There is a message bottle drifting near it.
   discoveries in the Menu. ?radius=13 and ?radius=20 stay
   behind the query for comparison, no switcher on screen.
   Marker bigger-world.
+- Biomes and landmarks (1 Jan 2027): each biome has its
+  own ground tones, tree silhouette, understorey, density
+  and air. Meadow is round crowns and flowers with pollen,
+  dry is flat angular scrub and rust rock with dust, lush
+  is broad layered canopy and ferns with mist and night
+  fireflies, cold is tiered pines, ice shards and snow.
+  Borders cross over a few units with noisy fingers. The
+  eight places are rebuilt with dressed aprons that follow
+  the ground, paths and signposts, orientation to slope
+  and shore, colliders and camera blockers that follow
+  the silhouette, and small animations: a turning
+  lighthouse beam at night, scrolling waterfall ribbons,
+  fireflies at the stones and clearing, crystal sparkle.
+  Placement never drops a place silently; the build keeps
+  a report of any relaxed spacing. Marker
+  biomes-landmarks.
 - Village of three houses with paths, fences and lamps. Trees,
   bushes, rocks, flowers and grass, mostly instanced.
 - Character with walk, jump, idle look-around, blink and

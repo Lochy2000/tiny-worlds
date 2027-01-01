@@ -1,5 +1,6 @@
 // world.js: builds one whole planet from a seed, in order:
-// terrain, ocean, scatter, settlement, stones, clouds, spawn.
+// terrain, ocean, scatter, settlement, clear houses,
+// landmarks, clouds, seat placed nature, spawn.
 // Orchestration only; the pieces live in their own modules.
 import * as THREE from 'three';
 import { STONE_COUNT, angleForUnits } from './config.js';
@@ -19,7 +20,9 @@ export function buildPlanet(newSeed) {
   S.noise = makeNoise(S.seed);
   S.rand = mulberry32(S.seed ^ 0x9E3779B9);
   S.instanced = []; S.placed = []; S.stones = []; S.houses = []; S.clouds = [];
-  S.landmarks = []; S.discoveries = []; S.foundCount = 0;
+  S.landmarks = []; S.landmarkAnims = [];
+  S.landmarkReport = null;
+  S.discoveries = []; S.foundCount = 0;
   S.treeItems = [];
   S.colliders = []; S.fenceSegs = []; S.fenceGroups = []; S.lamps = []; S.cameraOccluders = []; S.bottle = null; S.dockDir = null;
   S.popAnims = []; S.stonesFound = 0; 

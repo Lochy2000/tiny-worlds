@@ -70,38 +70,78 @@ export function skyState(sunFace) {
   };
 }
 
-// Terrain colour with blended bands instead of hard steps. Sand
-// fades into grass, grass into rock on steep or high ground, rock
-// into snow. Jitter varies the grass so faces do not read flat.
-const TERRAIN = {
-  sand: hex('#D9C3A3'), grassA: hex('#4A6B3F'), grassB: hex('#71915A'),
-  dry: hex('#9AA05E'), rock: hex('#7A6F63'), snow: hex('#F3EFE6'),
-  seabed: hex('#2E6E7E'),
-  // Biome ground, 1 Jan 2027. Same family, different jobs:
-  // dry country goes ochre, wet country deepens, cold
-  // country pales toward blue-green. Blended by weight so
-  // regions melt into each other, no hard borders.
-  dryGround: hex('#B49A5E'), lushGround: hex('#3E6B45'),
-  coldGround: hex('#7E9683'), heather: hex('#8A6E7E')
+// Terrain colour, biomes pass 1 Jan 2027. Each biome has
+// two ground tones; the per-face jitter picks between them
+// with a steepened probability mix, so a meadow face is
+// mostly one tone or the other, not a flat average, and
+// borders read as noisy dither over the 1.5 to 3 units the
+// biome weights take to cross. Slope turns to rock (rust
+// in dry country, blue-grey in cold, mossy in lush), the
+// shore turns to sand, snow drops low in cold country and
+// patches there even on gentle ground.
+export const BIOME_GROUND = {
+  meadow: [hex('#79B657'), hex('#A8C86B')],
+  dry: [hex('#D9B36C'), hex('#C48B4A')],
+  lush: [hex('#3E7D4E'), hex('#2F6245')],
+  cold: [hex('#DDE8EC'), hex('#B9CED8')]
 };
+const TERRAIN = {
+  sand: hex('#D9C3A3'), wetSand: hex('#BFA37E'),
+  rock: hex('#7A6F63'), rockDry: hex('#9A6A4A'),
+  rockCold: hex('#7E8B94'), rockLush: hex('#5E6B55'),
+  snow: hex('#F3EFE6'), seabed: hex('#2E6E7E'),
+  heather: hex('#8A6E7E'), dryGrass: hex('#B7A15E')
+};
+export function biomeWeights(biome) {
+  if (!biome) return { meadow: 1, dry: 0, lush: 0, cold: 0 };
+  const dry = biome.dry || 0, lush = biome.lush || 0;
+  const cold = biome.cold || 0;
+  const meadow = biome.meadow !== undefined ? biome.meadow
+    : Math.max(0, 1 - Math.max(dry, lush, cold));
+  const total = meadow + dry + lush + cold || 1;
+  return { meadow: meadow / total, dry: dry / total,
+    lush: lush / total, cold: cold / total };
+}
 export function terrainColour(h, slope, jitter, biome) {
-  let c = mix(TERRAIN.grassA, TERRAIN.grassB, jitter);
-  if (biome) {
-    c = mix(c, TERRAIN.dryGround, (biome.dry || 0) * 0.62);
-    c = mix(c, TERRAIN.lushGround, (biome.lush || 0) * 0.55);
-    c = mix(c, TERRAIN.coldGround, (biome.cold || 0) * 0.58);
-    c = mix(c, TERRAIN.heather,
-      (biome.cold || 0) * smoothstep(h, 0.35, 0.7) * 0.28);
+  const w = biomeWeights(biome);
+  // Steepened jitter: probability mix between the pair.
+  const pick = smoothstep(jitter, 0.32, 0.68);
+  let c = [0, 0, 0];
+  for (const name of ['meadow', 'dry', 'lush', 'cold']) {
+    if (!w[name]) continue;
+    const tone = mix(BIOME_GROUND[name][0],
+      BIOME_GROUND[name][1], pick);
+    c = c.map((v, i) => v + tone[i] * w[name]);
   }
-  c = mix(c, TERRAIN.dry, smoothstep(h, 0.55, 0.85) * 0.45);
-  c = mix(TERRAIN.sand, c, smoothstep(h, 0.02, 0.27));
-  const rockiness = Math.max(smoothstep(slope, 0.38, 0.72),
-    smoothstep(h, 0.78, 1.02));
-  c = mix(c, TERRAIN.rock, rockiness);
-  c = mix(c, TERRAIN.snow, smoothstep(h,
-    1.02 - (biome ? (biome.cold || 0) * 0.34 : 0), 1.28) *
-    (1 - smoothstep(slope, 0.75, 1.1) * 0.6));
-  if (h < -0.08) c = mix(c, TERRAIN.seabed, smoothstep(-h, 0.08, 0.55) * 0.55);
+  // Heather flecks on cold high ground, dry grass on warm
+  // high meadow: small accents, never a fifth biome.
+  c = mix(c, TERRAIN.heather,
+    w.cold * smoothstep(h, 0.35, 0.75) * smoothstep(jitter, 0.7, 0.95) * 0.35);
+  c = mix(c, TERRAIN.dryGrass,
+    w.meadow * smoothstep(h, 0.55, 0.9) * 0.35);
+  // Shore sand, wet at the waterline. Cold shores stay
+  // pale gravel instead of warm sand.
+  const shoreSand = mix(TERRAIN.sand, hex('#C9CFD2'), w.cold * 0.7);
+  c = mix(shoreSand, c, smoothstep(h, 0.03, 0.26));
+  c = mix(TERRAIN.wetSand, c, smoothstep(h, -0.06, 0.05));
+  // Slope and height rock, tinted by biome.
+  let rock = TERRAIN.rock;
+  rock = mix(rock, TERRAIN.rockDry, w.dry * 0.75);
+  rock = mix(rock, TERRAIN.rockCold, w.cold * 0.75);
+  rock = mix(rock, TERRAIN.rockLush, w.lush * 0.6);
+  const rockiness = Math.max(smoothstep(slope, 0.36, 0.70),
+    smoothstep(h, 0.82, 1.05) * (1 - w.cold * 0.5));
+  c = mix(c, rock, rockiness);
+  // Snow: high everywhere, low and patchy in cold country.
+  // Jitter breaks the line into patches, slope sheds it.
+  const snowLine = 1.04 - w.cold * 0.62 - w.lush * 0.06;
+  const patch = 0.82 + 0.18 * smoothstep(jitter, 0.25, 0.8);
+  c = mix(c, TERRAIN.snow,
+    smoothstep(h, snowLine, snowLine + 0.24) * patch *
+    (1 - smoothstep(slope, 0.72, 1.05) * 0.65));
+  if (h < -0.08) {
+    c = mix(c, TERRAIN.seabed, smoothstep(-h, 0.08, 0.55) * 0.55);
+  }
   return c;
 }
 

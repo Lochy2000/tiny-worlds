@@ -4,7 +4,7 @@
 
 import { S } from './state.js';
 
-export const BUILD_MARKER = 'bigger-world';
+export const BUILD_MARKER = 'biomes-landmarks';
 
 const captionEl = document.getElementById('caption');
 let captionTimer = 0;
