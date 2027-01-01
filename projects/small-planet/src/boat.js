@@ -4,7 +4,7 @@
 // rigging, cargo, lantern, wake and a built dock. The boat stays
 // grown to the frozen scale, 28 Dec 2026: 2.58 long.
 import * as THREE from 'three';
-import { R, SEA, COL, BOARD_H, SHORE_H, SAIL_MAX_SPEED } from './config.js';
+import { R, SEA, COL, BOARD_H, SHORE_H, SAIL_MAX_SPEED, angleForUnits } from './config.js';
 import { S } from './state.js';
 import { heightAt, slopeAt, alignToNormal, slerpDir, randomTangent } from './planet.js';
 import { char } from './character.js';
@@ -412,7 +412,8 @@ export function buildDock() {
   let best = null, bestDist = 1e9;
   for (let i = 0; i < 4000; i++) {
     const dir = char.dir.clone()
-      .addScaledVector(randomTangent(char.dir), S.rand() * 0.55).normalize();
+      .addScaledVector(randomTangent(char.dir),
+        S.rand() * angleForUnits(5.5)).normalize();
     if (heightAt(dir) < -0.3 && char.dir.angleTo(dir) < bestDist) {
       bestDist = char.dir.angleTo(dir); best = dir;
     }
@@ -509,7 +510,8 @@ export function buildDock() {
 
   // Centre sits out in the water so the 2.58 hull clears
   // the dock and the shore it is tied to.
-  boat.dir.copy(best).addScaledVector(heading, 0.10).normalize();
+  boat.dir.copy(best)
+      .addScaledVector(heading, angleForUnits(1.0)).normalize();
   boat.heading.copy(heading);
   boat.lastDeepDir = boat.dir.clone();
   placeBoat(0, 0);
@@ -569,18 +571,19 @@ export function placeBoat(dt, time) {
 function updateMooringLine(moored) {
   if (!S.mooringLine) return;
   const show = moored && !!S.dockCleat && boat.group.visible &&
-    boat.dir.angleTo(S.dockDir || boat.dir) < 0.2;
+    boat.dir.angleTo(S.dockDir || boat.dir) < angleForUnits(2.0);
   S.mooringLine.visible = show;
   if (!show) return;
   const bow = V(0, 0.40 * BOAT_BASE_SCALE.y, 0.76 * BOAT_BASE_SCALE.z)
     .applyQuaternion(boat.group.quaternion)
     .add(boat.group.position);
   const attr = S.mooringLine.geometry.attributes.position;
+  const sag = Math.min(0.3, S.dockCleat.distanceTo(bow) * 0.14);
   for (let i = 0; i < 13; i++) {
     const t = i / 12;
     const p = S.dockCleat.clone().lerp(bow, t);
     p.addScaledVector(p.clone().normalize(),
-      -Math.sin(Math.PI * t) * 0.16);
+      -Math.sin(Math.PI * t) * sag);
     attr.setXYZ(i, p.x, p.y, p.z);
   }
   attr.needsUpdate = true;
@@ -608,7 +611,7 @@ export function stepOff() {
   if (boat.lastDeepDir) boat.dir.copy(boat.lastDeepDir);
   boat.vel.set(0, 0, 0);
   char.dir.copy(boat.dir.clone()
-    .addScaledVector(boat.heading, 0.14).normalize());
+    .addScaledVector(boat.heading, angleForUnits(1.4)).normalize());
   char.heading.copy(boat.heading);
   caption('Shore. The boat stays here.');
   blip(200, 0.12, 0.04, 'triangle');
@@ -622,13 +625,14 @@ export function stepOff() {
 // searching rings outward. Deterministic, unlike random probes,
 // so the Sail button always finds water or land if it exists
 // within reach.
-export function findNear(from, pred, maxAngle = 0.9) {
+export function findNear(from, pred, maxAngle = angleForUnits(9)) {
   if (pred(heightAt(from), from)) return from.clone();
   const seed = Math.abs(from.y) < 0.9
     ? new THREE.Vector3(0, 1, 0) : new THREE.Vector3(1, 0, 0);
   const u = seed.clone().addScaledVector(from, -seed.dot(from)).normalize();
   const w = from.clone().cross(u).normalize();
-  for (let r = 0.04; r <= maxAngle; r += 0.04) {
+  for (let r = angleForUnits(0.4); r <= maxAngle;
+      r += angleForUnits(0.4)) {
     const steps = Math.max(12, Math.round(r * 90));
     for (let i = 0; i < steps; i++) {
       const t = (i / steps) * Math.PI * 2;
@@ -649,7 +653,7 @@ export function toggleSail() {
     // terrain height there is deep water. Elsewhere search a
     // ring for gentle land, and stay sailing if there is none.
     const islet = S.colliders.find(c => c.kind === 'islet');
-    if (islet && boat.dir.angleTo(islet.dir) < 0.24) {
+    if (islet && boat.dir.angleTo(islet.dir) < angleForUnits(2.4)) {
       char.dir.copy(islet.dir);
       char.heading.copy(boat.heading);
       char.vel.set(0, 0, 0);
@@ -662,7 +666,8 @@ export function toggleSail() {
       return;
     }
     const best = findNear(boat.dir,
-      (h, dir) => h >= 0.06 && h <= 0.75 && slopeAt(dir) <= 0.65, 0.30);
+      (h, dir) => h >= 0.06 && h <= 0.75 && slopeAt(dir) <= 0.65,
+      angleForUnits(3.0));
     if (!best) {
       caption('No shore near here.');
       return;
@@ -680,7 +685,7 @@ export function toggleSail() {
   // Sail shows near the boat or wading, so board where the boat
   // is. Wading away from it, find the nearest deep water.
   if (boat.group && boat.group.visible &&
-      boat.dir.angleTo(char.dir) < 0.20) {
+      boat.dir.angleTo(char.dir) < angleForUnits(2.0)) {
     char.dir.copy(boat.dir);
     boardBoat('Sailing. Steer with WASD or the stick.');
     return;

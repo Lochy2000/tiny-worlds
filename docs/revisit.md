@@ -133,6 +133,20 @@ Write down what is off, fix it, then tick.
       swing. Desktop WASD and phone stick sweep. Marker
       movement-follow-2026-12-31 in hint and menu, both
       shells.
+- [ ] Bigger world, 1 Jan 2027: radius 16, lap about 46
+      seconds, village and traveller the same physical
+      size. Eight named places to find, standing stones a
+      short walk from the village, Found counter ticks and
+      discoveries save per seed; Reset discoveries in the
+      Menu clears the current seed only. Meadow, dry, lush
+      and cold biomes blend into each other. Compare
+      ?radius=13 and ?radius=20, no switcher on screen.
+      Marker bigger-world in hint and menu, both shells.
+- Note, 1 Jan 2027: the world size is good for now.
+      Biomes and landmarks need a lot of work. The purpose
+      and game loop are unclear - currently it is a walking
+      simulator. Next work is that: a purpose and game
+      loop for the world, and better biomes and landmarks.
 - [ ] Atmosphere stage 1 (26 Dec 2026): sky is a gradient, never
       flat white. Dusk glows toward the sun, night stays readable.
       Day, Dusk and Night buttons removed 27 Dec 2026, the sun

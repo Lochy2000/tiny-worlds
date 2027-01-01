@@ -3,6 +3,7 @@
 // boat collision and small control rules. No DOM, no scene, so
 // the Node harness can measure the exact values the preview used.
 import * as THREE from 'three';
+import { R, angleForUnits } from './config.js';
 
 export const DAY_PERIOD = 300;        // seconds, one full sun cycle
 export const PHYS_STEP = 1 / 120;     // fixed physics step
@@ -47,14 +48,14 @@ export const ROUND_MOVEMENT = (() => {
 export function surfaceAngleStep(speed, dt, groundRadius,
     slopeAlong = 0) {
   const gr = Number.isFinite(groundRadius) && groundRadius > 1
-    ? groundRadius : 10;
+    ? groundRadius : R;
   const slope = Number.isFinite(slopeAlong) ? slopeAlong : 0;
   return (speed * dt) / (gr * Math.sqrt(1 + slope * slope));
 }
 export function surfaceDisplacement(angle, groundRadius,
     slopeAlong = 0) {
   const gr = Number.isFinite(groundRadius) && groundRadius > 1
-    ? groundRadius : 10;
+    ? groundRadius : R;
   const slope = Number.isFinite(slopeAlong) ? slopeAlong : 0;
   return angle * gr * Math.sqrt(1 + slope * slope);
 }
@@ -101,10 +102,13 @@ export const BOAT_HEADING_RATE = 1.9;
 export const BOAT_HEEL_RATE = 3.5;
 export const BOAT_HEEL_MAX = 0.18;
 
-export const ISLET_BOAT_CLEARANCE = 0.095; // grown dinghy half-length
-export const ISLET_STONE_RADIUS = 0.17;   // pickup angle at the islet
-export const STONE_RADIUS = 0.075;         // pickup angle elsewhere
-export const SAIL_NEAR_ANGLE = 0.20;       // Sail shows this close to boat
+// Pickup and near distances are physical units converted
+// to angle at the current radius, so a bigger planet does
+// not quietly grow the traveller's reach.
+export const ISLET_BOAT_CLEARANCE = angleForUnits(0.95);
+export const ISLET_STONE_RADIUS = angleForUnits(1.7);
+export const STONE_RADIUS = angleForUnits(0.75);
+export const SAIL_NEAR_ANGLE = angleForUnits(2.0);
 export const SAIL_WADE_H = 0.02;           // or wading shallower than this
 
 // Sun direction at a cycle time. The base direction is the spawn

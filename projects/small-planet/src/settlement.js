@@ -3,11 +3,11 @@
 // it builds. Does not move the character; collision.js enforces
 // the colliders, planet.js reads the occluders.
 import * as THREE from 'three';
-import { R, SEA, COL } from './config.js';
+import { R, SEA, COL, angleForUnits } from './config.js';
 import { S } from './state.js';
 import { heightAt, slopeAt, groundPoint, randomDir, findLand, randomTangent, alignToNormal, slerpDir } from './planet.js';
 import { SCALE } from '../../../shared/scale.js';
-import { houseGrounding } from './scatter.js';
+import { houseGrounding, inHouseClearZone } from './scatter.js';
 
 // Camera occluder contract lives in state.js.
 function settlementOccluder(entry) {
@@ -515,6 +515,14 @@ export function makeHouse(dir) {
       dims.depth / 2 + 0.22) / R,
     height: dims.ridge
   });
+  // House tangent basis, used by scatter clearing to test
+  // the footprint plus door approach in the house frame.
+  const qBasis = new THREE.Quaternion().setFromUnitVectors(
+    new THREE.Vector3(0, 1, 0), dir.clone().normalize());
+  house.basisX = new THREE.Vector3(
+    Math.cos(spin), 0, -Math.sin(spin)).applyQuaternion(qBasis);
+  house.basisZ = new THREE.Vector3(
+    Math.sin(spin), 0, Math.cos(spin)).applyQuaternion(qBasis);
   settlementOccluder({
     dir: dir.clone(), lift: 1.45 * dims.scaleY,
     radius: 2.55 * dims.scale,
@@ -529,7 +537,7 @@ export function makeHouse(dir) {
 // to one side and registers a collision segment.
 export function buildPath(a, b) {
   const dist = a.angleTo(b);
-  const steps = Math.max(6, Math.floor(dist / 0.07));
+  const steps = Math.max(6, Math.floor(dist / angleForUnits(0.7)));
   const pathMat = new THREE.MeshStandardMaterial({ color: '#C9B08A', roughness: 1 });
   const fenceMat = new THREE.MeshStandardMaterial({ color: COL.trunk, roughness: 1 });
   let fenceStart = null;
@@ -552,7 +560,7 @@ export function buildPath(a, b) {
       // Subdivide: a 4.4 unit great-circle segment bows away
       // from the rail line, which follows the offset path.
       const chunks = Math.max(1,
-        Math.ceil(fenceStart.angleTo(endDir) / 0.15));
+        Math.ceil(fenceStart.angleTo(endDir) / angleForUnits(1.5)));
       for (let k = 0; k < chunks; k++) {
         S.fenceSegs.push({
           a: slerpDir(fenceStart, endDir, k / chunks),
@@ -561,7 +569,7 @@ export function buildPath(a, b) {
         });
       }
       const occChunks = Math.max(1,
-        Math.ceil(fenceStart.angleTo(endDir) / 0.09));
+        Math.ceil(fenceStart.angleTo(endDir) / angleForUnits(0.9)));
       for (let k = 0; k < occChunks; k++) {
         settlementOccluder({
           dir: slerpDir(fenceStart, endDir, (k + 0.5) / occChunks),
@@ -583,7 +591,13 @@ export function buildPath(a, b) {
     // Keep path, fence and lamps clear of the house
     // footprints at both ends, and seat every piece on its
     // own ground point so nothing floats on a slope.
-    const nearHouse = dir.angleTo(a) < 0.20 || dir.angleTo(b) < 0.20;
+    const nearHouse = dir.angleTo(a) < angleForUnits(2.0) ||
+      dir.angleTo(b) < angleForUnits(2.0);
+    // Fences and lamps also keep out of every door approach,
+    // not just the footprint circle: a fence across the run
+    // in from the door blocks entry as surely as a tree.
+    const blocksDoor = d => S.houses.some(h =>
+      inHouseClearZone(h, d, 0.10));
     if (!nearHouse) {
       const disc = new THREE.Mesh(new THREE.CircleGeometry(0.44, 10), pathMat);
       disc.position.copy(groundPoint(dir, 0.018));
@@ -593,8 +607,10 @@ export function buildPath(a, b) {
     // Fence offset to the left of travel, in stretches.
     const travel = slerpDir(a, b, Math.min(1, t + 0.02)).sub(dir).normalize();
     const side = dir.clone().cross(travel).normalize();
-    const fenceDir = dir.clone().addScaledVector(side, 0.075).normalize();
-    if (!nearHouse && i % 2 === 0 && heightAt(fenceDir) > SEA + 0.04) {
+    const fenceDir = dir.clone()
+      .addScaledVector(side, angleForUnits(0.75)).normalize();
+    if (!nearHouse && !blocksDoor(fenceDir) && i % 2 === 0 &&
+        heightAt(fenceDir) > SEA + 0.04) {
       if (!fenceGroup) {
         fenceGroup = new THREE.Group();
         S.world.add(fenceGroup);
@@ -643,8 +659,10 @@ export function buildPath(a, b) {
       lastPost = null;
     }
     if (i % 9 === 4) {
-      const lampDir = dir.clone().addScaledVector(side, -0.07).normalize();
-      if (!nearHouse && heightAt(lampDir) > SEA + 0.04) {
+      const lampDir = dir.clone()
+          .addScaledVector(side, -angleForUnits(0.7)).normalize();
+      if (!nearHouse && !blocksDoor(lampDir) &&
+          heightAt(lampDir) > SEA + 0.04) {
         const g = new THREE.Group();
         const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.035, 0.62, 6), fenceMat);
         pole.position.y = 0.31; pole.castShadow = true;
@@ -728,10 +746,12 @@ for (let i = 0; i < 2; i++) {
   let dir = null, bestScore = Infinity, guard2 = 0;
   while (guard2++ < 900) {
     const cand = village.clone()
-      .addScaledVector(randomTangent(village), 0.45 + S.rand() * 0.55).normalize();
+      .addScaledVector(randomTangent(village),
+        angleForUnits(4.5 + S.rand() * 5.5)).normalize();
     const h = heightAt(cand);
     if (!(h > 0.18 && h < 0.62 && slopeAt(cand) < 0.40 &&
-        houseDirs.every(d => d.angleTo(cand) > 0.46))) continue;
+        houseDirs.every(d =>
+          d.angleTo(cand) > angleForUnits(4.6)))) continue;
     const score = siteScore(cand);
     if (score < bestScore) { bestScore = score; dir = cand; }
     if (score < 0.55) break;
@@ -748,7 +768,10 @@ const stoneDirs = [];
 let guard = 0;
 while (stoneDirs.length < 4 && guard++ < 2000) {
   const dir = findLand(0.15, 0.9, 0.7, 60);
-  if (stoneDirs.every(d => d.angleTo(dir) > 0.85)) stoneDirs.push(dir);
+  if (stoneDirs.every(d => d.angleTo(dir) > angleForUnits(13)) &&
+      houseDirs.every(d => d.angleTo(dir) > angleForUnits(7))) {
+    stoneDirs.push(dir);
+  }
 }
 // Fifth stone sits on a rock-stack islet out at sea. You sail to it.
 let isletDir = null;
@@ -772,7 +795,8 @@ S.placed.push(islet); S.world.add(islet);
 // No player collider: he steps ashore and stands on the rocks
 // to take the stone, and boarding suppression keys off being
 // near this dir. Blocking him would push him back in the sea.
-S.colliders.push({ dir: isletDir.clone(), radius: 0.065, kind: 'islet' });
+S.colliders.push({ dir: isletDir.clone(),
+  radius: angleForUnits(0.65), kind: 'islet' });
 settlementOccluder({
   dir: isletDir.clone(), lift: 0.45, radius: 1.05,
   group: islet, kind: 'islet'
@@ -789,7 +813,8 @@ const note = new THREE.Mesh(
 note.rotation.z = Math.PI / 2.4;
 S.bottle.add(glass, note);
 S.bottle.userData = {
-  dir: isletDir.clone().addScaledVector(randomTangent(isletDir), 0.16).normalize(),
+  dir: isletDir.clone().addScaledVector(randomTangent(isletDir),
+    angleForUnits(1.6)).normalize(),
   taken: false, phase: S.rand() * 9
 };
 S.world.add(S.bottle);

@@ -26,6 +26,7 @@ Everything else is in `src/`.
 | `src/collision.js` | House and fence collision with sliding | Building colliders |
 | `src/audio.js` | Quiet WebAudio blips | Music, autoplay |
 | `src/ui.js` | Captions, counters, hints, Menu labels, Sail visibility | Game logic |
+| `src/explore.js` | Landmark placement and models, discovery save | Movement, captions |
 | `src/world.js` | Building one planet from a seed, in order | The pieces themselves |
 
 Each file starts with a short header saying what it owns. Keep that

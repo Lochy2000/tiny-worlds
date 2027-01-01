@@ -19,6 +19,7 @@ export const S = {
   noise: null, rand: null,
   world: null, terrain: null, terrainBase: null,
   instanced: [], placed: [], stones: [], houses: [], clouds: [],
+  landmarks: [], discoveries: [], discoverySave: null,
   treeItems: [],
   colliders: [], fenceSegs: [], fenceGroups: [], lamps: [],
   // Camera occluders, registered by settlement.js, scatter.js
@@ -37,7 +38,7 @@ export const S = {
   cameraOccluders: [],
   foam: null, bottle: null, dockDir: null, dockCleat: null,
   mooringLine: null, oceanMat: null,
-  popAnims: [], stonesFound: 0, flag: null,
+  popAnims: [], stonesFound: 0, flag: null, foundCount: 0,
   // play state
   sailing: false, interacted: false,
   sunTime: 0, suppressBoard: false,

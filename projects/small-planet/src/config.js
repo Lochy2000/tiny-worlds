@@ -2,7 +2,29 @@
 // Owns no state and no behaviour. Change a number here, not in logic.
 import * as THREE from 'three';
 
-export const R = 10;                 // planet radius before terrain
+// Bigger world, 1 Jan 2027. Radius 16 is the build: surface
+// area 2.56x the old radius-10 planet, lap about 46 seconds
+// at walk speed instead of 29. ?radius=13 and ?radius=20
+// stay behind the query for comparison, no switcher on
+// screen. Houses, boat, traveller and camera distances are
+// physical units and do not scale with R. Angles that meant
+// a physical distance at radius 10 convert through
+// angleForUnits, so village spacing and pickup reach stay
+// the same size in the world at any radius.
+export function resolveRadius(search) {
+  try {
+    const v = Number(new URLSearchParams(search || '').get('radius'));
+    if ([13, 16, 20].includes(v)) return v;
+  } catch (e) { /* Node harness has no location */ }
+  return 16;
+}
+export const R = resolveRadius(
+  typeof location !== 'undefined' ? location.search : '');
+export const WORLD_SCALE = R / 10;
+export const AREA_SCALE = WORLD_SCALE * WORLD_SCALE;
+export const angleForUnits = units => units / R;
+export const scaledCount = (base, cap = Infinity) =>
+  Math.min(cap, Math.round(base * AREA_SCALE));
 export const SEA = 0;                // terrain height of sea level
 export const SUN_BASE = new THREE.Vector3(1, 0.45, 0.35).normalize();
 // SUN_DIR is mutated in place by the day cycle (movement.js).

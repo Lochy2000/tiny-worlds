@@ -94,15 +94,24 @@ export function resetCharacter(buildDock, seatPlaced) {
     for (const entry of S.instanced) {
       for (const item of entry.items) {
         if (item.cleared || item.scale < 1.4) continue;
-        minTree = Math.min(minTree, dir.angleTo(item.dir));
+        minTree = Math.min(minTree, dir.angleTo(item.dir) * R);
       }
     }
     for (const house of S.houses) {
-      minHouse = Math.min(minHouse, dir.angleTo(house.dir));
+      minHouse = Math.min(minHouse, dir.angleTo(house.dir) * R);
+    }
+    // Spawn clear of landmarks too, or a place is found
+    // before he has taken a step. Discovery radius is
+    // about 5 units; keep spawn outside it.
+    let minLandmark = 99;
+    for (const place of S.landmarks || []) {
+      minLandmark = Math.min(minLandmark,
+        dir.angleTo(place.dir) * R);
     }
     const score = dir.dot(SUN_DIR)
-      - Math.max(0, 0.50 - minTree) * 6
-      - Math.max(0, 0.62 - minHouse) * 8;
+      - Math.max(0, 5.0 - minTree) * 0.6
+      - Math.max(0, 6.2 - minHouse) * 0.8
+      - Math.max(0, 7.0 - minLandmark) * 1.2;
     if (score > bestScore) { bestScore = score; best = dir; }
   }
   char.dir.copy(best || new THREE.Vector3(0, 1, 0));
@@ -127,7 +136,7 @@ export function resetCharacter(buildDock, seatPlaced) {
   cloth.position.set(0.37, 1.30, 0);
   S.flag.add(pole, cloth);
   const flagDir = char.dir.clone()
-    .addScaledVector(char.heading, 0.09).normalize();
+    .addScaledVector(char.heading, 0.9 / R).normalize();
   S.flag.userData = { dir: flagDir, lift: 0, spin: 0 };
   S.placed.push(S.flag);
   S.world.add(S.flag);
@@ -366,7 +375,7 @@ export function placeCharacter(dt, moving, alpha = 1) {
     ? Math.min(1, Math.max(0, alpha)) : 1);
   // Teleports (board, step ashore, new planet) snap instead of
   // sliding across the planet through the interpolation.
-  if (char.prevDir.angleTo(char.dir) > 0.05) resetRenderState();
+  if (char.prevDir.angleTo(char.dir) > 0.5 / R) resetRenderState();
   slerpUnit(char.prevDir, char.dir, a01, char.renderDir);
   slerpUnit(char.prevHeading, char.heading, a01,
     char.renderHeading);

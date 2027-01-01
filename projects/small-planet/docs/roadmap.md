@@ -7,13 +7,21 @@ screenshots before the next starts.
 Done: stage 0 planet, stage 1 boat and assets, modular refactor
 and docs. See `docs/features.md`.
 
+## Bigger world first, 1 Jan 2027
+
+Reordered by Lochlann: villagers and jobs are parked, not
+cancelled. The planet grew to radius 16 with biome regions
+and eight named places to find, discoveries saved per seed.
+Space exploration and travelling between planets come later,
+once this world has places worth travelling between.
+
 ## Next: living world
 
 Build the world out before making it a hub. Only three projects
 exist in the collection, so a hub would feel empty.
 
-- Biomes: desert patch with cacti, snow cap with pines, jungle
-  corner. Own plants and ground colour each, blended at edges.
+- Biomes: meadow, dry, lush and cold regions are in, blended
+  at edges. Own plants per biome are still to come.
 - Weather: rain fronts drifting round the planet, wind bending
   trees and grass, rainbow after rain, snow on the cap.
 - Animals: sheep or goats wandering, birds circling, fish jumping

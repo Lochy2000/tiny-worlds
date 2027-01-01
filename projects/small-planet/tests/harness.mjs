@@ -89,7 +89,7 @@ function check(name, ok, detail = '') {
   movement.updateSunCycle(150, mutated, SUN_BASE, axis);
   check('sun cycle mutates SUN_DIR in place for uniforms',
     mutated.dot(SUN_BASE) < -0.999);
-  check('cloud count sane', CLOUD_COUNT >= 8 && CLOUD_COUNT <= 14,
+  check('cloud count sane', CLOUD_COUNT >= 8 && CLOUD_COUNT <= 18,
     `${CLOUD_COUNT} clouds`);
 
   // Terrain bands blend: tiny height change, tiny colour change.
@@ -493,7 +493,7 @@ function setChar(dir, heading) {
       h.includes('id="jumpBtn"')));
   check('build marker visible in hint and menu, both shells',
     [rootHtml, projHtml].every(h =>
-      (h.match(/movement-follow-2026-12-31/g) || []).length >= 3));
+      (h.match(/bigger-world/g) || []).length >= 3));
   check('root shell keeps project links in the menu',
     rootHtml.includes('projects/parcel-island/') &&
     rootHtml.includes('projects/collapse-village/') &&
@@ -750,10 +750,10 @@ function setChar(dir, heading) {
     vel: velDir.clone().multiplyScalar(speed)
   });
   const colliders = [
-    { dir: isletDir.clone(), radius: 0.065, kind: 'islet' },
-    { dir: isletDir.clone(), radius: 0.297, kind: 'house' }
+    { dir: isletDir.clone(), radius: 0.65 / R, kind: 'islet' },
+    { dir: isletDir.clone(), radius: 2.97 / R, kind: 'house' }
   ];
-  const headOn = mkBoat(0.22, tangent.clone().negate(), 3);
+  const headOn = mkBoat(2.2 / R, tangent.clone().negate(), 3);
   let minAngle = 9;
   for (let i = 0; i < 240; i++) {
     const travel = headOn.vel.clone().normalize();
@@ -768,11 +768,12 @@ function setChar(dir, heading) {
     minAngle = Math.min(minAngle, headOn.dir.angleTo(isletDir));
   }
   check('boat stops on the islet, never through it',
-    Math.abs(minAngle - 0.160) < 0.002 && headOn.vel.length() < 0.05,
+    Math.abs(minAngle - 1.6 / R) < 0.002 && headOn.vel.length() < 0.05,
     `min angle ${minAngle.toFixed(3)}, final speed ${headOn.vel.length().toFixed(2)}`);
   const side = isletDir.clone().cross(tangent).normalize();
   const graze = mkBoat(0.0, tangent.clone(), 3);
-  graze.dir.copy(isletDir.clone().addScaledVector(side, 0.155).normalize());
+  graze.dir.copy(isletDir.clone()
+    .addScaledVector(side, 1.55 / R).normalize());
   const grazeStart = graze.dir.clone();
   for (let i = 0; i < 240; i++) {
     const travel = graze.vel.clone().normalize();
@@ -784,7 +785,7 @@ function setChar(dir, heading) {
     movement.applyBoatCollision(graze, colliders);
   }
   check('grazing boat slides round the islet',
-    graze.dir.angleTo(isletDir) >= 0.159 &&
+    graze.dir.angleTo(isletDir) >= 1.59 / R &&
     grazeStart.angleTo(graze.dir) > 0.05 && graze.vel.length() > 1,
     `moved ${grazeStart.angleTo(graze.dir).toFixed(3)} rad`);
 
@@ -795,12 +796,15 @@ function setChar(dir, heading) {
     movement.sailVisible({ sailing: false, boatAngle: 9, height: 0.01 }) &&
     !movement.sailVisible({ sailing: false, boatAngle: 0.5, height: 0.4 }));
   check('islet stone pickup is wider than the rest',
-    movement.stonePickupRadius({ islet: true }) === 0.17 &&
-    movement.stonePickupRadius({ islet: false }) === 0.075);
+    Math.abs(movement.stonePickupRadius({ islet: true }) -
+      1.7 / R) < 1e-9 &&
+    Math.abs(movement.stonePickupRadius({ islet: false }) -
+      0.75 / R) < 1e-9);
 
   // Step ashore on the islet, and no-shore refusal mid-ocean.
   S.colliders = colliders;
-  setChar(isletDir.clone().addScaledVector(tangent, 0.20).normalize(),
+  setChar(isletDir.clone()
+    .addScaledVector(tangent, 2.0 / R).normalize(),
     tangent.clone().negate());
   boatMod.boat.group = new THREE.Group();
   boatMod.boat.group.userData = {};
@@ -900,7 +904,7 @@ function setChar(dir, heading) {
   scatter2.clearScatterAround([hd], 0.36);
   check('spawn clearing wired in world build',
     readFileSync(new URL('../src/world.js', import.meta.url), 'utf8')
-      .includes('clearScatterAround([char.dir], 0.42)'));
+      .includes('clearScatterAround([char.dir], angleForUnits(4.2))'));
   check('big scatter cleared round houses, small kept',
     clearEntry.items[0].cleared === true &&
     !clearEntry.items[1].cleared && !clearEntry.items[2].cleared);
@@ -927,12 +931,12 @@ function setChar(dir, heading) {
   const settleSrc2 = readFileSync(
     new URL('../src/settlement.js', import.meta.url), 'utf8');
   check('village spacing clears grown houses',
-    settleSrc2.includes('angleTo(cand) > 0.46'));
+    settleSrc2.includes('angleTo(cand) > angleForUnits(4.6)'));
   const saveDoc = readFileSync(
     new URL('../docs/scale-and-save.md', import.meta.url), 'utf8');
-  check('save design documented, not faked in code',
-    saveDoc.includes('seed plus changes plus memory') &&
-    saveDoc.includes('no save in the code yet'));
+  check('save doc covers seed plus discoveries, built',
+    saveDoc.includes('seed plus changes plus') &&
+    saveDoc.includes('tiny-worlds-small-planet-v1'));
 }
 
 
@@ -1483,6 +1487,146 @@ function setChar(dir, heading) {
     [rootHtml4, projHtml4].every(h =>
       !h.includes('>Raise<') && !h.includes('>Plant<') &&
       !h.includes('>Rain<') && !h.includes('id="title"')));
+}
+
+/* ---------- bigger world, 1 Jan 2027 ---------- */
+{
+  const config = await import('../src/config.js');
+  const explore = await import('../src/explore.js');
+  check('radius 16 default, 13 and 20 behind query only',
+    config.R === 16 &&
+    config.resolveRadius('?radius=13') === 13 &&
+    config.resolveRadius('?radius=20') === 20 &&
+    config.resolveRadius('?radius=99') === 16 &&
+    config.resolveRadius('') === 16);
+  check('physical angles convert by radius',
+    Math.abs(config.angleForUnits(4.6) - 4.6 / 16) < 1e-12 &&
+    config.scaledCount(130, 300) === 300 &&
+    config.scaledCount(14, 34) === 34);
+
+  // Placement across seeds: all eight places, spaced in
+  // physical units, standing stones a short walk out,
+  // every site on standable ground.
+  let allPlaced = true, minGap = 1e9, stonesRange = [1e9, 0];
+  let standable = true;
+  const biomeNames = new Set();
+  for (const seed of [408907, 478606, 202289, 608853,
+      466279, 245209, 123456, 999999]) {
+    S.seed = seed;
+    S.noise = makeNoise(seed);
+    S.rand = mulberry32(seed ^ 0x9E3779B9);
+    let village = null, bestScore = Infinity;
+    for (let i = 0; i < 900; i++) {
+      const d = planet.randomDir();
+      const h = planet.heightAt(d), sl = planet.slopeAt(d);
+      const score = Math.abs(h - 0.38) * 2 + sl;
+      if (h > 0.2 && h < 0.6 && sl < 0.35 && score < bestScore) {
+        bestScore = score; village = d;
+      }
+    }
+    const placed = explore.placeLandmarks(seed, [village], village);
+    if (placed.length !== explore.LANDMARK_COUNT) allPlaced = false;
+    for (let i = 0; i < placed.length; i++) {
+      biomeNames.add(placed[i].biome);
+      if (placed[i].height < -0.05 ||
+          planet.slopeAt(placed[i].dir) > 1.0) standable = false;
+      for (let j = i + 1; j < placed.length; j++) {
+        minGap = Math.min(minGap,
+          placed[i].dir.angleTo(placed[j].dir) * R);
+      }
+    }
+    const stones = placed.find(x => x.kind === 'stones');
+    if (stones) {
+      const d = stones.dir.angleTo(village) * R;
+      stonesRange[0] = Math.min(stonesRange[0], d);
+      stonesRange[1] = Math.max(stonesRange[1], d);
+    }
+    // Biome presence on land for this seed.
+    for (let i = 0; i < 500; i++) {
+      const d = planet.randomDir();
+      if (planet.heightAt(d) > 0.05) {
+        biomeNames.add(planet.biomeAt(d).name);
+      }
+    }
+  }
+  check('eight landmarks placed on every seed', allPlaced);
+  check('landmark spacing in physical units', minGap >= 8.5,
+    `min gap ${minGap.toFixed(1)} units`);
+  check('standing stones a short walk from village',
+    stonesRange[0] >= 8 && stonesRange[1] <= 19,
+    `${stonesRange[0].toFixed(1)}..${stonesRange[1].toFixed(1)} units`);
+  check('landmark sites standable', standable);
+  check('biome regions all appear', 
+    ['meadow', 'dry', 'lush', 'cold'].every(b => biomeNames.has(b)),
+    [...biomeNames].join('/'));
+
+  // Save: seed plus discoveries, per seed, reset, corrupt
+  // data falls back clean.
+  const store = { data: {},
+    getItem(k) { return this.data[k] ?? null; },
+    setItem(k, v) { this.data[k] = v; } };
+  let save = explore.loadSave(111, store);
+  check('empty save for a fresh seed',
+    explore.discoveriesFor(save, 111).length === 0);
+  explore.recordDiscovery(save, 111, 'standing-stones');
+  explore.recordDiscovery(save, 111, 'standing-stones');
+  explore.recordDiscovery(save, 222, 'lighthouse');
+  explore.writeSave(save, store);
+  save = explore.loadSave(111, store);
+  check('discoveries persist per seed, no duplicates',
+    explore.discoveriesFor(save, 111).join() === 'standing-stones' &&
+    explore.discoveriesFor(save, 222).join() === 'lighthouse' &&
+    save.seed === 111);
+  explore.resetDiscoveries(save, 111);
+  explore.writeSave(save, store);
+  save = explore.loadSave(222, store);
+  check('reset clears one seed, keeps the other',
+    explore.discoveriesFor(save, 111).length === 0 &&
+    explore.discoveriesFor(save, 222).length === 1);
+  store.data[explore.SAVE_KEY] = '{broken json';
+  check('corrupt save falls back clean',
+    explore.discoveriesFor(explore.loadSave(111, store), 111)
+      .length === 0);
+  store.data[explore.SAVE_KEY] = JSON.stringify(
+    { version: 99, seed: 111, bySeed: { 111: ['lighthouse'] } });
+  check('wrong save version falls back clean',
+    explore.discoveriesFor(explore.loadSave(111, store), 111)
+      .length === 0);
+
+  // Discovery check finds once, counter follows.
+  S.seed = 424242;
+  S.landmarks = [{ id: 'cove', name: 'The Beach Cove',
+    kind: 'cove', dir: new THREE.Vector3(0, 1, 0),
+    discover: 5, found: false }];
+  S.discoverySave = explore.emptySave(S.seed);
+  const far = new THREE.Vector3(1, 0, 0);
+  const near = new THREE.Vector3(0.1, 1, 0).normalize();
+  check('no discovery from far away',
+    explore.checkDiscoveries(far) === null && S.foundCount === 0);
+  const foundPlace = explore.checkDiscoveries(near);
+  check('discovery fires once and counts',
+    !!foundPlace && S.foundCount === 1 &&
+    explore.checkDiscoveries(near) === null);
+
+  const rootHtml5 = readFileSync(
+    new URL('../../../index.html', import.meta.url), 'utf8');
+  const projHtml5 = readFileSync(
+    new URL('../index.html', import.meta.url), 'utf8');
+  const exploreSrc = readFileSync(
+    new URL('../src/explore.js', import.meta.url), 'utf8');
+  const charSrc = readFileSync(
+    new URL('../src/character.js', import.meta.url), 'utf8');
+  check('spawn scoring keeps clear of landmarks',
+    charSrc.includes('minLandmark'));
+  check('landmarks stay out of seatPlaced nature list',
+    !exploreSrc.includes('S.placed.push(group)'));
+  check('found counter and reset in both shells, no switcher',
+    [rootHtml5, projHtml5].every(h =>
+      h.includes('id="found"') && h.includes('Found 0 / 8') &&
+      h.includes('id="resetFound"') &&
+      h.includes('Reset discoveries') &&
+      !h.includes('radiusSwitch') && !h.includes('>13<') &&
+      !h.includes('>20<')));
 }
 
 

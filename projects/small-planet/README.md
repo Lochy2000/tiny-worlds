@@ -149,6 +149,17 @@ There is a message bottle drifting near it.
   previous lags for compare, no switcher on screen. Notes
   and numbers in docs/movement.md. Marker
   movement-follow-2026-12-31.
+- Bigger world (1 Jan 2027): radius 16, up from 10, area
+  2.56 times, lap about 46 seconds. Houses, boat, traveller
+  and camera keep their physical size. Meadow, dry, lush
+  and cold biomes, and eight named places to find: standing
+  stones, lighthouse, waterfall, forest clearing, high
+  cairn, beach cove, old dock and crystal cave. Walking
+  close finds a place; discoveries save per seed and the
+  Found counter sits next to Stones and Seed. Reset
+  discoveries in the Menu. ?radius=13 and ?radius=20 stay
+  behind the query for comparison, no switcher on screen.
+  Marker bigger-world.
 - Village of three houses with paths, fences and lamps. Trees,
   bushes, rocks, flowers and grass, mostly instanced.
 - Character with walk, jump, idle look-around, blink and
@@ -161,7 +172,7 @@ There is a message bottle drifting near it.
 ## Docs
 
 - [Scale and save](docs/scale-and-save.md): frozen sizes, and
-  the save design. Design only, no save in code yet.
+  the save. Discovery save built 1 Jan 2027.
 - [Movement](docs/movement.md): why walking felt off, what
   changed, measured numbers and sources.
 - [Architecture](docs/architecture.md): module map and how a frame

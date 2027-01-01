@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>Tiny Worlds</title>
-<meta name="build" content="movement-follow-2026-12-31">
+<meta name="build" content="bigger-world">
 <meta name="description" content="Tiny Worlds: small interactive Three.js, WebGL and canvas projects that run in the browser. Walk right round a tiny spherical planet, sail a boat, and visit a paper-marbling tray and a pokeable 3D room. Built one at a time, with notes on how each one works.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
@@ -18,9 +18,10 @@
 
 <div class="ui" id="topbar">
   <div>
-    <div id="hint">WASD to walk. Space to jump. Drag to look. movement-follow-2026-12-31</div>
+    <div id="hint">WASD to walk. Space to jump. Drag to look. bigger-world</div>
   </div>
   <div id="topright">
+    <div id="found">Found 0 / 8</div>
     <div id="stones">Stones 0 / 5</div>
     <div>Seed <span id="seedLabel"></span></div>
     <button id="menuBtn" type="button" aria-expanded="false">Menu</button>
@@ -28,12 +29,13 @@
       <button id="newPlanet" type="button">New planet</button>
       <button id="soundBtn" type="button">Sound on</button>
       <button id="postcardBtn" type="button">Postcard</button>
+      <button id="resetFound" type="button">Reset discoveries</button>
       <button id="howBtn" type="button" aria-expanded="false">How to play</button>
-      <div id="howText" hidden>Walk right round the planet. The far side is night, and the sun cycles on its own. Desktop first, phone still works. Wade into deep water to sail. Find the five stones.</div>
+      <div id="howText" hidden>Walk right round the planet. The far side is night, and the sun cycles on its own. Desktop first, phone still works. Wade into deep water to sail. Find the eight named places and the five stones. Discoveries are saved on this device for each seed.</div>
       <nav id="sitelinks">
         <a href="projects/ink-tray/">Ink Tray</a><span class="sep">/</span><a href="projects/the-room/">The Room</a><span class="sep">/</span><a href="projects/endless-hills/">Endless Hills</a><span class="sep">/</span><a href="projects/event-horizon/">Event Horizon</a><span class="sep">/</span><a href="projects/collapse-village/">Collapse Village</a><span class="sep">/</span><a href="projects/parcel-island/">Parcel Island</a><span class="sep">/</span><a href="https://github.com/Lochy2000/tiny-worlds">GitHub</a>
       </nav>
-      <div id="buildMark">movement-follow-2026-12-31</div>
+      <div id="buildMark">bigger-world</div>
     </div>
   </div>
 </div>

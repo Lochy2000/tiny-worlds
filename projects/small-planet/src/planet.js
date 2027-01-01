@@ -2,7 +2,7 @@
 // Height is a pure function of direction; everything else asks here.
 // Does not own the character, boat, tools or settlement objects.
 import * as THREE from 'three';
-import { R, SEA, SUN_DIR } from './config.js';
+import { R, SEA, SUN_DIR, WORLD_SCALE, scaledCount } from './config.js';
 import { S } from './state.js';
 import { mulberry32 } from './noise.js';
 import { skyState, terrainColour, CLOUD_COUNT, FOG_DENSITY } from './atmosphere.js';
@@ -25,10 +25,44 @@ import { stepCameraSpring, isFiniteVec, CAM_DIST_MIN, CAM_DIST_MAX,
 
 // Terrain height is a pure function of direction. The mesh, the
 // character and every tree all call this, so they cannot disagree.
+// Biome fields, 1 Jan 2027. Two slow noise fields over the
+// sphere: warmth and wetness. Their mix names the region
+// and tints ground and scatter. Frequencies are low, so a
+// biome is a place you walk into over half a minute, not a
+// patch. Weights blend, borders are gradual.
+export function biomeAt(dir) {
+  const warm = S.noise.fbm(dir.x * 0.85 + 41, dir.y * 0.85 + 3,
+    dir.z * 0.85 + 17, 3);
+  const wet = S.noise.fbm(dir.x * 0.95 + 7, dir.y * 0.95 + 29,
+    dir.z * 0.95 + 53, 3);
+  const clamp01 = v => Math.max(0, Math.min(1, v));
+  // fbm values cluster near zero, so the difference needs
+  // gain before it names a region. Without it the whole
+  // planet reads meadow and cold country never appears.
+  const dry = clamp01((warm - wet - 0.03) * 3.4);
+  const lush = clamp01((wet - warm - 0.01) * 3.4);
+  const cold = clamp01((-warm - 0.10) * 3.6);
+  const name = cold > 0.45 ? 'cold' : dry > 0.45 ? 'dry'
+    : lush > 0.45 ? 'lush' : 'meadow';
+  return { warm, wet, dry, lush, cold, name };
+}
+
 export function heightAt(dir) {
-  const n = S.noise.fbm(dir.x * 1.7 + 11, dir.y * 1.7 + 7, dir.z * 1.7 + 3, 4);
-  const detail = S.noise.fbm(dir.x * 5 + 31, dir.y * 5, dir.z * 5, 3);
-  let h = n * 1.7 + detail * 0.3 - 0.02;
+  // Noise frequency scales with radius so hills keep about
+  // the same physical size on the bigger planet. Amplitude
+  // grows a little, not in proportion, or every slope would
+  // steepen and houses would stop siting.
+  const f = WORLD_SCALE;
+  const n = S.noise.fbm(dir.x * 1.7 * f + 11, dir.y * 1.7 * f + 7,
+    dir.z * 1.7 * f + 3, 4);
+  const detail = S.noise.fbm(dir.x * 5 * f + 31, dir.y * 5 * f,
+    dir.z * 5 * f, 3);
+  // A slow swell under the hills makes real high country
+  // and real basins at radius 16, so the mountain and the
+  // cove have somewhere to be.
+  const swell = S.noise.fbm(dir.x * 0.62 + 71, dir.y * 0.62 + 13,
+    dir.z * 0.62 + 37, 3);
+  let h = n * 1.55 + detail * 0.3 + swell * 0.55 - 0.10;
   return h;
 }
 
@@ -43,7 +77,7 @@ export function slopeAt(dir) {
     ? new THREE.Vector3(0, 1, 0).cross(dir).normalize()
     : new THREE.Vector3(1, 0, 0).cross(dir).normalize();
   const t2 = dir.clone().cross(t1).normalize();
-  const e = 0.03;
+  const e = 0.3 / R; // 0.3 units, any radius
   const d1 = dir.clone().addScaledVector(t1, e).normalize();
   const d2 = dir.clone().addScaledVector(t2, e).normalize();
   const h = heightAt(dir);
@@ -59,7 +93,7 @@ export function terrainNormal(dir) {
     ? new THREE.Vector3(0, 1, 0).cross(dir).normalize()
     : new THREE.Vector3(1, 0, 0).cross(dir).normalize();
   const t2 = dir.clone().cross(t1).normalize();
-  const a = 0.02; // sample angle, arc about 0.2 units
+  const a = 0.2 / R; // sample arc about 0.2 units, any radius
   const sample = t => heightAt(dir.clone()
     .multiplyScalar(Math.cos(a))
     .addScaledVector(t, Math.sin(a)).normalize());
@@ -71,8 +105,9 @@ export function terrainNormal(dir) {
     .addScaledVector(t2, -dh2).normalize();
 }
 
-export function colourFor(h, slope, jitter) {
-  const c = terrainColour(h, slope, jitter);
+export function colourFor(h, slope, jitter, dir) {
+  const c = terrainColour(h, slope, jitter,
+    dir ? biomeAt(dir) : null);
   return new THREE.Color().setRGB(c[0], c[1], c[2], THREE.SRGBColorSpace);
 }
 
@@ -100,7 +135,8 @@ export function findLand(minH, maxH, maxSlope, tries = 400) {
 export function buildTerrain() {
   // Icosahedron, not a lat/long sphere: even triangles everywhere,
   // no pole pinch. Non-indexed so each face gets one flat colour.
-  const geo = new THREE.IcosahedronGeometry(1, 24).toNonIndexed();
+  const geo = new THREE.IcosahedronGeometry(1,
+    Math.round(24 * WORLD_SCALE)).toNonIndexed();
   const pos = geo.attributes.position;
   S.terrainBase = new Float32Array(pos.count * 3);
   for (let i = 0; i < pos.count; i++) {
@@ -134,7 +170,8 @@ export function updateTerrain() {
       pos.setXYZ(i, p.x, p.y, p.z);
     }
     const centre = dirs[0].clone().add(dirs[1]).add(dirs[2]).normalize();
-    const c = colourFor(hSum / 3, slopeAt(centre), randFaceJitter(f));
+    const c = colourFor(hSum / 3, slopeAt(centre),
+      randFaceJitter(f), centre);
     for (let k = 0; k < 3; k++) col.setXYZ(f + k, c.r, c.g, c.b);
   }
   pos.needsUpdate = true;
@@ -235,7 +272,9 @@ S.oceanMat = new THREE.ShaderMaterial({
     }`
 });
 const ocean = new THREE.Mesh(
-  new THREE.SphereGeometry(R + SEA + 0.02, 96, 64), S.oceanMat);
+  new THREE.SphereGeometry(R + SEA + 0.02,
+    Math.round(96 * WORLD_SCALE), Math.round(64 * WORLD_SCALE)),
+    S.oceanMat);
 ocean.receiveShadow = true;
 S.world.add(ocean);
 
@@ -246,9 +285,10 @@ const foamGeo = new THREE.CircleGeometry(0.13, 10);
 foamGeo.rotateX(-Math.PI / 2);
 const foamMat = new THREE.MeshBasicMaterial({
   color: '#F7F1E2', transparent: true, opacity: 0.42, depthWrite: false });
-S.foam = new THREE.InstancedMesh(foamGeo, foamMat, 420);
+const foamTotal = scaledCount(420, 1100);
+S.foam = new THREE.InstancedMesh(foamGeo, foamMat, foamTotal);
 let foamCount = 0, foamGuard = 0;
-while (foamCount < 420 && foamGuard++ < 26000) {
+while (foamCount < foamTotal && foamGuard++ < foamTotal * 62) {
   const dir = randomDir();
   if (Math.abs(heightAt(dir) - SEA) > 0.045) continue;
   _q.setFromUnitVectors(UP_Y, dir);
@@ -299,7 +339,7 @@ for (let i = 0; i < CLOUD_COUNT; i++) {
   for (let tries = 0; tries < 40 && dir.dot(SUN_DIR) > 0.90; tries++) {
     dir = randomDir();
   }
-  g.position.copy(dir).multiplyScalar(R + 3.1 + S.rand() * 0.9);
+  g.position.copy(dir).multiplyScalar(R + 3.6 + S.rand() * 1.1);
   alignToNormal(g, dir);
   const blob = new THREE.Mesh(
     new THREE.CircleGeometry(1, 20),
@@ -453,7 +493,8 @@ export function initSky() {
   buildSkyDome();
   buildContactShadows();
   stars = makePoints(900, () => 110, '#F3EFE6', 0.55);
-  fireflies = makePoints(140, r => R + 0.4 + r() * 0.9, '#FFD98A', 0.09);
+  fireflies = makePoints(scaledCount(140, 320),
+    r => R + 0.4 + r() * 0.9, '#FFD98A', 0.09);
   sunDisc = makeDisc(SUN_DIR, '#FFDF9E', 3.2, 0.22);
   moonDisc = makeDisc(SUN_DIR.clone().negate(), '#E8E4D8', 2.2, 0.12);
 }

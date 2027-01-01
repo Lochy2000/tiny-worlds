@@ -4,7 +4,7 @@
 
 import { S } from './state.js';
 
-export const BUILD_MARKER = 'movement-follow-2026-12-31';
+export const BUILD_MARKER = 'bigger-world';
 
 const captionEl = document.getElementById('caption');
 let captionTimer = 0;
@@ -37,6 +37,23 @@ export function setSeedLabel(seed) {
 }
 export function setStonesLabel(found, total) {
   document.getElementById('stones').textContent = 'Stones ' + found + ' / ' + total;
+}
+export function setFoundLabel(found, total) {
+  const el = document.getElementById('found');
+  if (el) el.textContent = 'Found ' + found + ' / ' + total;
+}
+// Discovery toast: the caption line, held a little longer
+// and named, so a find reads as an event not a hint.
+let toastTimer = 0;
+export function toast(text) {
+  captionEl.textContent = text;
+  captionEl.classList.add('toast');
+  clearTimeout(captionTimer);
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => {
+    captionEl.textContent = '';
+    captionEl.classList.remove('toast');
+  }, 4200);
 }
 // Sail is contextual. main.js works out visibility each frame
 // from sailing, distance to the boat and wading depth.

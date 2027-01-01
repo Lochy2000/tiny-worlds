@@ -12,9 +12,9 @@ imports them.
 - Sofa seat 0.39, desk top 0.54.
 - Dinghy 2.58 long, 1.10 across, mast 2.06.
 - Tree about 3.20, lamp 1.68, fence 0.58.
-- Planet radius stays 10. Walk speed stays 3.0, so walking
-  right round still takes about 21 seconds. The camera sits
-  a little closer so he does not shrink on a phone.
+- Planet radius was 10 then. It is 16 from 1 Jan 2027, see
+  below. Walk speed is 2.2, so walking right round takes
+  about 46 seconds. Camera distances did not change.
 
 Inside matches outside. One house definition builds the
 exterior and the interior from the same footprint, with the
@@ -23,17 +23,45 @@ yet. That is the three doors stage. The sizes are ready for
 it, so the door he walks through later is the door drawn
 now.
 
-## Save design, not built yet
+## Bigger world, 1 Jan 2027
 
-Design only. There is no save in the code yet, and this
-page does not pretend otherwise. The shape is settled now
-because it is the expensive decision to reverse. It has to
-carry all four directions: seed plus changes plus memory.
+Radius 16, up from 10. Surface area is 2.56 times the old
+planet. Radius 13 and 20 stay behind the query for
+comparison, ?radius=13 or ?radius=20, with no switcher on
+screen. The traveller, houses, boat, stones and camera
+distances are physical units and did not scale. Angles that
+meant a physical distance at radius 10 now convert through
+angleForUnits in config.js, so village spacing, pickup
+reach and dock search stay the same size in the world.
 
-- One versioned object in localStorage. Version field
-  first. Migrate or reset cleanly, never corrupt silently.
-  Reset lives in the Menu. Clearing browser data wipes the
-  game, and the docs will say so when it ships.
+Eight named places sit on the planet: standing stones a
+short walk from the village, then a lighthouse, waterfall,
+forest clearing, high cairn, beach cove, old dock and
+crystal cave spread round the rest, at least about 9 units
+apart. Walking close finds a place. The caption names it
+and the Found counter ticks. Biome regions (meadow, dry,
+lush, cold) come from two slow noise fields and tint the
+ground and trees, blended at the edges.
+
+Scatter counts scale with area and are capped, so density
+holds without the draw count running away on a phone.
+Terrain detail scales with radius. Movement speed, camera
+framing and the tangent-frame follow are unchanged.
+
+## Save, first slice built
+
+The discovery save is built. The wider design below still
+has to carry all four directions: seed plus changes plus
+memory. What exists now is the first slice of it.
+
+- One versioned object in localStorage, key
+  tiny-worlds-small-planet-v1, version 1. It holds the
+  current seed and discoveries per seed, so coming back to
+  a seed keeps its finds and a new planet starts clean.
+  Corrupt data or a wrong version falls back to an empty
+  save, never a crash. Reset discoveries lives in the Menu
+  and clears the current seed only. Clearing browser data
+  wipes the save.
 - Seed: planet seed, plus per-place seeds later. A seed in
   the URL shares a fresh planet. A shared link never
   overwrites an existing save without asking.

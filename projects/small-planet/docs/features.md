@@ -426,3 +426,25 @@ Tests: `tests/harness.mjs`, round-frame and follow checks
 included. Marker movement-follow-2026-12-31 in hint and
 menu, both shells. Feel judged on the live page, desktop
 first.
+
+
+## Bigger world and discoveries, 1 Jan 2027
+
+Radius 16, up from 10, area 2.56 times. Query compare at
+13 and 20, no switcher. Houses, boat, traveller, stones and
+camera keep their physical size; spacing and pickup angles
+convert through angleForUnits.
+
+Eight named places: standing stones near the village,
+lighthouse, waterfall, forest clearing, high cairn, beach
+cove, old dock, crystal cave. Placed by rule on standable
+ground, about 9 units apart at least, scatter cleared from
+each footprint. Walking close finds a place, the toast
+names it, Found counter top right. Discoveries save per
+seed in localStorage under tiny-worlds-small-planet-v1.
+Reset discoveries is in the Menu.
+
+Biomes: meadow, dry, lush and cold from warmth and wetness
+noise fields, tinting ground and canopy, blended edges.
+Scatter scales with area, capped for phone performance.
+Marker bigger-world.

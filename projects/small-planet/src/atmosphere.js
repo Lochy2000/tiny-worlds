@@ -3,8 +3,8 @@
 // it and measure the day to dusk to night transition directly.
 // Colours are [r, g, b] in sRGB, 0 to 1. Callers convert.
 
-export const CLOUD_COUNT = 10;
-export const FOG_DENSITY = 0.0135;
+export const CLOUD_COUNT = 16;
+export const FOG_DENSITY = 0.0105;
 
 // No Day, Dusk and Night buttons any more. The sun cycles on
 // its own over DAY_PERIOD seconds (movement.js) and skyState
@@ -76,16 +76,30 @@ export function skyState(sunFace) {
 const TERRAIN = {
   sand: hex('#D9C3A3'), grassA: hex('#4A6B3F'), grassB: hex('#71915A'),
   dry: hex('#9AA05E'), rock: hex('#7A6F63'), snow: hex('#F3EFE6'),
-  seabed: hex('#2E6E7E')
+  seabed: hex('#2E6E7E'),
+  // Biome ground, 1 Jan 2027. Same family, different jobs:
+  // dry country goes ochre, wet country deepens, cold
+  // country pales toward blue-green. Blended by weight so
+  // regions melt into each other, no hard borders.
+  dryGround: hex('#B49A5E'), lushGround: hex('#3E6B45'),
+  coldGround: hex('#7E9683'), heather: hex('#8A6E7E')
 };
-export function terrainColour(h, slope, jitter) {
+export function terrainColour(h, slope, jitter, biome) {
   let c = mix(TERRAIN.grassA, TERRAIN.grassB, jitter);
+  if (biome) {
+    c = mix(c, TERRAIN.dryGround, (biome.dry || 0) * 0.62);
+    c = mix(c, TERRAIN.lushGround, (biome.lush || 0) * 0.55);
+    c = mix(c, TERRAIN.coldGround, (biome.cold || 0) * 0.58);
+    c = mix(c, TERRAIN.heather,
+      (biome.cold || 0) * smoothstep(h, 0.35, 0.7) * 0.28);
+  }
   c = mix(c, TERRAIN.dry, smoothstep(h, 0.55, 0.85) * 0.45);
   c = mix(TERRAIN.sand, c, smoothstep(h, 0.02, 0.27));
   const rockiness = Math.max(smoothstep(slope, 0.38, 0.72),
     smoothstep(h, 0.78, 1.02));
   c = mix(c, TERRAIN.rock, rockiness);
-  c = mix(c, TERRAIN.snow, smoothstep(h, 1.02, 1.28) *
+  c = mix(c, TERRAIN.snow, smoothstep(h,
+    1.02 - (biome ? (biome.cold || 0) * 0.34 : 0), 1.28) *
     (1 - smoothstep(slope, 0.75, 1.1) * 0.6));
   if (h < -0.08) c = mix(c, TERRAIN.seabed, smoothstep(-h, 0.08, 0.55) * 0.55);
   return c;

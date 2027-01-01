@@ -105,6 +105,10 @@ const postcardBtn = document.getElementById('postcardBtn');
 bindPress(postcardBtn, () => {
   if (actions.postcard) actions.postcard();
 });
+bindPress(document.getElementById('resetFound'), () => {
+  if (menu) menu.hidden = true;
+  if (actions.resetFound) actions.resetFound();
+});
 const sailBtn = document.getElementById('sailBtn');
 bindPress(sailBtn, () => {
   if (actions.toggleSail) actions.toggleSail();

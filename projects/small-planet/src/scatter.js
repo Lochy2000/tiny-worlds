@@ -5,9 +5,9 @@
 // tufts and flowers stay walk-through: only what would stop a
 // body at ground level blocks.
 import * as THREE from 'three';
-import { COL, SEA, R } from './config.js';
+import { COL, SEA, R, scaledCount, angleForUnits } from './config.js';
 import { S } from './state.js';
-import { heightAt, slopeAt, groundPoint, randomDir, findLand, randomTangent, alignToNormal, UP_Y } from './planet.js';
+import { heightAt, slopeAt, groundPoint, randomDir, findLand, randomTangent, alignToNormal, biomeAt, UP_Y } from './planet.js';
 import { varyColour, hexColour } from './atmosphere.js';
 import { SCALE } from '../../../shared/scale.js';
 
@@ -66,7 +66,7 @@ export function scatter(geometry, material, count, accept, scaleRange, lift = 0,
   while (placedCount < count && guard++ < count * 40) {
     const dir = randomDir();
     const h = heightAt(dir);
-    if (!accept(h, slopeAt(dir))) continue;
+    if (!accept(h, slopeAt(dir), dir)) continue;
     items.push({
       index: placedCount,
       dir, lift,
@@ -224,6 +224,127 @@ export function clearScatterAround(dirs, radius) {
   if (changed) for (const entry of S.instanced) seatInstanced(entry);
 }
 
+// House clearing, 30 Dec 2026. The old clear was a circle
+// round the house centre and only for instanced items with
+// scale >= 1.4, so small rocks, bushes, tufts and flowers
+// spawned inside the walls, and the placed groups (bare
+// trees, flower patches) were never cleared at all. That is
+// the tree Lochlann found in a house blocking the door:
+// a bare tree is a placed group, not instanced scatter.
+// Now every nature item carries a kind and a clear radius
+// (how far its geometry reaches from its centre), and the
+// clear zone is the real footprint plus the door approach,
+// in the house frame, expanded by that radius. Nothing
+// nature overlaps the walls or the run in
+// from the door, at any seed.
+export const HOUSE_CLEAR_MARGIN = 0.22;
+export const DOOR_APPROACH = Object.freeze(
+  { halfWidth: 0.55, length: 2.3 });
+export function houseFrameLocal(house, dir) {
+  const off = dir.clone()
+    .addScaledVector(house.dir, -dir.dot(house.dir))
+    .multiplyScalar(R / Math.max(0.5, dir.dot(house.dir)));
+  return { x: off.dot(house.basisX), z: off.dot(house.basisZ) };
+}
+// True when a centre at dir with the given reach would touch
+// the footprint or the door approach of this house.
+export function inHouseClearZone(house, dir, reach = 0) {
+  // Gnomonic local coords wrap round the far side of the
+  // planet: a point opposite the village projects back into
+  // the footprint. The zone reaches about 0.4 rad, so
+  // anything past 0.55 rad is out before projecting.
+  if (dir.dot(house.dir) < Math.cos(angleForUnits(5.5))) return false;
+  const l = houseFrameLocal(house, dir);
+  const halfW = house.dims.width / 2, halfD = house.dims.depth / 2;
+  const m = HOUSE_CLEAR_MARGIN + reach;
+  if (Math.abs(l.x) < halfW + m && Math.abs(l.z) < halfD + m) {
+    return true;
+  }
+  const doorX = -1.05 * house.dims.scale;
+  return Math.abs(l.x - doorX) < DOOR_APPROACH.halfWidth + m &&
+    l.z > halfD - 0.1 && l.z < halfD + DOOR_APPROACH.length + m;
+}
+export function clearScatterForHouses(houses) {
+  let cleared = 0;
+  for (const entry of S.instanced) {
+    for (const item of entry.items) {
+      if (item.cleared) continue;
+      const reach = item.clearRadius ?? 0.35 * item.scale;
+      if (houses.some(h => inHouseClearZone(h, item.dir, reach))) {
+        item.cleared = true;
+        cleared++;
+      }
+    }
+  }
+  // Re-seat every entry: trunk, canopy and crown share one
+  // items array, and a cleared item must vanish from all.
+  for (const entry of S.instanced) seatInstanced(entry);
+  // Placed nature groups: bare trees and flower patches.
+  // Anything tagged with a clear radius in userData counts,
+  // which also covers a planted tree if planting returns.
+  const keep = [];
+  for (const obj of S.placed) {
+    const ud = obj.userData || {};
+    const reach = ud.clearRadius;
+    if (ud.dir && Number.isFinite(reach) &&
+        houses.some(h => inHouseClearZone(h, ud.dir, reach))) {
+      ud.cleared = true;
+      obj.visible = false;
+      if (S.world && S.world.remove) S.world.remove(obj);
+      for (const c of S.colliders) {
+        if (c.group === obj) c.disabled = true;
+      }
+      for (const o of S.cameraOccluders || []) {
+        if (o.group === obj) o.cleared = true;
+      }
+      cleared++;
+    } else keep.push(obj);
+  }
+  S.placed = keep;
+  return cleared;
+}
+
+// Landmark clearing, 1 Jan 2027. Every nature item whose
+// reach touches a landmark footprint goes, instanced and
+// placed alike, so no tree stands in the standing stones
+// and no bush blocks the cave mouth. Places carry a clear
+// radius in physical units.
+export function clearScatterForLandmarks(places) {
+  let cleared = 0;
+  const touches = (dir, reach) => (places || []).some(place =>
+    dir.angleTo(place.dir) * R < place.clear + reach);
+  for (const entry of S.instanced) {
+    for (const item of entry.items) {
+      if (item.cleared) continue;
+      const reach = item.clearRadius ?? 0.35 * item.scale;
+      if (touches(item.dir, reach)) {
+        item.cleared = true;
+        cleared++;
+      }
+    }
+  }
+  for (const entry of S.instanced) seatInstanced(entry);
+  const keep = [];
+  for (const obj of S.placed) {
+    const ud = obj.userData || {};
+    const reach = ud.clearRadius;
+    if (ud.dir && Number.isFinite(reach) && touches(ud.dir, reach)) {
+      ud.cleared = true;
+      obj.visible = false;
+      if (S.world && S.world.remove) S.world.remove(obj);
+      for (const c of S.colliders) {
+        if (c.group === obj) c.disabled = true;
+      }
+      for (const o of S.cameraOccluders || []) {
+        if (o.group === obj) o.cleared = true;
+      }
+      cleared++;
+    } else keep.push(obj);
+  }
+  S.placed = keep;
+  return cleared;
+}
+
 export function makeTree(scale = SCALE.treeHeight / 1.42) {
   const g = new THREE.Group();
   const trunk = new THREE.Mesh(
@@ -294,11 +415,18 @@ const trunkGeo = new THREE.CylinderGeometry(0.05, 0.08, 0.5, 6);
 trunkGeo.translate(0, 0.25, 0);
 const topGeo = new THREE.IcosahedronGeometry(0.42, 0);
 topGeo.translate(0, 0.85, 0);
-const treeRule = (h, s) => h > 0.16 && h < 0.85 && s < 0.6;
+// Trees thin out in dry country and crowd in lush country.
+const treeRule = (h, s, dir) => {
+  if (!(h > 0.16 && h < 0.95 && s < 0.6)) return false;
+  const b = biomeAt(dir);
+  return S.rand() > b.dry * 0.72;
+};
 // Trunks and canopies share one placement list so they line up.
 const trees = scatter(trunkGeo,
   new THREE.MeshStandardMaterial({ color: COL.trunk, roughness: 1 }),
-  130, treeRule, [1.8, 2.7], 0, null, item => {
+  scaledCount(130, 300), treeRule, [1.8, 2.7], 0, null, item => {
+    item.kind = 'tree';
+    item.clearRadius = 0.55 * item.scale; // canopy reach
     // Trunk blocks, canopy does not: he walks under the crown
     // and round the trunk. Radius includes the player.
     S.colliders.push({
@@ -318,7 +446,10 @@ canopies.receiveShadow = true;
 {
   const c = new THREE.Color();
   trees.items.forEach((item, i) => {
-    const v = varyColour(hexColour('#4A6B3F'), S.rand);
+    const b = biomeAt(item.dir);
+    const base = b.cold > 0.45 ? '#41604F'
+      : b.dry > 0.45 ? '#7A7A45' : '#4A6B3F';
+    const v = varyColour(hexColour(base), S.rand);
     c.setRGB(v[0], v[1], v[2], THREE.SRGBColorSpace);
     canopies.setColorAt(i, c);
   });
@@ -361,7 +492,9 @@ const rockGeo = new THREE.DodecahedronGeometry(0.22, 0);
 rockGeo.translate(0, 0.1, 0);
 S.world.add(scatter(rockGeo,
   new THREE.MeshStandardMaterial({ color: '#FFFFFF', flatShading: true, roughness: 1 }),
-  70, (h, s) => h > 0.05 && h < 1.15, [0.7, 2.0], 0, '#8A8178', (item, entry) => {
+  scaledCount(70, 170), (h, s) => h > 0.05 && h < 1.15, [0.7, 2.0], 0, '#8A8178', (item, entry) => {
+    item.kind = 'rock';
+    item.clearRadius = 0.26 * item.scale;
     item.fadeMeshes = [entry.mesh];
     // Only big rocks block, and a jump hops them. Small ones
     // are ground detail he steps over.
@@ -381,20 +514,26 @@ const tuftGeo = new THREE.ConeGeometry(0.09, 0.3, 5);
 tuftGeo.translate(0, 0.15, 0);
 S.world.add(scatter(tuftGeo,
   new THREE.MeshStandardMaterial({ color: '#FFFFFF', flatShading: true, roughness: 1 }),
-  320, (h, s) => h > 0.12 && h < 0.8 && s < 0.7, [0.9, 1.8], 0, '#71915A').mesh);
+  scaledCount(320, 760), (h, s) => h > 0.12 && h < 0.8 && s < 0.7, [0.9, 1.8], 0, '#71915A',
+  item => { item.kind = 'grass';
+    item.clearRadius = 0.12 * item.scale; }).mesh);
 
 const flowerGeo = new THREE.IcosahedronGeometry(0.08, 0);
 flowerGeo.translate(0, 0.22, 0);
 S.world.add(scatter(flowerGeo,
   new THREE.MeshStandardMaterial({ color: '#FFFFFF', flatShading: true, roughness: 1 }),
-  90, (h, s) => h > 0.14 && h < 0.7 && s < 0.5, [1.0, 1.7], 0, '#C98A1B').mesh);
+  scaledCount(90, 220), (h, s) => h > 0.14 && h < 0.7 && s < 0.5, [1.0, 1.7], 0, '#C98A1B',
+  item => { item.kind = 'flower';
+    item.clearRadius = 0.12 * item.scale; }).mesh);
 
 // Bushes and mossy rocks, S.instanced like the trees.
 const bushGeo = new THREE.IcosahedronGeometry(0.3, 0);
 bushGeo.translate(0, 0.2, 0); bushGeo.scale(1, 0.75, 1);
 S.world.add(scatter(bushGeo,
   new THREE.MeshStandardMaterial({ color: '#FFFFFF', flatShading: true, roughness: 1 }),
-  80, (h, s) => h > 0.14 && h < 0.8 && s < 0.6, [0.9, 1.9], 0, '#55703F', (item, entry) => {
+  scaledCount(80, 200), (h, s) => h > 0.14 && h < 0.8 && s < 0.6, [0.9, 1.9], 0, '#55703F', (item, entry) => {
+    item.kind = 'bush';
+    item.clearRadius = 0.36 * item.scale;
     item.fadeMeshes = [entry.mesh];
     // Bushes are soft: occlude the camera, never block him.
     scatterOccluder({
@@ -406,7 +545,9 @@ const mossGeo = new THREE.DodecahedronGeometry(0.24, 0);
 mossGeo.translate(0, 0.1, 0);
 S.world.add(scatter(mossGeo,
   new THREE.MeshStandardMaterial({ color: '#FFFFFF', flatShading: true, roughness: 1 }),
-  45, (h, s) => h > 0.1 && h < 1.0, [0.8, 1.9], 0, '#6E7A5E', (item, entry) => {
+  scaledCount(45, 115), (h, s) => h > 0.1 && h < 1.0, [0.8, 1.9], 0, '#6E7A5E', (item, entry) => {
+    item.kind = 'rock';
+    item.clearRadius = 0.28 * item.scale;
     item.fadeMeshes = [entry.mesh];
     if (item.scale >= 1.4) {
       S.colliders.push({
@@ -420,11 +561,12 @@ S.world.add(scatter(mossGeo,
     });
   }).mesh);
 // Flower patches: clustered, not evenly spread.
-for (let patch = 0; patch < 14; patch++) {
+for (let patch = 0; patch < scaledCount(14, 34); patch++) {
   const centre = findLand(0.16, 0.65, 0.45, 120);
   for (let i = 0; i < 7; i++) {
     const dir = centre.clone()
-      .addScaledVector(randomTangent(centre), S.rand() * 0.05).normalize();
+      .addScaledVector(randomTangent(centre),
+        S.rand() * angleForUnits(0.5)).normalize();
     if (heightAt(dir) < SEA + 0.05) continue;
     const f = makeFlower(); f.scale.setScalar(1.35);
     f.userData = { dir, lift: 0, spin: S.rand() * Math.PI * 2 };
@@ -432,7 +574,7 @@ for (let patch = 0; patch < 14; patch++) {
   }
 }
 // Bare trees as individual groups; there are only a few.
-for (let i = 0; i < 16; i++) {
+for (let i = 0; i < scaledCount(16, 38); i++) {
   const dir = findLand(0.2, 0.95, 0.65, 160);
   const t = makeBareTree();
   const scale = 2.0 + S.rand() * 0.8;

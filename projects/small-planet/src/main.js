@@ -5,7 +5,7 @@
 // the centre. Start with docs/architecture.md for the module map and
 // docs/planet-maths.md for the maths worth reading.
 import * as THREE from 'three';
-import { R, SEA, SUN_DIR, SUN_BASE, BOARD_H } from './config.js';
+import { R, SEA, SUN_DIR, SUN_BASE, BOARD_H, angleForUnits } from './config.js';
 import { S } from './state.js';
 import { heightAt, alignToNormal, initSky, snapCamera, updateCamera, updateSky, fireflies } from './planet.js';
 import { FOG_DENSITY } from './atmosphere.js';
@@ -16,8 +16,11 @@ import { char, buildCharacter, moveCharacter, updateJump, placeCharacter, snapsh
 import { boat, wake, buildBoat, placeBoat, boardBoat, toggleSail } from './boat.js';
 import { jump } from './tools.js';
 import { initInput } from './input.js';
-import { caption, setStonesLabel, updateSailUI } from './ui.js';
+import { caption, setStonesLabel, setFoundLabel, toast,
+  updateSailUI } from './ui.js';
 import { blip, setMuted, isMuted } from './audio.js';
+import { checkDiscoveries, resetCurrentDiscoveries,
+  LANDMARK_COUNT } from './explore.js';
 
 /* ---------- renderer and scene ---------- */
 
@@ -83,6 +86,11 @@ initInput(canvas, {
     snapCamera();
     caption('New planet. Seed ' + S.seed + '.');
   },
+  resetFound() {
+    resetCurrentDiscoveries();
+    setFoundLabel(0, LANDMARK_COUNT);
+    caption('Discoveries reset for this planet.');
+  },
   toggleSound() {
     return setMuted(!isMuted());
   },
@@ -121,13 +129,13 @@ function physicsStep() {
   // until you are clear of the rocks.
   const islet = S.colliders.find(c => c.kind === 'islet');
   if (S.suppressBoard &&
-      (!islet || char.dir.angleTo(islet.dir) >= 0.24)) {
+      (!islet || char.dir.angleTo(islet.dir) >= angleForUnits(2.4))) {
     S.suppressBoard = false;
   }
   if (S.interacted && !S.sailing && !S.suppressBoard &&
       char.grounded && heightAt(char.dir) < BOARD_H) {
     const nearMoored = boat.group.visible &&
-      boat.dir.angleTo(char.dir) < 0.20;
+      boat.dir.angleTo(char.dir) < angleForUnits(2.0);
     boardBoat(nearMoored ? 'Back in the boat.' : 'Boat. Obviously.');
   }
 }
@@ -181,7 +189,8 @@ function animate() {
       R + SEA + 0.06 + Math.sin(time * 0.002 + S.bottle.userData.phase) * 0.05);
     alignToNormal(S.bottle, bd);
     S.bottle.rotateY(time * 0.0004);
-    if (S.interacted && char.dir.angleTo(bd) < 0.07) {
+    if (S.interacted &&
+        char.dir.angleTo(bd) < angleForUnits(0.7)) {
       S.bottle.userData.taken = true;
       S.bottle.visible = false;
       caption('A bottle. The note says: nice planet.');
@@ -203,6 +212,20 @@ function animate() {
       caption(S.stonesFound === 5
         ? 'All five stones. The planet is yours.'
         : 'Stone ' + S.stonesFound + ' of 5.');
+    }
+  }
+
+  // Discoveries: walking close to a named place finds it.
+  // Saved per seed, counter ticks, toast names it.
+  if (S.interacted && !S.sailing) {
+    const place = checkDiscoveries(char.dir);
+    if (place) {
+      setFoundLabel(S.foundCount, LANDMARK_COUNT);
+      blip(660, 0.25, 0.05, 'triangle');
+      toast(S.foundCount === LANDMARK_COUNT
+        ? 'Found: ' + place.name + '. Every place on the planet.'
+        : 'Found: ' + place.name + ' (' + S.foundCount +
+          ' / ' + LANDMARK_COUNT + ')');
     }
   }
 
